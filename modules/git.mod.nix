@@ -10,7 +10,7 @@
 
         settings = {
           user.name = "Dylan";
-          user.email = "dylan@family-hub.example";
+          user.email = "dylan@dylanc.com";
 
           init.defaultBranch = "main";
           pull.rebase = true;
