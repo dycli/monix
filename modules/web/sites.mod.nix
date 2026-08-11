@@ -30,7 +30,7 @@
       ];
 
       # Parked domains keep their certs warm and answer 503.
-      parked = [ "alias.example" ];
+      parked = singleton "alias.example";
     in
     {
       options.sites.enable = mkEnableOption "the public static-site server";
