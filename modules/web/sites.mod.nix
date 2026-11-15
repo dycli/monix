@@ -28,6 +28,7 @@
         "dylanc.com"
         "su.is"
         "family-hub.example"
+        "family.example"
       ];
 
       # Other names of ours send visitors to dylanc.com, path kept.
