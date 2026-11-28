@@ -203,7 +203,10 @@ in
             "127.0.0.53/32"
             "${topology.seatInferenceAddr}/32"
           ];
-          IPAddressDeny = fences.internetOnlyDeny ++ singleton "127.0.0.0/8";
+          IPAddressDeny = fences.internetOnlyDeny ++ [
+            "127.0.0.0/8"
+            "::1/128"
+          ];
         };
 
         # Must exist before the first session keys its project state to it.

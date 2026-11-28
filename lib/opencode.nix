@@ -65,14 +65,25 @@ in
       local ? null,
     }:
     let
-      keyFrom = file: { apiKey = "!cat ${file}"; };
+      keyFrom = file: "!cat ${file}";
     in
     lib.strings.toJSON {
       providers = {
-        deepseek = keyFrom deepseekKeyFile;
-        abliteration = keyFrom abliterationKeyFile;
-        opencode-zen = keyFrom keyFile;
-        opencode-go = keyFrom keyFile;
+        deepseek.apiKey = keyFrom deepseekKeyFile;
+        # Not in omp's built-in provider catalog, so declared in full.
+        abliteration = {
+          baseUrl = "https://api.abliteration.ai/v1";
+          api = "openai-completions";
+          apiKey = keyFrom abliterationKeyFile;
+          models = [
+            {
+              id = "abliterated-model";
+              name = "Abliterated";
+            }
+          ];
+        };
+        opencode-zen.apiKey = keyFrom keyFile;
+        opencode-go.apiKey = keyFrom keyFile;
       }
       # A llama-swap endpoint, `{ baseURL, models }`, its models in omp's
       # shape (inference.ompModels). llama-swap ignores the key, which omp

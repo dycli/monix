@@ -122,8 +122,14 @@ expected_mcp = {
     "ui",
     "wiki",
 }
-missing_mcp = sorted(expected_mcp - set(mcp))
-check("libri.toml declares all expected MCP servers", not missing_mcp, repr(missing_mcp))
+actual_mcp = set(mcp)
+missing_mcp = sorted(expected_mcp - actual_mcp)
+unexpected_mcp = sorted(actual_mcp - expected_mcp)
+check(
+    "libri.toml declares exactly the expected MCP servers",
+    actual_mcp == expected_mcp,
+    f"missing={missing_mcp!r}, unexpected={unexpected_mcp!r}",
+)
 
 # hippo2 MCP must use Suki's wrapped binary with forced HIPPO2_HOME=/var/lib/hippo2-suki.
 hippo2_cmd = mcp.get("hippo2", {}).get("command", [])
