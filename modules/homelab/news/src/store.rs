@@ -1490,6 +1490,32 @@ impl Store {
         Ok(clusters)
     }
 
+    pub fn top_by_category(
+        &self,
+        per_cat: i64,
+    ) -> rusqlite::Result<HashMap<String, Vec<ItemSummary>>> {
+        let mut cat_stmt = self.conn.prepare(
+            "SELECT DISTINCT category FROM sources
+             WHERE enabled = 1 AND url NOT LIKE 'clip://%' AND url NOT LIKE 'briefing://%'
+             ORDER BY category COLLATE NOCASE",
+        )?;
+        let cats: Vec<String> = cat_stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = HashMap::new();
+        for cat in cats {
+            let items = self.list_items(&ItemFilter {
+                category: Some(cat.clone()),
+                limit: Some(per_cat),
+                ..Default::default()
+            })?;
+            if !items.is_empty() {
+                out.insert(cat, items);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn export_opml(&self) -> rusqlite::Result<String> {
         let sources = self.list_sources()?;
         let mut by_cat: HashMap<String, Vec<Source>> = HashMap::new();
@@ -1590,6 +1616,33 @@ fn build_fts_query(raw: &str) -> String {
 
 fn salient_tokens(title: &str) -> HashSet<String> {
     const STOP: &[&str] = &[
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "thanksgiving",
+        "christmas",
+        "holiday",
+        "weekend",
+        "morning",
+        "evening",
+        "discuss",
+        "discussion",
+        "server",
+        "servers",
+        "everyone",
+        "differences",
+        "planned",
+        "national",
+        "country",
+        "leader",
+        "leaders",
+        "leadership",
+        "company",
+        "companies",
+        "market",
         "about",
         "after",
         "again",
