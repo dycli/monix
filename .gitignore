@@ -29,6 +29,7 @@
 !*.patch
 
 # Web sources.
+!*.js
 !*.ts
 !*.tsx
 !*.css

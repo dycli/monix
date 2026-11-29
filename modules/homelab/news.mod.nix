@@ -1,45 +1,75 @@
-# The feed reader at https://news.<domain> (tailnet only): Miniflux, on the
-# host's Postgres. It fetches feeds from the internet and serves one reading
-# list. Like every ship service the tailnet is the gate, so nginx names the
-# reader on every page request and Miniflux keeps no login of its own. Phone
-# apps use the Google Reader API, whose username and password are set in
-# Settings → Integrations; that API ignores the header.
+# The unified news, newsletter reader, and situation monitor at
+# https://news.<domain> (tailnet only): ./news polls RSS/Atom/JSON feeds and
+# live telemetry into SQLite (under /var/lib/news), ingests newsletters via
+# API, and serves the reading desk and situation monitor. Its MCP door runs
+# on a separate loopback port (`mcpPort`), which nginx does not proxy.
 { self, ... }:
 {
   flake.nixosModules.lab = self.nixosModules.news;
   flake.nixosModules.news =
-    { config, lib, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
+      inherit (lib.lists) singleton;
+      inherit (lib.meta) getExe;
+      inherit (lib.options) mkOption;
+      inherit (lib) types;
       inherit (lib.ship) fences;
 
+      cfg = config.news;
       port = 8990;
-      reader = "dylan";
-      header = "X-Remote-User";
+      news = lib.ship.rustTool pkgs { src = ./news; };
     in
     {
-      shipProxy.routes.news = {
-        inherit port;
-        # Set by nginx on every request, so a client cannot choose it.
-        proxyExtra = "proxy_set_header ${header} ${reader};";
-      };
-
-      services.miniflux = {
-        enable = true;
-        config = {
-          LISTEN_ADDR = "127.0.0.1:${toString port}";
-          BASE_URL = "https://news.${config.shipProxy.domain}/";
-          CREATE_ADMIN = false;
-          DISABLE_LOCAL_AUTH = 1;
-          AUTH_PROXY_HEADER = header;
-          AUTH_PROXY_USER_CREATION = 1;
-          TRUSTED_REVERSE_PROXY_NETWORKS = "127.0.0.1/32";
+      options.news = {
+        mcpPort = mkOption {
+          type = types.port;
+          default = 8991;
+          readOnly = true;
+          description = "Loopback port of the assistants' MCP door, at /mcp.";
         };
       };
 
-      systemd.services.miniflux.serviceConfig = {
-        # Feeds on the internet and nginx on loopback; the LAN and tailnet stay shut.
-        IPAddressAllow = fences.loopback;
-        IPAddressDeny = fences.internetOnlyDeny;
+      config = {
+        shipProxy.routes.news.port = port;
+
+        users.users.news = {
+          isSystemUser = true;
+          group = "news";
+        };
+        users.groups.news = { };
+
+        systemd.services.news = {
+          description = "Unified news, newsletter reader, and situation monitor";
+          wantedBy = singleton "multi-user.target";
+          after = singleton "network-online.target";
+          wants = singleton "network-online.target";
+          environment = {
+            NEWS_LISTEN = "127.0.0.1:${toString port}";
+            NEWS_MCP_LISTEN = "127.0.0.1:${toString cfg.mcpPort}";
+            NEWS_STATE = "%S/news";
+          };
+          serviceConfig = lib.ship.hardened.tenant // {
+            User = "news";
+            Group = "news";
+            StateDirectory = "news";
+            StateDirectoryMode = "0750";
+            ExecStart = getExe news;
+            Restart = "on-failure";
+            SocketBindDeny = "any";
+            SocketBindAllow = [
+              "tcp:${toString port}"
+              "tcp:${toString cfg.mcpPort}"
+            ];
+            # Feeds and telemetry on the internet, nginx on loopback; LAN and tailnet stay shut.
+            IPAddressAllow = fences.loopback;
+            IPAddressDeny = fences.internetOnlyDeny;
+          };
+        };
       };
     };
 }

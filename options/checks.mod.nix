@@ -20,6 +20,7 @@
       crates = {
         endgrain.path = "modules/homelab/endgrain";
         money.path = "modules/homelab/money";
+        news.path = "modules/homelab/news";
       };
       cratePaths = attrValues crates |> map (crate: crate.path);
 

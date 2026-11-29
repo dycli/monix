@@ -37,6 +37,7 @@
         "var/lib/libri"
         "var/lib/bridge"
         "var/lib/money"
+        "var/lib/news"
         "var/lib/play-saves"
         "var/lib/private/prowlarr"
         "var/lib/private/seerr"

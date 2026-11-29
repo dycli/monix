@@ -122,6 +122,12 @@
           url = "http://127.0.0.1:${toString config.money.mcpPort}/mcp";
         };
       };
+      newsMcp = optionalAttrs (config.systemd.services ? news) {
+        news = {
+          type = "http";
+          url = "http://127.0.0.1:${toString config.news.mcpPort}/mcp";
+        };
+      };
       seatServers =
         removeAttrs config.seat.mcpServers [
           "web"
@@ -133,7 +139,8 @@
             url = "http://127.0.0.1:${toString config.services.hob.port}/mcp";
           };
         }
-        // moneyMcp;
+        // moneyMcp
+        // newsMcp;
       seatCoreServers =
         (
           seatServers
