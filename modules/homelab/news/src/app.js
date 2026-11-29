@@ -42,25 +42,24 @@
     const d = new Date(iso);
     const sec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
     if (sec < 60) return "now";
-    if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-    if (sec < 86400) return `${Math.floor(sec / 3600)}h`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
     const days = Math.floor(sec / 86400);
-    if (days < 14) return `${days}d`;
+    if (days < 14) return `${days}d ago`;
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
   function exactTime(iso) {
     if (!iso) return "";
-    const d = new Date(iso);
-    return d.toLocaleString([], {
+    return new Date(iso).toLocaleString([], {
       month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
     });
   }
 
   function setEditionDate() {
-    const d = new Date();
-    const str = d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-    $("editionDate").textContent = str;
+    $("editionDate").textContent = new Date().toLocaleDateString([], {
+      weekday: "long", month: "long", day: "numeric", year: "numeric",
+    });
   }
 
   let toastTimer = null;
@@ -95,7 +94,7 @@
     applyTheme();
   }
 
-  // ---------- Editorial Curation Engine ----------
+  // ---------- Editorial Curation Scorer ----------
   function isPromo(it) {
     const s = `${it.title || ""} ${it.summary || ""}`.toLowerCase();
     return /\b(last day|30% off|40% off|50% off|sale ends|black friday|cyber monday|for \$\d|promo code|discount ends|limited time offer)\b/.test(s);
@@ -103,19 +102,19 @@
 
   function editorialScore(it, wantImage = false) {
     let score = 0;
-    if (!it.is_read) score += 22;
+    if (!it.is_read) score += 20;
     if (it.item_kind === "briefing") score += 35;
-    if (it.item_kind === "newsletter") score += 16;
-    if (it.reading_mins >= 4) score += 14;
-    else if (it.reading_mins >= 2) score += 6;
+    if (it.item_kind === "newsletter") score += 14;
+    if (it.reading_mins >= 4) score += 12;
+    else if (it.reading_mins >= 2) score += 5;
     if ((it.summary || "").length > 90) score += 8;
-    if (it.watches && it.watches.length) score += Math.min(24, it.watches.length * 12);
-    if (wantImage && it.image_url) score += 18;
+    if (it.watches && it.watches.length) score += Math.min(20, it.watches.length * 10);
+    if (wantImage && it.image_url) score += 20;
     const ageH = Math.max(0, (Date.now() - new Date(it.published_at).getTime()) / 3600000);
     if (ageH <= 18) score += 24;
-    else if (ageH <= 48) score += 16;
-    else if (ageH <= 120) score += 8;
-    else score -= Math.min(20, (ageH - 120) / 24);
+    else if (ageH <= 48) score += 15;
+    else if (ageH <= 120) score += 7;
+    else score -= Math.min(18, (ageH - 120) / 24);
     if (isPromo(it)) score -= 70;
     return score;
   }
@@ -125,7 +124,7 @@
       .filter((x) => !usedIds.has(x.id))
       .map((x) => ({
         item: x,
-        score: editorialScore(x, wantImage) - (usedSources && usedSources.has(x.source_id) ? 28 : 0),
+        score: editorialScore(x, wantImage) - (usedSources && usedSources.has(x.source_id) ? 26 : 0),
       }))
       .sort((a, b) => b.score - a.score);
     return ranked.length ? ranked[0].item : null;
@@ -141,28 +140,6 @@
     return `${q.prefix || ""}${num}${q.suffix || ""}`;
   }
 
-  function sparkSvg(vals, up, darkBg = false) {
-    if (!vals || vals.length < 2) return "";
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    const span = max - min || 1;
-    const w = 38, h = 16;
-    const pts = vals.map((v, i) => {
-      const x = (i / (vals.length - 1)) * w;
-      const y = h - 2 - ((v - min) / span) * (h - 4);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(" ");
-    const stroke = darkBg
-      ? (up ? "var(--pulse-up)" : "var(--pulse-down)")
-      : (up ? "var(--up)" : "var(--down)");
-    return `<svg class="pm-spark" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" points="${pts}"/></svg>`;
-  }
-
-  function monogramInitial(title) {
-    const clean = (title || "D").replace(/^The\s+/i, "").trim();
-    return (clean[0] || "D").toUpperCase();
-  }
-
   // ---------- Navigation ----------
   function setNav(nav) {
     state.nav = nav;
@@ -173,7 +150,7 @@
       v.classList.toggle("active", v.id === `view-${nav}`);
     });
     closeDrawer();
-    if (nav === "front") loadEdition();
+    if (nav === "front") loadFrontPage();
     else if (nav === "newsletters") loadNewsletters();
     else if (nav === "wire") loadWire();
     else if (nav === "situation") loadSituation();
@@ -198,6 +175,7 @@
     $("cntUnread").textContent = c.unread || "";
     $("cntNewsletters").textContent = c.newsletters_unread || "";
     $("cntWire").textContent = c.wire_unread || "";
+    $("mhSubText").textContent = `Today’s Paper · ${c.today || 0} new`;
 
     $("rcUnread").textContent = c.unread || 0;
     $("rcToday").textContent = c.today || 0;
@@ -220,244 +198,261 @@
   }
 
   // =========================================================================
-  // VIEW 1: CURATED EDITION
+  // VIEW 1: WSJ × NYT HYBRID FRONT PAGE
   // =========================================================================
-  async function loadEdition() {
+  async function loadFrontPage() {
     try {
       const d = await api("/api/situation");
       state.situation = d;
       state.watches = d.watches || state.watches;
       updateCountsUI(d.counts);
-      renderEdition(d);
+      renderFrontPage(d);
     } catch (e) {
-      toast(`Edition load failed: ${e.message}`);
+      toast(`Failed to load edition: ${e.message}`);
     }
   }
 
-  function renderEdition(d) {
+  function renderStoryPackage(el, lead, subs, xl = false) {
+    if (!lead) { el.innerHTML = ""; return; }
+    const hasImg = Boolean(lead.image_url);
+    el.className = `story-pkg ${hasImg ? "" : "text-only"}`;
+    const subHtml = subs.map((s) => `
+      <article class="pkg-sub ${s.is_read ? "read" : ""}" data-iid="${s.id}">
+        <h3 class="sub-hed">${esc(s.title)}</h3>
+        <p class="sub-deck">${esc(s.summary)}</p>
+        <span class="read-tag">${esc(s.source_title)} · ${relTime(s.published_at)}</span>
+      </article>`).join("");
+
+    if (hasImg) {
+      el.innerHTML = `
+        <div class="pkg-left">
+          <article class="pkg-lead" data-iid="${lead.id}">
+            <div class="pkg-kicker">
+              <span class="kicker live">${esc(lead.category)}</span>
+              <span class="meta-note">· ${esc(lead.source_title)}</span>
+            </div>
+            <h1 class="pkg-hed ${xl ? "xl" : ""}">${esc(lead.title)}</h1>
+            <p class="pkg-deck">${esc(lead.summary)}</p>
+            <span class="read-tag">${lead.reading_mins} min read · ${relTime(lead.published_at)}</span>
+          </article>
+          ${subHtml ? `<div class="pkg-subs">${subHtml}</div>` : ""}
+        </div>
+        <figure class="pkg-media" data-iid="${lead.id}" style="margin:0">
+          <img src="${esc(lead.image_url)}" alt="" onerror="this.parentElement.remove()">
+          <figcaption class="pkg-cap">${esc(lead.source_title)}${lead.author ? ` · ${esc(lead.author)}` : ""}</figcaption>
+        </figure>`;
+    } else {
+      el.innerHTML = `
+        <div class="pkg-left">
+          <article class="pkg-lead" data-iid="${lead.id}">
+            <div class="pkg-kicker">
+              <span class="kicker live">${esc(lead.category)}</span>
+              <span class="meta-note">· ${esc(lead.source_title)}</span>
+            </div>
+            <h2 class="pkg-hed">${esc(lead.title)}</h2>
+            <p class="pkg-deck">${esc(lead.summary)}</p>
+            <span class="read-tag">${lead.reading_mins} min read · ${relTime(lead.published_at)}</span>
+          </article>
+        </div>
+        <div class="pkg-subs" style="margin-top:0">${subHtml}</div>`;
+    }
+    el.querySelectorAll("[data-iid]").forEach((n) => {
+      n.onclick = () => openDrawerItem(Number(n.dataset.iid));
+    });
+  }
+
+  function renderFrontPage(d) {
     const byCat = d.by_category || {};
     const allItems = Object.values(byCat).flat();
     const tel = d.telemetry || {};
     const markets = (tel.markets && tel.markets.data) || [];
     const alerts = (tel.nh_alerts && tel.nh_alerts.data) || [];
 
-    // Masthead NH alert pill (silent when clear)
-    const mhAlert = $("mhAlert");
-    if (alerts.length) {
-      mhAlert.hidden = false;
-      mhAlert.textContent = `NH: ${alerts[0].event}`;
-      mhAlert.onclick = () => setNav("situation");
-    } else {
-      mhAlert.hidden = true;
-    }
+    // WSJ-style quiet markets + NH weather right in masthead right corner
+    const mkShow = markets.filter((q) => ["S&P 500", "Nasdaq", "BTC", "Gold", "US 10Y"].includes(q.label)).slice(0, 4);
+    const wxHtml = alerts.length
+      ? `<span class="mh-wx alert" id="mhWxBtn">NH Alert: ${esc(alerts[0].event)}</span>`
+      : `<span class="mh-wx">New Hampshire · NWS Clear</span>`;
+    $("mhMarkets").innerHTML = `
+      <div class="mh-mk-row">
+        ${mkShow.map((q) => {
+          const up = q.change_pct >= 0;
+          return `<span class="mh-mk"><b>${esc(q.label)}</b> <span class="${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(1)}%</span></span>`;
+        }).join("")}
+      </div>
+      ${wxHtml}`;
+    const wxBtn = $("mhWxBtn");
+    if (wxBtn) wxBtn.onclick = () => setNav("situation");
 
-    // Opt-in confirmation banner
+    // Confirmation banner
     const conf = d.confirmations || [];
     if (conf.length) {
-      $("confirmWrap").hidden = false;
+      $("confirmBanner").hidden = false;
       $("confirmBanner").innerHTML = `
-        <div><b>${conf.length} Newsletter Confirmation${conf.length > 1 ? "s" : ""}</b> ready to verify.</div>
+        <div><b>${conf.length} Newsletter Confirmation${conf.length > 1 ? "s" : ""}</b> waiting.</div>
         <button class="u-btn" id="openConfirmBtn">Open</button>`;
       $("openConfirmBtn").onclick = () => openDrawerItem(conf[0].id);
     } else {
-      $("confirmWrap").hidden = true;
+      $("confirmBanner").hidden = true;
     }
 
     const usedIds = new Set();
     const usedSources = new Set();
 
-    // 1. COVER STORY: highest editorial-score longform essay or briefing
-    const coverPool = [
+    // PACKAGE 1: TOP LEAD PACKAGE (AI & Tech / Strategy / Briefings)
+    const leadPool = [
       ...(d.briefings || []),
-      ...(d.newsletters || []),
       ...(byCat["AI & Chips"] || []),
       ...(byCat["Tech & Strategy"] || []),
-      ...(byCat["Geopolitics"] || []),
-      ...(byCat["Ideas & Research"] || []),
+      ...(d.newsletters || []),
     ];
-    const cover = pickTop(coverPool, usedIds, null, true) || allItems[0] || null;
-    if (cover) {
-      usedIds.add(cover.id);
-      usedSources.add(cover.source_id);
-      $("fpCover").innerHTML = `
-        <article class="cover-story" data-iid="${cover.id}">
-          <div class="cover-kicker">
-            <span class="eyebrow">${esc(cover.category)}</span>
-            <span class="eyebrow-note">·</span>
-            <span class="eyebrow pub">${esc(cover.source_title)}</span>
-          </div>
-          <h1 class="cover-hed">${esc(cover.title)}</h1>
-          <p class="cover-deck">${esc(cover.summary)}</p>
-          ${cover.image_url ? `<div class="cover-frame"><img src="${esc(cover.image_url)}" alt="" onerror="this.parentElement.remove()"></div>` : ""}
-          <div class="cover-byline">
-            ${cover.author ? `<span>By <b>${esc(cover.author)}</b></span><span>·</span>` : ""}
-            <span>${relTime(cover.published_at)}</span>
-            <span>·</span>
-            <span>${cover.reading_mins} min read</span>
-          </div>
-        </article>`;
-      $("fpCover").querySelector("[data-iid]").onclick = () => openDrawerItem(cover.id);
-    } else {
-      $("fpCover").innerHTML = `<p class="eyebrow-note">Polling today’s edition…</p>`;
+    const lead1 = pickTop(leadPool, usedIds, null, true) || allItems[0];
+    if (lead1) { usedIds.add(lead1.id); usedSources.add(lead1.source_id); }
+    const subs1 = [];
+    for (let i = 0; i < 2; i++) {
+      const s = pickTop([...(byCat["AI & Chips"] || []), ...(byCat["Tech & Strategy"] || []), ...(byCat["Tech Wire"] || [])], usedIds, usedSources, false);
+      if (s) { usedIds.add(s.id); usedSources.add(s.source_id); subs1.push(s); }
     }
+    renderStoryPackage($("pkgLead"), lead1, subs1, true);
 
-    // 2. THE BRIEFING (01–05): 1 curated pick per core beat
-    const briefingBeats = [
-      { label: "AI & Silicon", cats: ["AI & Chips", "Tech & Strategy"] },
-      { label: "World & Geopolitics", cats: ["Geopolitics", "World Wire"] },
+    // PACKAGE 2: WORLD & GEOPOLITICS PACKAGE
+    const worldPool = [...(byCat["World Wire"] || []), ...(byCat["Geopolitics"] || [])];
+    const lead2 = pickTop(worldPool, usedIds, usedSources, true) || pickTop(worldPool, usedIds, null, false);
+    if (lead2) { usedIds.add(lead2.id); usedSources.add(lead2.source_id); }
+    const subs2 = [];
+    for (let i = 0; i < 2; i++) {
+      const s = pickTop(worldPool, usedIds, usedSources, false) || pickTop(worldPool, usedIds, null, false);
+      if (s) { usedIds.add(s.id); usedSources.add(s.source_id); subs2.push(s); }
+    }
+    renderStoryPackage($("pkgWorld"), lead2, subs2, false);
+
+    // PACKAGE 3: 3-COLUMN BEAT STRIP (New Hampshire · Ideas · Systems & Security)
+    const beatCols = [
       { label: "New Hampshire", cats: ["NH & Liberty"] },
       { label: "Ideas & Research", cats: ["Ideas & Research", "Ideas & Liberty"] },
-      { label: "Systems & Security", cats: ["Systems & Security", "Tech Wire"] },
+      { label: "Systems & Security", cats: ["Systems & Security"] },
     ];
-    const briefingRows = [];
-    for (const beat of briefingBeats) {
-      const pool = beat.cats.flatMap((c) => byCat[c] || []);
-      const pick = pickTop(pool, usedIds, usedSources, false);
-      if (pick) {
-        usedIds.add(pick.id);
-        usedSources.add(pick.source_id);
-        briefingRows.push({ label: beat.label, item: pick });
-      }
-    }
-    $("fpBriefing").innerHTML = briefingRows.map((row, idx) => `
-      <li class="br-row ${row.item.is_read ? "read" : ""}" data-iid="${row.item.id}">
-        <span class="br-num">0${idx + 1}</span>
-        <div>
-          <div class="br-beat">
-            <span class="eyebrow">${esc(row.label)}</span>
-            <span class="eyebrow-note">${relTime(row.item.published_at)}</span>
-          </div>
-          <div class="br-title">${esc(row.item.title)}</div>
-          <div class="br-meta">${esc(row.item.source_title)} · ${row.item.reading_mins}m</div>
-        </div>
-      </li>`).join("");
-    $("fpBriefing").querySelectorAll("[data-iid]").forEach((el) => {
-      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
-    });
-
-    // 3. OBSIDIAN LIVE PULSE BAND (Markets + NH Status + Top 3 Converging Threads)
-    const pWx = $("pulseWx");
-    if (alerts.length) {
-      pWx.className = "pulse-wx alert";
-      pWx.textContent = `NH Alert: ${alerts[0].event}`;
-    } else {
-      pWx.className = "pulse-wx";
-      pWx.textContent = "NH Weather · Clear";
-    }
-
-    $("pulseMarkets").innerHTML = markets.slice(0, 6).map((q) => {
-      const up = q.change_pct >= 0;
-      return `<div class="pm-item">
-        <span class="pm-lbl">${esc(q.label)}</span>
-        <span class="pm-px">${esc(fmtCompactQuote(q))}</span>
-        <span class="pm-chg ${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(1)}%</span>
-        ${sparkSvg(q.spark, up, true)}
-      </div>`;
-    }).join("");
-
-    const clusters = (d.clusters || []).slice(0, 3);
-    $("pulseThreads").innerHTML = clusters.map((c) => `
-      <div class="pt-col">
-        <div class="pt-topic">
-          <span class="pt-name">${esc(c.topic)}</span>
-          <span class="pt-vel">${c.source_count} sources</span>
-        </div>
-        ${c.items.slice(0, 2).map((it) => `
-          <button class="pt-btn" data-iid="${it.id}">
-            ${esc(it.title)}
-            <span class="pt-src">${esc(it.source_title)} · ${relTime(it.published_at)}</span>
-          </button>`).join("")}
-      </div>`).join("");
-    $("pulseThreads").querySelectorAll("[data-iid]").forEach((el) => {
-      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
-    });
-
-    // 4. THE READING TABLE (4 Distinct Unread Longform Newsletters)
-    const nlPool = [
-      ...(d.newsletters || []),
-      ...allItems.filter((x) => x.item_kind === "newsletter"),
-    ];
-    const plateUsedSrc = new Set(cover ? [cover.source_id] : []);
-    const plateUsedIds = new Set(cover ? [cover.id] : []);
-    const plates = [];
-    for (let k = 0; k < 4; k++) {
-      const pick = pickTop(nlPool, plateUsedIds, plateUsedSrc, true);
-      if (!pick) break;
-      plateUsedIds.add(pick.id);
-      plateUsedSrc.add(pick.source_id);
-      plates.push(pick);
-    }
-
-    $("fpPlates").innerHTML = plates.map((it, i) => {
-      const art = it.image_url
-        ? `<img src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'plate-mono t${i % 4}',innerHTML:'<span class=pm-glyph>${esc(monogramInitial(it.source_title))}</span><span class=pm-pub>${esc(it.source_title)}</span>'}))">`
-        : `<div class="plate-mono t${i % 4}"><span class="pm-glyph">${esc(monogramInitial(it.source_title))}</span><span class="pm-pub">${esc(it.source_title)}</span></div>`;
+    $("pkgBeats").innerHTML = beatCols.map((b) => {
+      const pool = b.cats.flatMap((c) => byCat[c] || []);
+      const first = pickTop(pool, usedIds, usedSources, false) || pickTop(pool, usedIds, null, false);
+      if (first) { usedIds.add(first.id); usedSources.add(first.source_id); }
+      const second = pickTop(pool, usedIds, usedSources, false) || pickTop(pool, usedIds, null, false);
+      if (second) { usedIds.add(second.id); }
+      if (!first) return "";
       return `
-        <article class="plate ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-          <div class="plate-art">${art}</div>
-          <div class="plate-meta">
-            <span class="eyebrow pub">${esc(it.source_title)}</span>
-            <span class="eyebrow-note">${it.reading_mins}m</span>
-          </div>
-          <h3 class="plate-hed">${esc(it.title)}</h3>
-          <p class="plate-deck">${esc(it.summary)}</p>
-        </article>`;
+        <div class="tc-col">
+          <article class="tc-main" data-iid="${first.id}">
+            <span class="kicker">${esc(b.label)}</span>
+            <h3 class="tc-hed">${esc(first.title)}</h3>
+            <p class="tc-deck">${esc(first.summary)}</p>
+            <span class="read-tag">${esc(first.source_title)} · ${relTime(first.published_at)}</span>
+          </article>
+          ${second ? `
+            <article class="tc-second" data-iid="${second.id}">
+              <div class="tc-hed2">${esc(second.title)}</div>
+              <span class="meta-note">${esc(second.source_title)} · ${relTime(second.published_at)}</span>
+            </article>` : ""}
+        </div>`;
     }).join("");
-    $("fpPlates").querySelectorAll("[data-iid]").forEach((el) => {
+    $("pkgBeats").querySelectorAll("[data-iid]").forEach((el) => {
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
     });
 
-    // 5. CURATED SHELVES BY BEAT (6 focused shelves, strictly 3 picks each + View all)
-    const shelfDefs = [
-      { title: "AI & Chips", cat: "AI & Chips", extra: ["Tech & Strategy"] },
-      { title: "Geopolitics", cat: "Geopolitics", extra: [] },
-      { title: "World Wire", cat: "World Wire", extra: [] },
-      { title: "New Hampshire", cat: "NH & Liberty", extra: [] },
-      { title: "Ideas & Research", cat: "Ideas & Research", extra: ["Ideas & Liberty"] },
-      { title: "Systems & Security", cat: "Systems & Security", extra: ["Tech Wire"] },
-    ];
+    // RIGHT RAIL 1: FEATURED ESSAY
+    const nlPool = [...(d.newsletters || []), ...allItems.filter((x) => x.item_kind === "newsletter")];
+    const rFeat = pickTop(nlPool, usedIds, usedSources, true) || pickTop(nlPool, usedIds, null, true);
+    if (rFeat) {
+      usedIds.add(rFeat.id); usedSources.add(rFeat.source_id);
+      $("railFeature").innerHTML = `
+        <article class="rail-feat" data-iid="${rFeat.id}">
+          ${rFeat.image_url ? `<img src="${esc(rFeat.image_url)}" alt="" onerror="this.remove()">` : ""}
+          <span class="kicker">${esc(rFeat.source_title)}</span>
+          <h2 class="rf-hed">${esc(rFeat.title)}</h2>
+          <p class="rf-deck">${esc(rFeat.summary)}</p>
+          <span class="read-tag">${rFeat.reading_mins} min read · ${relTime(rFeat.published_at)}</span>
+        </article>`;
+      $("railFeature").querySelector("[data-iid]").onclick = () => openDrawerItem(rFeat.id);
+    }
 
-    $("fpShelves").innerHTML = shelfDefs.map((s) => {
-      const pool = [
-        ...(byCat[s.cat] || []),
-        ...s.extra.flatMap((c) => byCat[c] || []),
-      ];
+    // RIGHT RAIL 2: TWIN PICKS
+    const twins = [];
+    for (let i = 0; i < 2; i++) {
+      const t = pickTop(nlPool, usedIds, usedSources, true) || pickTop(allItems, usedIds, usedSources, true);
+      if (t) { usedIds.add(t.id); usedSources.add(t.source_id); twins.push(t); }
+    }
+    $("railTwins").innerHTML = twins.map((t) => `
+      <article class="rt-item" data-iid="${t.id}">
+        ${t.image_url ? `<img src="${esc(t.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+        <span class="kicker">${esc(t.source_title)}</span>
+        <h3 class="rt-hed">${esc(t.title)}</h3>
+      </article>`).join("");
+    $("railTwins").querySelectorAll("[data-iid]").forEach((el) => {
+      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
+    });
+
+    // RIGHT RAIL 3: NYT OPINION-STYLE NEWSLETTERS & ESSAYS LIST (5 items)
+    const opPicks = [];
+    const opSrc = new Set();
+    for (let i = 0; i < 5; i++) {
+      const p = pickTop(nlPool, usedIds, opSrc, false);
+      if (!p) break;
+      usedIds.add(p.id); opSrc.add(p.source_id); opPicks.push(p);
+    }
+    $("railOpinion").innerHTML = opPicks.map((it) => `
+      <div class="op-row ${it.is_read ? "read" : ""}" data-iid="${it.id}">
+        <div class="op-by">${esc(it.author || it.source_title)}${it.author && it.author !== it.source_title ? ` · ${esc(it.source_title)}` : ""}</div>
+        <div class="op-hed">${esc(it.title)}</div>
+        <span class="read-tag">${it.reading_mins} min read</span>
+      </div>`).join("");
+    $("railOpinion").querySelectorAll("[data-iid]").forEach((el) => {
+      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
+    });
+
+    // RIGHT RAIL 4: COMPACT WIRE (5 fresh breaking headlines)
+    const wireItems = (d.wire || []).filter((x) => !usedIds.has(x.id)).slice(0, 5);
+    $("railWire").innerHTML = wireItems.map((it) => `
+      <div class="wm-item ${it.is_read ? "read" : ""}" data-iid="${it.id}">
+        <div class="wm-hed">${esc(it.title)}</div>
+        <div class="wm-meta">${esc(it.source_title)} · ${relTime(it.published_at)}</div>
+      </div>`).join("");
+    $("railWire").querySelectorAll("[data-iid]").forEach((el) => {
+      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
+    });
+
+    // BELOW THE FOLD: 4-COLUMN NYT/WSJ SECTION DIRECTORY (3 curated picks each)
+    const moreDefs = [
+      { title: "AI & Technology", cat: "AI & Chips", extra: ["Tech & Strategy", "Tech Wire"] },
+      { title: "World & Geopolitics", cat: "World Wire", extra: ["Geopolitics"] },
+      { title: "New Hampshire", cat: "NH & Liberty", extra: [] },
+      { title: "Systems & Security", cat: "Systems & Security", extra: ["Ideas & Research"] },
+    ];
+    $("fpMoreBeats").innerHTML = moreDefs.map((m) => {
+      const pool = [...(byCat[m.cat] || []), ...m.extra.flatMap((c) => byCat[c] || [])];
       const picks = [];
-      const seen = new Set();
-      const srcCnt = new Map();
+      const localSeen = new Set();
       const ranked = [...pool].sort((a, b) => editorialScore(b, false) - editorialScore(a, false));
       for (const it of ranked) {
         if (picks.length >= 3) break;
-        if (seen.has(it.id)) continue;
-        const sc = srcCnt.get(it.source_id) || 0;
-        if (sc >= 2 && ranked.length > 4) continue;
-        seen.add(it.id);
-        srcCnt.set(it.source_id, sc + 1);
+        if (localSeen.has(it.id)) continue;
+        localSeen.add(it.id);
         picks.push(it);
       }
-      if (!picks.length) return "";
       return `
-        <section class="shelf">
-          <div class="shelf-hdr">
-            <span class="shelf-title">${esc(s.title)}</span>
-            <span class="eyebrow-note">${pool.length}+</span>
-          </div>
-          <div class="shelf-items">
-            ${picks.map((it) => `
-              <div class="sh-item ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-                <div class="sh-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
-                <div class="sh-meta">${esc(it.source_title)} · ${relTime(it.published_at)}</div>
-              </div>`).join("")}
-          </div>
-          <button class="shelf-foot" data-cat-jump="${esc(s.cat)}">Explore ${esc(s.title)} →</button>
-        </section>`;
+        <div class="beat-col">
+          <div class="beat-col-title">${esc(m.title)}</div>
+          ${picks.map((it) => `
+            <div class="bc-item ${it.is_read ? "read" : ""}" data-iid="${it.id}">
+              <div class="bc-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
+              <div class="meta-note">${esc(it.source_title)} · ${relTime(it.published_at)}</div>
+            </div>`).join("")}
+          <button class="bc-more" data-cat-jump="${esc(m.cat)}">More in ${esc(m.title)} →</button>
+        </div>`;
     }).join("");
-
-    $("fpShelves").querySelectorAll("[data-iid]").forEach((el) => {
+    $("fpMoreBeats").querySelectorAll("[data-iid]").forEach((el) => {
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
     });
-    $("fpShelves").querySelectorAll("[data-cat-jump]").forEach((btn) => {
-      btn.onclick = () => jumpToCategory(btn.dataset.catJump);
+    $("fpMoreBeats").querySelectorAll("[data-cat-jump]").forEach((b) => {
+      b.onclick = () => jumpToCategory(b.dataset.catJump);
     });
   }
 
@@ -467,9 +462,9 @@
   async function loadNewsletters() {
     const nlSources = state.sources.filter((s) => s.kind === "newsletter" && s.enabled);
     const chips = $("nlFilterChips");
-    chips.innerHTML = `<button class="pill-btn ${!state.nlSourceId ? "on" : ""}" data-sid="">All (${nlSources.length})</button>` +
-      nlSources.map((s) => `<button class="pill-btn ${state.nlSourceId === s.id ? "on" : ""}" data-sid="${s.id}">${esc(s.title)}${s.unread_count ? ` · ${s.unread_count}` : ""}</button>`).join("");
-    chips.querySelectorAll(".pill-btn").forEach((c) => {
+    chips.innerHTML = `<button class="tab-btn ${!state.nlSourceId ? "on" : ""}" data-sid="">All (${nlSources.length})</button>` +
+      nlSources.map((s) => `<button class="tab-btn ${state.nlSourceId === s.id ? "on" : ""}" data-sid="${s.id}">${esc(s.title)}${s.unread_count ? ` (${s.unread_count})` : ""}</button>`).join("");
+    chips.querySelectorAll(".tab-btn").forEach((c) => {
       c.onclick = () => { state.nlSourceId = c.dataset.sid ? Number(c.dataset.sid) : null; loadNewsletters(); };
     });
 
@@ -498,9 +493,9 @@
             ${arr.map((it) => `
               <article class="nl-entry ${it.is_read ? "read" : ""} ${it.image_url ? "" : "no-img"}" data-iid="${it.id}">
                 <div>
-                  <div class="plate-meta">
-                    <span class="eyebrow pub">${esc(it.source_title)}</span>
-                    <span class="eyebrow-note">${it.reading_mins} min · ${relTime(it.published_at)}</span>
+                  <div class="pkg-kicker">
+                    <span class="kicker">${esc(it.source_title)}</span>
+                    <span class="meta-note">· ${it.reading_mins} min · ${relTime(it.published_at)}</span>
                   </div>
                   <h2 class="nl-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h2>
                   <p class="nl-deck">${esc(it.summary)}</p>
@@ -508,7 +503,7 @@
                 ${it.image_url ? `<img class="nl-img" src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
               </article>`).join("")}
           </div>
-        </section>`).join("") || `<p class="eyebrow-note">No newsletters match this filter.</p>`;
+        </section>`).join("") || `<p class="meta-note">No newsletters match this filter.</p>`;
 
     body.querySelectorAll("[data-iid]").forEach((el) => {
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
@@ -522,8 +517,8 @@
     const wireSources = state.sources.filter((s) => s.kind === "wire");
     const cats = ["all", ...new Set(wireSources.map((s) => s.category))];
     const chips = $("wireCatChips");
-    chips.innerHTML = cats.map((c) => `<button class="pill-btn ${state.wireCat === c ? "on" : ""}" data-cat="${esc(c)}">${c === "all" ? "All Wire" : esc(c)}</button>`).join("");
-    chips.querySelectorAll(".pill-btn").forEach((b) => {
+    chips.innerHTML = cats.map((c) => `<button class="tab-btn ${state.wireCat === c ? "on" : ""}" data-cat="${esc(c)}">${c === "all" ? "All Wire" : esc(c)}</button>`).join("");
+    chips.querySelectorAll(".tab-btn").forEach((b) => {
       b.onclick = () => { state.wireCat = b.dataset.cat; loadWire(); };
     });
 
@@ -536,15 +531,15 @@
     el.innerHTML = list.length
       ? list.map((it) => `
           <div class="wt-row ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-            <span class="wt-age">${relTime(it.published_at)}</span>
+            <span class="wt-age">${relTime(it.published_at).replace(" ago", "")}</span>
             <span class="wt-src">${esc(it.source_title)}</span>
             <div class="wt-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
             <div class="wt-acts">
-              <button class="u-btn icon" data-wstar="${it.id}">${it.is_starred ? "★" : "☆"}</button>
-              ${it.url ? `<a class="u-btn icon" href="${esc(it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ""}
+              <button class="u-btn" data-wstar="${it.id}">${it.is_starred ? "★" : "☆"}</button>
+              ${it.url ? `<a class="u-btn" href="${esc(it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ""}
             </div>
           </div>`).join("")
-      : `<p class="eyebrow-note" style="padding:18px 0">Wire is quiet.</p>`;
+      : `<p class="meta-note" style="padding:18px 0">Wire is quiet.</p>`;
 
     el.querySelectorAll(".wt-row").forEach((r) => { r.onclick = () => openDrawerItem(Number(r.dataset.iid)); });
     el.querySelectorAll("[data-wstar]").forEach((b) => {
@@ -581,15 +576,12 @@
 
     $("sitMarkets").innerHTML = markets.map((q) => {
       const up = q.change_pct >= 0;
-      return `<div class="sm-card">
-        <div>
-          <span class="sm-lbl">${esc(q.label)}</span>
-          <span class="sm-px">${esc(fmtCompactQuote(q))}</span>
-          <span class="sm-chg ${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(2)}%</span>
-        </div>
-        ${sparkSvg(q.spark, up, false)}
+      return `<div class="sm-cell">
+        <span class="sm-lbl">${esc(q.label)}</span>
+        <span class="sm-px">${esc(fmtCompactQuote(q))}</span>
+        <span class="sm-chg ${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(2)}%</span>
       </div>`;
-    }).join("");
+    }).join("") || `<span class="meta-note">Loading markets…</span>`;
 
     const clusters = d.clusters || [];
     $("clusterMeta").textContent = clusters.length ? `${clusters.length} active` : "Quiet";
@@ -597,8 +589,8 @@
       ? clusters.slice(0, 6).map((c) => `
           <div class="cl-block">
             <div class="cl-top">
-              <span class="eyebrow">${esc(c.topic)}</span>
-              <span class="eyebrow-note">${c.source_count} sources · ${relTime(c.latest_at)}</span>
+              <span class="kicker live">${esc(c.topic)}</span>
+              <span class="meta-note">${c.source_count} sources · ${relTime(c.latest_at)}</span>
             </div>
             ${c.items.slice(0, 3).map((it) => `
               <button class="cl-item" data-iid="${it.id}">
@@ -606,7 +598,7 @@
                 <span class="cl-s">${esc(it.source_title)} · ${relTime(it.published_at)}</span>
               </button>`).join("")}
           </div>`).join("")
-      : `<p class="eyebrow-note">No multi-source convergence in the last 72h.</p>`;
+      : `<p class="meta-note">No multi-source convergence in the last 72h.</p>`;
     $("sitClusters").querySelectorAll("[data-iid]").forEach((el) => { el.onclick = () => openDrawerItem(Number(el.dataset.iid)); });
 
     $("sitRadar").innerHTML = state.watches.map((w) => `
@@ -627,16 +619,16 @@
 
     $("sitAlerts").innerHTML = alerts.length
       ? alerts.map((a) => `<div class="wx-alert-item"><b>${esc(a.event)}</b> (${esc(a.severity)})<br><span>${esc(a.headline || a.area)}</span></div>`).join("")
-      : `<div class="wx-ok">NH Weather (NWS) · All Clear</div>`;
+      : `<div class="wx-ok">NH Weather (NWS): All Clear</div>`;
 
     $("sitQuakes").innerHTML = quakes.length
       ? quakes.slice(0, 6).map((q) => `
           <div class="lc-row">
             <span class="lc-num ${q.mag >= 6.0 ? "" : "muted"}">M${q.mag.toFixed(1)}</span>
             <a class="lc-a" href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>
-            <span class="lc-end">${relTime(new Date(q.time_ms).toISOString())}</span>
+            <span class="lc-end">${relTime(new Date(q.time_ms).toISOString()).replace(" ago", "")}</span>
           </div>`).join("")
-      : `<p class="eyebrow-note">No M4.8+ seismic events in last 24h.</p>`;
+      : `<p class="meta-note">No M4.8+ seismic events in last 24h.</p>`;
 
     $("sitHn").innerHTML = hn.length
       ? hn.slice(0, 8).map((s) => `
@@ -645,7 +637,7 @@
             <a class="lc-a" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
             <a class="lc-end" href="${esc(s.hn_url)}" target="_blank" rel="noopener">${s.comments}</a>
           </div>`).join("")
-      : `<p class="eyebrow-note">Loading HN…</p>`;
+      : `<p class="meta-note">Loading HN…</p>`;
   }
 
   // =========================================================================
@@ -714,7 +706,7 @@
               ${h.note ? `<div class="hl-note">${esc(h.note)}</div>` : ""}
               <div class="hl-foot"><span>${esc(h.source_title)} · ${esc(h.item_title)}</span><span>${relTime(h.created_at)}</span></div>
             </div>`).join("")
-        : `<p class="eyebrow-note" style="padding:18px">No highlights saved yet.</p>`;
+        : `<p class="meta-note" style="padding:18px">No highlights saved yet.</p>`;
       $("streamList").querySelectorAll("[data-iid]").forEach((el) => { el.onclick = () => selectInlineItem(Number(el.dataset.iid)); });
       return;
     }
@@ -748,14 +740,14 @@
   function renderStreamList() {
     const el = $("streamList");
     if (!state.items.length) {
-      el.innerHTML = `<p class="eyebrow-note" style="padding:24px;text-align:center">Caught up.</p>`;
+      el.innerHTML = `<p class="meta-note" style="padding:24px;text-align:center">Caught up.</p>`;
       return;
     }
     el.innerHTML = state.items.map((it, idx) => `
       <div class="s-item ${it.is_read ? "read" : ""} ${idx === state.selectedIdx ? "sel" : ""}" data-idx="${idx}" data-iid="${it.id}">
         <div class="si-top">
           <span class="si-src">${esc(it.source_title)}</span>
-          <span>${it.is_starred ? "★ " : ""}${relTime(it.published_at)}</span>
+          <span>${it.is_starred ? "★ " : ""}${relTime(it.published_at).replace(" ago", "")}</span>
         </div>
         <div class="si-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
         <div class="si-sum">${esc(it.summary)}</div>
@@ -841,7 +833,7 @@
       </div>
       <div class="article-wrap ${state.font}" style="--art-fs:${state.fontSize}px">
         <div class="art-kicker">
-          <span class="eyebrow pub">${esc(item.source_title)}</span>
+          <span class="kicker strong">${esc(item.source_title)}</span>
           <span>·</span>
           <span>${esc(item.category)}</span>
           <span>·</span>
@@ -963,7 +955,7 @@
           <div class="wm-name">
             <span class="rr-swatch" style="background:${esc(w.color)}"></span>
             <span>${esc(w.name)}</span>
-            <span class="eyebrow-note">${w.hit_count} hits</span>
+            <span class="meta-note">${w.hit_count} hits</span>
           </div>
           <div class="wm-terms">${esc(w.terms)}</div>
         </div>
@@ -1003,7 +995,7 @@
           ${["newsletter", "wire", "feed"].map((k) => `<option value="${k}" ${s.kind === k ? "selected" : ""}>${k}</option>`).join("")}
         </select>
         <input type="text" data-scat="${s.id}" value="${esc(s.category)}">
-        <span class="eyebrow-note">${s.unread_count}u / ${s.total_count}</span>
+        <span class="meta-note">${s.unread_count}u / ${s.total_count}</span>
         <button class="u-btn" data-sdel="${s.id}">Remove</button>
       </div>`).join("");
 
@@ -1077,7 +1069,7 @@
     openModal(`
       <h3>Save Highlight</h3>
       <div class="add-form">
-        <textarea id="hlQuote" rows="4" style="width:100%;padding:9px;border-radius:6px;border:1px solid var(--rule);background:var(--sheet)">${esc(initialQuote)}</textarea>
+        <textarea id="hlQuote" rows="4" style="width:100%;padding:8px;border-radius:3px;border:1px solid var(--rule);background:var(--bg)">${esc(initialQuote)}</textarea>
         <input type="text" id="hlNote" placeholder="Optional margin note">
         <div class="form-row end">
           <button type="button" class="u-btn" id="hlCancel">Cancel</button>
@@ -1102,7 +1094,7 @@
     try {
       const res = await api("/api/sources/refresh", { method: "POST" });
       await bootstrap();
-      if (state.nav === "front") await loadEdition();
+      if (state.nav === "front") await loadFrontPage();
       else if (state.nav === "newsletters") await loadNewsletters();
       else if (state.nav === "wire") await loadWire();
       else if (state.nav === "situation") await loadSituation();
@@ -1281,11 +1273,11 @@
     applyTheme();
     wireEvents();
     await bootstrap();
-    await loadEdition();
+    await loadFrontPage();
     setInterval(async () => {
       try {
         await bootstrap();
-        if (state.nav === "front") await loadEdition();
+        if (state.nav === "front") await loadFrontPage();
         else if (state.nav === "situation") await loadSituation();
       } catch { /* silent */ }
     }, 180000);

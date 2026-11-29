@@ -6,39 +6,49 @@
 <title>The Dispatch</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 
-<!-- ART-DIRECTED MASTHEAD -->
+<!-- NYT-STYLE MASTHEAD -->
 <header class="masthead">
-  <div class="mh-left">
-    <span class="pulse-dot" id="liveDot"></span>
-    <span class="dateline" id="editionDate"></span>
-    <button class="wx-flag" id="mhAlert" hidden></button>
+  <div class="mh-top">
+    <div class="mh-search">
+      <div class="search-wrap">
+        <input id="globalSearch" type="search" placeholder="Search (/)" autocomplete="off">
+        <button id="searchClear" class="search-clr" hidden title="Clear">✕</button>
+      </div>
+    </div>
+    <div class="mh-util">
+      <button class="u-btn solid" id="quickAddBtn" title="Add feed or save article">+ Add</button>
+      <button class="u-btn" id="refreshBtn" title="Refresh edition (r)">↻</button>
+      <button class="u-btn" id="themeBtn" title="Light / Dark (t)">☾</button>
+      <button class="u-btn" id="sourcesBtn" title="Sources, Watchlists &amp; Bridge (6)">⚙</button>
+    </div>
   </div>
 
-  <button class="nameplate" id="brandBtn" title="Today's Edition (1)">
-    The Dispatch
-  </button>
-
-  <div class="mh-right">
-    <div class="search-wrap">
-      <input id="globalSearch" type="search" placeholder="Search… (/)" autocomplete="off">
-      <button id="searchClear" class="search-clr" hidden title="Clear">✕</button>
+  <div class="mh-brand">
+    <div class="mh-left">
+      <div class="mh-date" id="editionDate"></div>
+      <div class="mh-sub">
+        <span class="pulse-dot" id="liveDot"></span>
+        <span id="mhSubText">Today’s Edition</span>
+      </div>
     </div>
-    <button class="u-btn solid" id="quickAddBtn" title="Subscribe or Save URL">+ Add</button>
-    <button class="u-btn icon" id="refreshBtn" title="Refresh edition (r)">↻</button>
-    <button class="u-btn icon" id="themeBtn" title="Paper / Obsidian Dark (t)">☾</button>
-    <button class="u-btn icon" id="sourcesBtn" title="Sources, Watchlists &amp; Bridge (6)">⚙</button>
+
+    <button class="nameplate" id="brandBtn" title="Front Page (1)">
+      The Dispatch
+    </button>
+
+    <div class="mh-right" id="mhMarkets"></div>
   </div>
 </header>
 
-<!-- STICKY EDITORIAL NAVIGATION -->
+<!-- STICKY NYT DOUBLE-RULE SECTION BAR -->
 <nav class="nav-strip" id="mainNav" aria-label="Sections">
   <div class="nav-inner">
-    <button data-nav="front" class="on">Edition</button>
+    <button data-nav="front" class="on">Front Page</button>
     <button data-nav="newsletters">Newsletters <span class="nc" id="cntNewsletters"></span></button>
     <button data-nav="wire">The Wire <span class="nc" id="cntWire"></span></button>
     <button data-nav="situation">Situation</button>
@@ -49,90 +59,76 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <!-- ===================================================================== -->
-<!-- VIEW 1: CURATED EDITION (GLANCEABLE, ART-DIRECTED, SCANNABLE IN 15s)  -->
+<!-- VIEW 1: NYT-STYLE CURATED FRONT PAGE                                  -->
 <!-- ===================================================================== -->
 <main class="view active" id="view-front">
-  <div class="confirm-wrap" id="confirmWrap" hidden>
-    <div class="confirm-banner" id="confirmBanner"></div>
+  <div class="wrap">
+    <div class="confirm-banner" id="confirmBanner" hidden></div>
+
+    <!-- MAIN NYT 2-COLUMN CANVAS (68% Main Story Well | 32% Right Rail) -->
+    <div class="nyt-canvas">
+      <div class="nyt-main">
+        <!-- Package 1: Lead Story (Left text stack + Right 60% hero photo) -->
+        <section class="story-pkg" id="pkgLead"></section>
+
+        <hr class="sec-rule">
+
+        <!-- Package 2: World / Geopolitics & Developing Thread -->
+        <section class="story-pkg" id="pkgWorld"></section>
+
+        <hr class="sec-rule">
+
+        <!-- Package 3: 3-Column Beat Strip (NH · Ideas · Systems & Security) -->
+        <section class="three-col-pkg" id="pkgBeats"></section>
+      </div>
+
+      <!-- RIGHT RAIL: Featured Essay + Twin Picks + Opinion/Newsletters + Wire -->
+      <aside class="nyt-rail">
+        <div id="railFeature"></div>
+        <hr class="hairline">
+        <div class="rail-twins" id="railTwins"></div>
+        <hr class="sec-rule">
+        <div class="rail-hdr">
+          <span class="kicker">Newsletters &amp; Essays</span>
+          <button class="text-link" data-jump="newsletters">All →</button>
+        </div>
+        <div class="opinion-list" id="railOpinion"></div>
+        <hr class="sec-rule">
+        <div class="rail-hdr">
+          <span class="kicker">Latest Wire</span>
+          <button class="text-link" data-jump="wire">All Wire →</button>
+        </div>
+        <div class="wire-mini" id="railWire"></div>
+      </aside>
+    </div>
+
+    <!-- BELOW THE FOLD: MORE NEWS (4-Column NYT Section Directory) -->
+    <section class="more-sections">
+      <div class="more-hdr">
+        <span class="kicker strong">More in Today’s Edition</span>
+        <button class="text-link" data-jump="situation">Markets, Clusters &amp; Signals →</button>
+      </div>
+      <div class="four-col-beats" id="fpMoreBeats"></div>
+    </section>
   </div>
-
-  <!-- BAND 1: COVER SPREAD (Left: Cover Feature · Right: Numbered 01–05 Briefing) -->
-  <section class="band band-cover">
-    <div class="wrap">
-      <div class="cover-spread">
-        <div class="cover-main" id="fpCover"></div>
-
-        <aside class="briefing-col">
-          <div class="eyebrow-row">
-            <span class="eyebrow">The Briefing</span>
-            <span class="eyebrow-note">Top pick per beat</span>
-          </div>
-          <ol class="briefing-list" id="fpBriefing"></ol>
-        </aside>
-      </div>
-    </div>
-  </section>
-
-  <!-- BAND 2: HIGH-CONTRAST OBSIDIAN PULSE BAND (Markets + Converging Threads + Status) -->
-  <section class="band band-pulse">
-    <div class="wrap">
-      <div class="pulse-top">
-        <div class="pulse-head">
-          <span class="pulse-kicker"><span class="live-pip"></span> Live Situation</span>
-          <span class="pulse-wx" id="pulseWx">NH Weather · All Clear</span>
-        </div>
-        <div class="pulse-markets" id="pulseMarkets"></div>
-        <button class="pulse-more" data-jump="situation">Situation Room →</button>
-      </div>
-      <div class="pulse-threads" id="pulseThreads"></div>
-    </div>
-  </section>
-
-  <!-- BAND 3: THE READING TABLE (4 Curated Longreads & Newsletters) -->
-  <section class="band band-reading">
-    <div class="wrap">
-      <div class="band-hdr">
-        <div>
-          <span class="eyebrow">The Reading Table</span>
-          <h2>Longreads &amp; Newsletters</h2>
-        </div>
-        <button class="text-link" data-jump="newsletters">All newsletters →</button>
-      </div>
-      <div class="plates-grid" id="fpPlates"></div>
-    </div>
-  </section>
-
-  <!-- BAND 4: CURATED SHELVES BY BEAT (3 picks each + click for more) -->
-  <section class="band band-shelves">
-    <div class="wrap">
-      <div class="band-hdr">
-        <div>
-          <span class="eyebrow">Across Your Beats</span>
-          <h2>Curated Sections</h2>
-        </div>
-        <button class="text-link" data-jump="reader">Open full archive →</button>
-      </div>
-      <div class="shelves-grid" id="fpShelves"></div>
-    </div>
-  </section>
 </main>
 
 <!-- ===================================================================== -->
-<!-- VIEW 2: NEWSLETTERS MAGAZINE                                          -->
+<!-- VIEW 2: NEWSLETTERS                                                   -->
 <!-- ===================================================================== -->
 <main class="view" id="view-newsletters">
   <div class="wrap narrow">
     <div class="page-head">
       <div>
-        <span class="eyebrow">The Review</span>
-        <h1>Newsletters</h1>
+        <span class="kicker">Newsletters &amp; Essays</span>
+        <h1>The Review</h1>
       </div>
       <div class="head-controls">
         <label class="inline-chk"><input type="checkbox" id="nlUnreadChk"> Unread only</label>
         <button class="u-btn" id="nlMarkReadBtn">Mark read</button>
       </div>
     </div>
-    <div class="pill-bar" id="nlFilterChips"></div>
+    <div class="tab-bar" id="nlFilterChips"></div>
     <div id="magBody"></div>
   </div>
 </main>
@@ -144,7 +140,7 @@
   <div class="wrap narrow">
     <div class="page-head">
       <div>
-        <span class="eyebrow">Real-Time Headlines</span>
+        <span class="kicker">Real-Time Headlines</span>
         <h1>The Wire</h1>
       </div>
       <div class="head-controls">
@@ -152,19 +148,19 @@
         <button class="u-btn" id="wireMarkAllBtn">Mark all read</button>
       </div>
     </div>
-    <div class="pill-bar" id="wireCatChips"></div>
+    <div class="tab-bar" id="wireCatChips"></div>
     <div class="wire-ledger" id="wireList"></div>
   </div>
 </main>
 
 <!-- ===================================================================== -->
-<!-- VIEW 4: SITUATION ROOM (FULL MONITORING DESK)                         -->
+<!-- VIEW 4: SITUATION ROOM                                                -->
 <!-- ===================================================================== -->
 <main class="view" id="view-situation">
   <div class="wrap">
     <div class="page-head">
       <div>
-        <span class="eyebrow">Monitoring Desk</span>
+        <span class="kicker">Live Monitoring Desk</span>
         <h1>Situation</h1>
       </div>
       <div class="head-controls">
@@ -172,36 +168,36 @@
       </div>
     </div>
 
-    <div class="sit-markets-grid" id="sitMarkets"></div>
+    <div class="sit-markets-bar" id="sitMarkets"></div>
 
-    <div class="sit-layout">
-      <div class="sit-main">
-        <div class="eyebrow-row">
-          <span class="eyebrow">Developing Multi-Source Stories</span>
-          <span class="eyebrow-note" id="clusterMeta"></span>
+    <div class="nyt-canvas">
+      <div class="nyt-main">
+        <div class="rail-hdr">
+          <span class="kicker strong">Developing Multi-Source Stories</span>
+          <span class="meta-note" id="clusterMeta"></span>
         </div>
         <div class="sit-clusters" id="sitClusters"></div>
 
-        <div class="sec-gap"></div>
-        <div class="eyebrow-row">
-          <span class="eyebrow">Watchlist Radar</span>
-          <span class="eyebrow-note">Click any beat to read matches</span>
+        <hr class="sec-rule">
+        <div class="rail-hdr">
+          <span class="kicker strong">Watchlist Radar</span>
+          <span class="meta-note">Click any beat to read matches</span>
         </div>
         <div class="radar-grid" id="sitRadar"></div>
       </div>
 
-      <aside class="sit-side">
-        <div class="eyebrow-row">
-          <span class="eyebrow">NH &amp; Global Signals</span>
-          <span class="eyebrow-note">NWS · USGS</span>
+      <aside class="nyt-rail">
+        <div class="rail-hdr">
+          <span class="kicker strong">Regional &amp; Global</span>
+          <span class="meta-note">NH NWS · USGS</span>
         </div>
         <div id="sitAlerts"></div>
         <div class="signal-list" id="sitQuakes"></div>
 
-        <div class="sec-gap"></div>
-        <div class="eyebrow-row">
-          <span class="eyebrow">Hacker News Velocity</span>
-          <span class="eyebrow-note">Live</span>
+        <hr class="sec-rule">
+        <div class="rail-hdr">
+          <span class="kicker strong">Hacker News Top</span>
+          <span class="meta-note">Live</span>
         </div>
         <div class="signal-list" id="sitHn"></div>
       </aside>
@@ -250,7 +246,7 @@
         <div class="stream-title-row">
           <button class="u-btn show-md" id="railToggleBtn">☰ Feeds</button>
           <h2 id="streamTitle">Unread</h2>
-          <span class="eyebrow-note" id="streamCount"></span>
+          <span class="meta-note" id="streamCount"></span>
         </div>
         <div class="stream-tools">
           <label class="inline-chk"><input type="checkbox" id="unreadOnlyChk"> Unread</label>
@@ -267,7 +263,7 @@
     <article class="article-pane" id="inlineReaderPane">
       <div class="empty-reader">
         <div class="empty-glyph">§</div>
-        <h3>Select a dispatch</h3>
+        <h3>Select an article</h3>
         <p><kbd>j</kbd>/<kbd>k</kbd> step · <kbd>f</kbd> full text · <kbd>s</kbd> star · <kbd>/</kbd> search</p>
       </div>
     </article>
@@ -281,7 +277,7 @@
   <div class="wrap narrow">
     <div class="page-head">
       <div>
-        <span class="eyebrow">Configuration</span>
+        <span class="kicker">Settings</span>
         <h1>Sources, Watchlists &amp; Bridge</h1>
       </div>
       <div class="head-controls">
@@ -293,7 +289,7 @@
 
     <div class="desk-two-col">
       <section>
-        <div class="eyebrow-row"><span class="eyebrow">Subscribe to Anything</span></div>
+        <div class="rail-hdr"><span class="kicker strong">Subscribe to Feed / Site</span></div>
         <form class="add-form" id="addSourceForm">
           <div class="form-row">
             <input type="url" id="addUrlInput" placeholder="https://stratechery.com or Substack URL" required>
@@ -315,7 +311,7 @@
       </section>
 
       <section>
-        <div class="eyebrow-row"><span class="eyebrow">Save Read-It-Later URL</span></div>
+        <div class="rail-hdr"><span class="kicker strong">Save Read-It-Later URL</span></div>
         <form class="add-form" id="saveUrlForm">
           <div class="form-row">
             <input type="url" id="saveUrlInput" placeholder="https://example.com/article" required>
@@ -325,40 +321,40 @@
       </section>
     </div>
 
-    <div class="sec-gap"></div>
+    <hr class="sec-rule">
     <section>
-      <div class="eyebrow-row"><span class="eyebrow">Watchlist Monitors</span></div>
+      <div class="rail-hdr"><span class="kicker strong">Watchlist Monitors</span></div>
       <form class="add-form inline-watch" id="watchForm">
         <input type="hidden" id="watchIdInput">
         <input type="text" id="watchNameInput" placeholder="Beat name" required>
         <input type="text" id="watchTermsInput" placeholder="Comma-separated keywords" required>
-        <input type="color" id="watchColorInput" value="#b93822">
+        <input type="color" id="watchColorInput" value="#a81f1a">
         <button type="submit" class="u-btn solid">Save</button>
       </form>
       <div class="ledger-list" id="watchManageList"></div>
     </section>
 
-    <div class="sec-gap"></div>
+    <hr class="sec-rule">
     <section>
-      <div class="eyebrow-row">
-        <span class="eyebrow">Publications &amp; Feeds</span>
-        <span class="eyebrow-note" id="sourcesMeta"></span>
+      <div class="rail-hdr">
+        <span class="kicker strong">Publications &amp; Feeds</span>
+        <span class="meta-note" id="sourcesMeta"></span>
       </div>
       <div class="sources-ledger" id="sourcesTable"></div>
     </section>
 
-    <div class="sec-gap"></div>
+    <hr class="sec-rule">
     <section>
-      <div class="eyebrow-row">
-        <span class="eyebrow">Newsletter Email Bridge &amp; Agent API</span>
-        <span class="eyebrow-note">POST /api/ingest/email · MCP :8991/mcp</span>
+      <div class="rail-hdr">
+        <span class="kicker strong">Newsletter Email Bridge &amp; Agent API</span>
+        <span class="meta-note">POST /api/ingest/email · MCP :8991/mcp</span>
       </div>
       <p class="sec-note">Forward email-only newsletters to <code>POST https://news.su.is/api/ingest/email</code> (JSON: <code>from_name, from_email, subject, html</code>) or publish briefings to <code>POST /api/ingest/briefing</code>.</p>
     </section>
   </div>
 </main>
 
-<!-- SLIDE-OVER LUXURY READER DRAWER -->
+<!-- SLIDE-OVER NYT READER DRAWER -->
 <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
 <aside class="reader-drawer" id="readerDrawer" aria-hidden="true">
   <div class="drawer-inner" id="drawerReaderBody"></div>
