@@ -454,11 +454,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794608467,
-        "narHash": "sha256-33hDUl0FKNjgt3Mv1i4YRwjPHmuWQXgle1XwWeEsXF0=",
+        "lastModified": 1795974754,
+        "narHash": "sha256-P9ZQT69UM0C2ruo0XQA2RTnA/Y8g296gdC6pGdsBSxE=",
         "ref": "main",
-        "rev": "5195c1ef135f1b4b5dd6f91b60cf60fcb3991e15",
-        "revCount": 2,
+        "rev": "ef49d1d9fc55a7c530eaf5d65bcfbbe05a06df8a",
+        "revCount": 3,
         "type": "git",
         "url": "https://github.com/dycli/hob"
       },
