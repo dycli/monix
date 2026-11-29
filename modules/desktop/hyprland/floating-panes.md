@@ -5,6 +5,12 @@ start in the full frame. New windows use the most recently focused window's
 frame, taking the opposite half when it is empty. Hidden and pinned windows
 are excluded. Selecting hy3, scrolling or dwindle tiles the workspace again.
 
+Outside floating panes, floating a tiled window (via Super+Shift+F, the
+titlebar button, or trackpad pinch-out) places it at a predictable starting
+size (70% × 75% of the monitor's usable area) centered on screen. Windows that
+open floating are centered inside the usable area and capped to that size so
+they never spawn off-screen.
+
 Frames use the monitor's logical dimensions and reserved bar space, with a
 12-pixel outer margin and gutter. Panes are derived from rectangles with at
 least 80% mutual overlap. No window membership list is retained.
