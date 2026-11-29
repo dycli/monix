@@ -78,8 +78,15 @@
           # Disable nginx buffering so live fMP4 camera streams start immediately.
           proxyExtra = "proxy_buffering off;";
         };
-        services.nginx.virtualHosts."home.${config.shipProxy.domain}".locations."= /" = {
-          proxyPass = "http://127.0.0.1:${toString port}/home";
+        services.nginx.virtualHosts."home.${config.shipProxy.domain}".locations = {
+          "= /" = {
+            proxyPass = "http://127.0.0.1:${toString port}/home";
+          };
+          # Low-latency WebRTC / MSE signaling straight to go2rtc on loopback.
+          "/live/ws" = {
+            proxyPass = "http://127.0.0.1:1984/api/ws";
+            proxyWebsockets = true;
+          };
         };
         networking.firewall.interfaces.${cfg.lan.interface}.allowedTCPPorts = singleton port;
 
