@@ -289,6 +289,7 @@ async fn api_situation(State(app): State<Arc<App>>) -> Response {
                 ..Default::default()
             })
             .map_err(|e| e.to_string())?;
+        let by_category = store.top_by_category(8).map_err(|e| e.to_string())?;
         Ok(json!({
             "counts": counts,
             "clusters": clusters,
@@ -298,6 +299,7 @@ async fn api_situation(State(app): State<Arc<App>>) -> Response {
             "newsletters": newsletters,
             "briefings": briefings,
             "confirmations": confirmations,
+            "by_category": by_category,
         }))
     })
     .await
