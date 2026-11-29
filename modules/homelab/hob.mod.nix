@@ -73,6 +73,14 @@
         };
 
         shipProxy.routes.frame.port = port;
+        shipProxy.routes.home = {
+          inherit port;
+          # Disable nginx buffering so live fMP4 camera streams start immediately.
+          proxyExtra = "proxy_buffering off;";
+        };
+        services.nginx.virtualHosts."home.${config.shipProxy.domain}".locations."= /" = {
+          proxyPass = "http://127.0.0.1:${toString port}/home";
+        };
         networking.firewall.interfaces.${cfg.lan.interface}.allowedTCPPorts = singleton port;
 
         systemd.services.hob = {

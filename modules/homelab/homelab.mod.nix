@@ -34,12 +34,16 @@
         "cam1"
         "cam2"
       ];
-      # Things that move all day kept the Nursery camera detecting at full
-      # rate (~1.7 cores): the Tapo clock overlay and the crib mobile.
-      shipCameras.motionMasks.tapo2 = [
-        "0,0,0.4,0,0.4,0.06,0,0.06"
-        "0.37,0,0.55,0,0.55,0.26,0.37,0.26"
-      ];
+      # Things that move all day kept the Tapo cameras detecting at full
+      # rate (~1.7–2 cores): the Tapo clock overlay on both and the crib
+      # mobile in the Nursery.
+      shipCameras.motionMasks = {
+        tapo1 = singleton "0,0,0.4,0,0.4,0.06,0,0.06";
+        tapo2 = [
+          "0,0,0.4,0,0.4,0.06,0,0.06"
+          "0.37,0,0.55,0,0.55,0.26,0.37,0.26"
+        ];
+      };
       shipCameras.lanSubnets = singleton "192.168.1.0/24";
 
       # The Reolinks join once they are back on the wall.

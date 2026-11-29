@@ -177,7 +177,15 @@
 
             detectors.cpu1 = {
               type = "cpu";
-              num_threads = 4;
+              num_threads = 2;
+            };
+
+            # Keep Frigate lean as a headless recorder and tracker behind hob.
+            birdseye.enabled = false;
+            audio.enabled = false;
+            telemetry.stats = {
+              intel_gpu_stats = false;
+              network_bandwidth = false;
             };
 
             objects.track = [
@@ -235,6 +243,8 @@
           # Frigate assumes this cache subdirectory exists, as its upstream
           # container tmpfs provides; review previews fail without it.
           CacheDirectory = singleton "frigate/preview_frames";
+          # Gently reclaim page and buffer cache so idle retention does not balloon.
+          MemoryHigh = "1536M";
         };
 
         services.nginx.virtualHosts.${config.services.frigate.hostname} = {
