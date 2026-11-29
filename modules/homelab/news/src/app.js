@@ -2,16 +2,17 @@
   "use strict";
 
   const state = {
-    nav: "situation", // situation | newsletters | wire | reader | sources
+    nav: "front", // front | newsletters | wire | situation | reader | sources
     theme: localStorage.getItem("news_theme") || "paper",
     font: localStorage.getItem("news_font") || "serif",
-    fontSize: Number(localStorage.getItem("news_fs") || 17.5),
+    fontSize: Number(localStorage.getItem("news_fs") || 18),
     counts: {},
     sources: [],
     watches: [],
     situation: null,
     frontArchive: [],
-    fpBeat: "all",
+    fpBeat: "Newsletters",
+    fpLimit: 6,
     // Reader filter
     rView: "unread",
     rKind: null,
@@ -59,9 +60,8 @@
   }
 
   function setEditionDate() {
-    const d = new Date();
-    $("editionDate").textContent = d.toLocaleDateString([], {
-      weekday: "long", month: "long", day: "numeric", year: "numeric",
+    $("editionDate").textContent = new Date().toLocaleDateString([], {
+      weekday: "long", month: "long", day: "numeric",
     });
   }
 
@@ -107,9 +107,10 @@
       v.classList.toggle("active", v.id === `view-${nav}`);
     });
     closeDrawer();
-    if (nav === "situation") loadFrontPage();
+    if (nav === "front") loadFrontPage();
     else if (nav === "newsletters") loadNewsletters();
     else if (nav === "wire") loadWire();
+    else if (nav === "situation") loadSituation();
     else if (nav === "reader") loadReaderStream();
     else if (nav === "sources") renderSourcesView();
   }
@@ -120,9 +121,6 @@
     $("cntUnread").textContent = c.unread || "";
     $("cntNewsletters").textContent = c.newsletters_unread || "";
     $("cntWire").textContent = c.wire_unread || "";
-
-    const activeSrcCount = state.sources.filter((s) => s.enabled && s.poll_minutes > 0).length;
-    $("mhStat").textContent = `${c.unread || 0} unread · ${c.today || 0} today · ${activeSrcCount || 24} sources`;
 
     $("rcUnread").textContent = c.unread || 0;
     $("rcToday").textContent = c.today || 0;
@@ -144,13 +142,6 @@
     renderRail();
   }
 
-  function renderWatchTags(watches) {
-    if (!watches || !watches.length) return "";
-    return watches.slice(0, 2).map((w) =>
-      `<span class="wtag" style="border-left-color:${esc(w.color)}">${esc(w.name)}</span>`
-    ).join("");
-  }
-
   function fmtCompactQuote(q) {
     const p = q.price;
     let num;
@@ -161,7 +152,7 @@
     return `${q.prefix || ""}${num}${q.suffix || ""}`;
   }
 
-  // ---------- View 1: Front Page Broadsheet ----------
+  // ---------- VIEW 1: CALM FRONT PAGE ----------
   async function loadFrontPage() {
     try {
       const [sit, arch] = await Promise.all([
@@ -174,79 +165,65 @@
       updateCountsUI(sit.counts);
       renderFrontPage(sit, state.frontArchive);
     } catch (e) {
-      toast(`Front page load failed: ${e.message}`);
+      toast(`Failed to load front page: ${e.message}`);
     }
   }
 
   function renderFrontPage(d, archive) {
-    const tel = d.telemetry || {};
-    const markets = (tel.markets && tel.markets.data) || [];
-    const alerts = (tel.nh_alerts && tel.nh_alerts.data) || [];
-    const quakes = (tel.quakes && tel.quakes.data) || [];
-    const hn = (tel.hn_top && tel.hn_top.data) || [];
-
-    // Hairline Edition Ribbon (Markets + NH Weather)
-    const rWx = $("ribbonWx");
+    // Only show NH weather in masthead if an active alert exists (zero idle noise)
+    const alerts = (d.telemetry && d.telemetry.nh_alerts && d.telemetry.nh_alerts.data) || [];
+    const mhAlert = $("mhAlert");
     if (alerts.length) {
-      rWx.className = "er-wx alert";
-      rWx.textContent = `NH NWS: ${alerts.length} Active (${alerts[0].event})`;
+      mhAlert.hidden = false;
+      mhAlert.textContent = `NH Alert: ${alerts[0].event}`;
+      mhAlert.onclick = () => setNav("situation");
+      mhAlert.style.cursor = "pointer";
     } else {
-      rWx.className = "er-wx ok";
-      rWx.textContent = "NH · NWS All Clear";
+      mhAlert.hidden = true;
     }
-    $("ribbonMarkets").innerHTML = markets.length
-      ? markets.map((q) => {
-          const up = q.change_pct >= 0;
-          return `<span class="mk-item">
-            <span class="mk-lbl">${esc(q.label)}</span>
-            <span class="mk-px">${esc(fmtCompactQuote(q))}</span>
-            <span class="mk-chg ${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(1)}%</span>
-          </span>`;
-        }).join("")
-      : `<span class="meta-note">Markets warming up…</span>`;
 
-    // Newsletter confirmation banner
+    // Confirmation banner (only when double-opt-in emails arrive)
     const conf = d.confirmations || [];
     const banner = $("confirmBanner");
     if (conf.length) {
       banner.hidden = false;
       banner.innerHTML = `
-        <div><b>${conf.length} Newsletter Confirmation${conf.length > 1 ? "s" : ""}</b> waiting — open to confirm subscription.</div>
+        <div><b>${conf.length} Newsletter Confirmation${conf.length > 1 ? "s" : ""}</b> waiting.</div>
         <button class="util-btn" id="openConfirmBtn">Review</button>`;
       $("openConfirmBtn").onclick = () => openDrawerItem(conf[0].id);
     } else {
       banner.hidden = true;
     }
 
-    // Select Lead Dispatch + 2 Sub-Leads (prefer briefings/newsletters with rich editorial copy/photo)
-    const editorialPool = [...(d.briefings || []), ...(d.newsletters || []), ...archive.filter((x) => x.item_kind === "feed")];
+    // Pick 1 Lead + 2 Sub-Leads from distinct publications for editorial variety
+    const pool = [...(d.briefings || []), ...(d.newsletters || []), ...archive.filter((x) => x.item_kind === "feed")];
     const usedIds = new Set();
-    const lead = editorialPool.find((x) => x.image_url) || editorialPool[0] || archive[0] || null;
-    if (lead) usedIds.add(lead.id);
+    const usedSources = new Set();
+
+    const lead = pool.find((x) => x.image_url) || pool[0] || archive[0] || null;
+    if (lead) {
+      usedIds.add(lead.id);
+      usedSources.add(lead.source_id);
+    }
 
     const subleads = [];
-    for (const cand of editorialPool) {
+    for (const cand of pool) {
       if (subleads.length >= 2) break;
-      if (!usedIds.has(cand.id)) {
+      if (!usedIds.has(cand.id) && !usedSources.has(cand.source_id)) {
         usedIds.add(cand.id);
+        usedSources.add(cand.source_id);
         subleads.push(cand);
       }
     }
 
-    // Center Column: Lead Dispatch
-    const clusters = d.clusters || [];
-    const leadCluster = lead ? clusters.find((c) => c.items.some((x) => x.id === lead.id)) : null;
+    // Render Lead
     if (lead) {
-      const rel = leadCluster
-        ? leadCluster.items.filter((x) => x.id !== lead.id).slice(0, 3)
-        : [];
       $("fpLead").innerHTML = `
         <article class="lead-story" data-iid="${lead.id}">
-          <div class="lead-kicker-row">
+          <div class="lead-meta">
             <span class="kicker">${esc(lead.category)}</span>
             <span class="meta-note">·</span>
             <span class="kicker pub">${esc(lead.source_title)}</span>
-            ${renderWatchTags(lead.watches)}
           </div>
           <h1 class="lead-hed">${esc(lead.title)}</h1>
           <p class="lead-deck">${esc(lead.summary)}</p>
@@ -257,27 +234,16 @@
             <span>·</span>
             <span>${lead.reading_mins} min read</span>
           </div>
-        </article>
-        ${rel.length ? `
-          <div class="lead-related">
-            ${rel.map((r) => `
-              <button class="rel-item" data-iid="${r.id}">
-                ▸ <b>${esc(r.source_title)}:</b> ${esc(r.title)}
-              </button>`).join("")}
-          </div>` : ""}`;
-      $("fpLead").querySelectorAll("[data-iid]").forEach((el) => {
-        el.onclick = () => openDrawerItem(Number(el.dataset.iid));
-      });
+        </article>`;
+      $("fpLead").querySelector("[data-iid]").onclick = () => openDrawerItem(lead.id);
     } else {
       $("fpLead").innerHTML = `<p class="meta-note">Polling edition… click ↻ in a moment.</p>`;
     }
 
-    // Center Column: Sub-Lead Pair
+    // Render 2 Sub-Leads
     $("fpSubleads").innerHTML = subleads.map((it) => `
       <article class="sublead" data-iid="${it.id}">
-        <div class="lead-kicker-row">
-          <span class="kicker pub">${esc(it.source_title)}</span>
-        </div>
+        <span class="kicker pub">${esc(it.source_title)}</span>
         <h2 class="sl-hed">${esc(it.title)}</h2>
         <p class="sl-deck">${esc(it.summary)}</p>
         <div class="meta-note">${relTime(it.published_at)} · ${it.reading_mins} min</div>
@@ -286,158 +252,95 @@
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
     });
 
-    // Center Column: Developing Situations (Clean 2-col broadsheet index)
-    $("clusterMeta").textContent = clusters.length ? `${clusters.length} active threads` : "Quiet";
-    $("fpClusters").innerHTML = clusters.length
-      ? clusters.slice(0, 6).map((c) => `
-          <div class="cl-block">
-            <div class="cl-top">
-              <span class="cl-topic">${esc(c.topic)}</span>
-              <span class="meta-note">${c.source_count} sources · ${relTime(c.latest_at)}</span>
+    // Right Column: Just 7 crisp headlines (balanced mix of latest wire + newsletters, distinct sources)
+    const briefPool = [...(d.wire || []), ...(d.newsletters || [])]
+      .filter((x) => !usedIds.has(x.id))
+      .sort((a, b) => b.published_at.localeCompare(a.published_at));
+    const briefs = [];
+    const briefSrcCounts = new Map();
+    for (const it of briefPool) {
+      if (briefs.length >= 7) break;
+      const sc = briefSrcCounts.get(it.source_id) || 0;
+      if (sc >= 2) continue;
+      briefSrcCounts.set(it.source_id, sc + 1);
+      briefs.push(it);
+      usedIds.add(it.id);
+    }
+
+    $("fpBriefs").innerHTML = briefs.length
+      ? briefs.map((it) => `
+          <div class="brief-item ${it.is_read ? "read" : ""}" data-iid="${it.id}">
+            <div class="br-top">
+              <span class="br-src">${esc(it.source_title)}</span>
+              <span class="br-age">${relTime(it.published_at)}</span>
             </div>
-            ${c.items.slice(0, 3).map((it) => `
-              <button class="cl-item" data-iid="${it.id}">
-                <span class="cl-t">${esc(it.title)}</span>
-                <span class="cl-s">${esc(it.source_title)} · ${relTime(it.published_at)}</span>
-              </button>`).join("")}
+            <div class="br-hed">${esc(it.title)}</div>
           </div>`).join("")
-      : `<div class="meta-note">No multi-source convergence in the last 72 hours.</div>`;
-    $("fpClusters").querySelectorAll("[data-iid]").forEach((el) => {
+      : `<p class="meta-note">No headlines yet.</p>`;
+    $("fpBriefs").querySelectorAll("[data-iid]").forEach((el) => {
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
     });
 
-    // Left Column: The Wire (12 tight dispatches)
-    const wire = d.wire || [];
-    $("fpWire").innerHTML = wire.length
-      ? wire.slice(0, 12).map((it) => `
-          <div class="w-entry ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-            <div class="w-meta">
-              <span class="w-src">${esc(it.source_title)}</span>
-              <span class="w-age">${relTime(it.published_at)}</span>
-            </div>
-            <div class="w-hed">${esc(it.title)}</div>
-          </div>`).join("")
-      : `<div class="meta-note">Wire quiet.</div>`;
-    $("fpWire").querySelectorAll("[data-iid]").forEach((el) => {
-      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
-    });
-
-    // Left Column: On the Radar (Watchlists)
-    $("fpRadar").innerHTML = state.watches.length
-      ? state.watches.map((w) => `
-          <button class="radar-row" data-wid="${w.id}">
-            <span class="rr-left">
-              <span class="rr-swatch" style="background:${esc(w.color)}"></span>
-              <span class="rr-name">${esc(w.name)}</span>
-            </span>
-            <span class="rr-cnt">${w.unread_hits} new</span>
-          </button>`).join("")
-      : `<div class="meta-note">No watchlists set.</div>`;
-    $("fpRadar").querySelectorAll("[data-wid]").forEach((b) => {
-      b.onclick = () => {
-        state.rView = "all";
-        state.rKind = null;
-        state.rSourceId = null;
-        state.rWatchId = Number(b.dataset.wid);
-        state.searchQ = "";
-        $("globalSearch").value = "";
-        setNav("reader");
-      };
-    });
-
-    // Right Column: Newsletters & Essays (excluding lead & subleads)
-    const essays = (d.newsletters || []).filter((x) => !usedIds.has(x.id)).slice(0, 6);
-    $("fpEssays").innerHTML = essays.length
-      ? essays.map((it) => `
-          <article class="e-entry ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-            <div class="w-meta">
-              <span class="kicker pub">${esc(it.source_title)}</span>
-              <span class="w-age">${it.reading_mins}m · ${relTime(it.published_at)}</span>
-            </div>
-            <h3 class="e-hed">${esc(it.title)}</h3>
-            <p class="e-deck">${esc(it.summary)}</p>
-          </article>`).join("")
-      : `<div class="meta-note">All caught up on essays.</div>`;
-    $("fpEssays").querySelectorAll("[data-iid]").forEach((el) => {
-      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
-    });
-
-    // Right Column: Tech & HN Pulse
-    $("fpHn").innerHTML = hn.length
-      ? hn.slice(0, 7).map((s) => `
-          <div class="hn-row">
-            <span class="hn-pts">▲${s.score}</span>
-            <a class="hn-a" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
-            <a class="hn-c" href="${esc(s.hn_url)}" target="_blank" rel="noopener">${s.comments}</a>
-          </div>`).join("")
-      : `<div class="meta-note">Loading HN…</div>`;
-
-    // Right Column: NWS Alerts & USGS Quakes
-    $("fpAlerts").innerHTML = alerts.length
-      ? alerts.map((a) => `
-          <div class="wx-alert-item">
-            <b>${esc(a.event)}</b> · ${esc(a.severity)}<br>
-            <span>${esc(a.headline || a.area)}</span>
-          </div>`).join("")
-      : `<div class="wx-ok">NH Weather: No active NWS advisories</div>`;
-
-    $("fpQuakes").innerHTML = quakes.length
-      ? quakes.slice(0, 5).map((q) => `
-          <div class="q-row">
-            <span class="q-mag ${q.mag >= 6.0 ? "high" : ""}">M${q.mag.toFixed(1)}</span>
-            <a class="q-place" href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>
-            <span class="q-time">${relTime(new Date(q.time_ms).toISOString())}</span>
-          </div>`).join("")
-      : `<div class="meta-note">No M4.8+ quakes in last 24h.</div>`;
-
-    // Below the Fold: Interactive 4-Column Sections Broadsheet
-    renderFrontSections(archive);
+    // Below the fold: Clean beat switcher (6 stories by default)
+    renderFrontSections(archive, usedIds);
   }
 
-  function renderFrontSections(archive) {
-    const beats = ["all", ...new Set(archive.map((x) => x.category).filter(Boolean))];
+  function renderFrontSections(archive, usedIds = new Set()) {
+    const rawCats = [...new Set(archive.map((x) => x.category).filter(Boolean))];
+    const beats = ["Newsletters", ...rawCats];
+    if (!beats.includes(state.fpBeat)) state.fpBeat = beats[0];
+
     const tabs = $("fpBeatTabs");
     tabs.innerHTML = beats.map((b) => `
-      <button class="beat-tab ${state.fpBeat === b ? "on" : ""}" data-beat="${esc(b)}">
-        ${b === "all" ? "All Sections" : esc(b)}
-      </button>`).join("");
+      <button class="beat-tab ${state.fpBeat === b ? "on" : ""}" data-beat="${esc(b)}">${esc(b)}</button>`).join("");
     tabs.querySelectorAll(".beat-tab").forEach((btn) => {
       btn.onclick = () => {
         state.fpBeat = btn.dataset.beat;
-        renderFrontSections(archive);
+        state.fpLimit = 6;
+        renderFrontSections(archive, usedIds);
       };
     });
 
-    const filtered = state.fpBeat === "all"
-      ? archive
-      : archive.filter((x) => x.category === state.fpBeat);
+    const filtered = archive.filter((x) => {
+      if (state.fpBeat === "Newsletters") return x.item_kind === "newsletter" && !usedIds.has(x.id);
+      return x.category === state.fpBeat;
+    });
 
-    const grid = $("fpSectionGrid");
-    grid.innerHTML = filtered.slice(0, 20).map((it) => `
-      <article class="bg-cell ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-        <div class="w-meta">
-          <span class="kicker pub">${esc(it.source_title)}</span>
-          <span class="w-age">${relTime(it.published_at)}</span>
-        </div>
-        <h3 class="bg-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h3>
-        <p class="bg-deck">${esc(it.summary)}</p>
-        <div class="bg-foot">
-          <span>${esc(it.category)}</span>
-          <span>·</span>
-          <span>${it.reading_mins}m</span>
-          ${renderWatchTags(it.watches)}
-        </div>
-      </article>`).join("");
-    grid.querySelectorAll("[data-iid]").forEach((el) => {
+    const visible = filtered.slice(0, state.fpLimit);
+    const list = $("fpSectionList");
+    list.innerHTML = visible.length
+      ? visible.map((it) => `
+          <article class="story-row ${it.is_read ? "read" : ""}" data-iid="${it.id}">
+            <div class="br-top">
+              <span class="kicker pub">${esc(it.source_title)}</span>
+              <span class="br-age">${relTime(it.published_at)} · ${it.reading_mins}m</span>
+            </div>
+            <h3 class="sr-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h3>
+            <p class="sr-deck">${esc(it.summary)}</p>
+          </article>`).join("")
+      : `<p class="meta-note">Nothing in this section yet.</p>`;
+
+    list.querySelectorAll("[data-iid]").forEach((el) => {
       el.onclick = () => openDrawerItem(Number(el.dataset.iid));
     });
+
+    const moreRow = $("fpMoreRow");
+    if (filtered.length > state.fpLimit) {
+      moreRow.hidden = false;
+      $("fpShowMoreBtn").onclick = () => {
+        state.fpLimit += 8;
+        renderFrontSections(archive, usedIds);
+      };
+    } else {
+      moreRow.hidden = true;
+    }
   }
 
-  // ---------- View 2: Newsletters Magazine ("The Review") ----------
+  // ---------- VIEW 2: NEWSLETTERS ----------
   async function loadNewsletters() {
     const nlSources = state.sources.filter((s) => s.kind === "newsletter" && s.enabled);
     const chips = $("nlFilterChips");
-    chips.innerHTML = `<button class="beat-tab ${!state.nlSourceId ? "on" : ""}" data-sid="">All (${nlSources.length})</button>` +
+    chips.innerHTML = `<button class="beat-tab ${!state.nlSourceId ? "on" : ""}" data-sid="">All</button>` +
       nlSources.map((s) => `<button class="beat-tab ${state.nlSourceId === s.id ? "on" : ""}" data-sid="${s.id}">${esc(s.title)}${s.unread_count ? ` (${s.unread_count})` : ""}</button>`).join("");
     chips.querySelectorAll(".beat-tab").forEach((c) => {
       c.onclick = () => {
@@ -446,17 +349,17 @@
       };
     });
 
-    const params = new URLSearchParams({ kind: "newsletter", limit: "120" });
+    const params = new URLSearchParams({ kind: "newsletter", limit: "100" });
     if (state.nlSourceId) params.set("source_id", String(state.nlSourceId));
     if (state.nlUnreadOnly) params.set("unread_only", "true");
     const data = await api(`/api/items?${params}`);
     const list = data.items || [];
 
     const now = Date.now();
-    const groups = { "Last 24 Hours": [], "This Week": [], "Earlier": [] };
+    const groups = { "Today": [], "This Week": [], "Earlier": [] };
     for (const it of list) {
       const ageH = (now - new Date(it.published_at).getTime()) / 3600000;
-      if (ageH <= 24) groups["Last 24 Hours"].push(it);
+      if (ageH <= 24) groups["Today"].push(it);
       else if (ageH <= 168) groups["This Week"].push(it);
       else groups["Earlier"].push(it);
     }
@@ -466,18 +369,19 @@
       .filter(([, arr]) => arr.length)
       .map(([lbl, arr]) => `
         <section class="mag-group">
-          <h3>${lbl} · ${arr.length}</h3>
-          <div class="mag-grid">
+          <h3>${lbl}</h3>
+          <div class="nl-list">
             ${arr.map((it) => `
-              <article class="mag-cell ${it.is_read ? "read" : ""}" data-iid="${it.id}">
-                ${it.image_url ? `<img class="mag-img" src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-                <div class="w-meta">
-                  <span class="kicker pub">${esc(it.source_title)}</span>
-                  <span class="w-age">${it.reading_mins}m · ${relTime(it.published_at)}</span>
+              <article class="nl-entry ${it.is_read ? "read" : ""} ${it.image_url ? "" : "no-img"}" data-iid="${it.id}">
+                <div>
+                  <div class="br-top">
+                    <span class="kicker pub">${esc(it.source_title)}</span>
+                    <span class="br-age">${it.reading_mins} min · ${relTime(it.published_at)}</span>
+                  </div>
+                  <h2 class="nl-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h2>
+                  <p class="nl-deck">${esc(it.summary)}</p>
                 </div>
-                <h2 class="mag-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h2>
-                <p class="mag-deck">${esc(it.summary)}</p>
-                ${it.watches && it.watches.length ? `<div class="bg-foot">${renderWatchTags(it.watches)}</div>` : ""}
+                ${it.image_url ? `<img class="nl-img" src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
               </article>`).join("")}
           </div>
         </section>`).join("") || `<p class="meta-note">No newsletters match this filter.</p>`;
@@ -487,7 +391,7 @@
     });
   }
 
-  // ---------- View 3: The Wire Ledger ----------
+  // ---------- VIEW 3: THE WIRE ----------
   async function loadWire() {
     const wireSources = state.sources.filter((s) => s.kind === "wire");
     const cats = ["all", ...new Set(wireSources.map((s) => s.category))];
@@ -497,7 +401,7 @@
       b.onclick = () => { state.wireCat = b.dataset.cat; loadWire(); };
     });
 
-    const params = new URLSearchParams({ kind: "wire", limit: "150" });
+    const params = new URLSearchParams({ kind: "wire", limit: "120" });
     if (state.wireCat !== "all") params.set("category", state.wireCat);
     const data = await api(`/api/items?${params}`);
     const list = data.items || [];
@@ -508,10 +412,7 @@
           <div class="wt-row ${it.is_read ? "read" : ""}" data-iid="${it.id}">
             <span class="wt-age">${relTime(it.published_at)}</span>
             <span class="wt-src">${esc(it.source_title)}</span>
-            <div>
-              <div class="wt-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
-              ${it.watches && it.watches.length ? `<div class="si-foot">${renderWatchTags(it.watches)}</div>` : ""}
-            </div>
+            <div class="wt-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
             <div class="wt-acts">
               <button class="util-btn" data-wstar="${it.id}">${it.is_starred ? "★" : "☆"}</button>
               ${it.url ? `<a class="util-btn" href="${esc(it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ""}
@@ -536,7 +437,105 @@
     });
   }
 
-  // ---------- View 4: 3-Pane Reader ----------
+  // ---------- VIEW 4: SITUATION ROOM ----------
+  async function loadSituation() {
+    try {
+      const d = await api("/api/situation");
+      state.situation = d;
+      state.watches = d.watches || state.watches;
+      updateCountsUI(d.counts);
+      renderSituation(d);
+    } catch (e) {
+      toast(`Situation load failed: ${e.message}`);
+    }
+  }
+
+  function renderSituation(d) {
+    const tel = d.telemetry || {};
+    const markets = (tel.markets && tel.markets.data) || [];
+    const alerts = (tel.nh_alerts && tel.nh_alerts.data) || [];
+    const quakes = (tel.quakes && tel.quakes.data) || [];
+    const hn = (tel.hn_top && tel.hn_top.data) || [];
+
+    $("sitMarkets").innerHTML = markets.length
+      ? markets.map((q) => {
+          const up = q.change_pct >= 0;
+          return `<div class="mk-cell">
+            <span class="mk-lbl">${esc(q.label)}</span>
+            <span class="mk-px">${esc(fmtCompactQuote(q))}</span>
+            <span class="mk-chg ${up ? "up" : "down"}">${up ? "+" : ""}${q.change_pct.toFixed(1)}%</span>
+          </div>`;
+        }).join("")
+      : `<span class="meta-note">Loading markets…</span>`;
+
+    const clusters = d.clusters || [];
+    $("clusterMeta").textContent = clusters.length ? `${clusters.length} active` : "Quiet";
+    $("sitClusters").innerHTML = clusters.length
+      ? clusters.slice(0, 6).map((c) => `
+          <div class="cl-block">
+            <div class="cl-top">
+              <span class="kicker">${esc(c.topic)}</span>
+              <span class="meta-note">${c.source_count} sources · ${relTime(c.latest_at)}</span>
+            </div>
+            ${c.items.slice(0, 3).map((it) => `
+              <button class="cl-item" data-iid="${it.id}">
+                <span class="cl-t">${esc(it.title)}</span>
+                <span class="cl-s">${esc(it.source_title)} · ${relTime(it.published_at)}</span>
+              </button>`).join("")}
+          </div>`).join("")
+      : `<p class="meta-note">No multi-source convergence in the last 72 hours.</p>`;
+    $("sitClusters").querySelectorAll("[data-iid]").forEach((el) => {
+      el.onclick = () => openDrawerItem(Number(el.dataset.iid));
+    });
+
+    $("sitRadar").innerHTML = state.watches.map((w) => `
+      <button class="radar-row" data-wid="${w.id}">
+        <span class="rr-left">
+          <span class="rr-swatch" style="background:${esc(w.color)}"></span>
+          <span class="rr-name">${esc(w.name)}</span>
+        </span>
+        <span class="rr-cnt">${w.unread_hits} new / ${w.hit_count}</span>
+      </button>`).join("");
+    $("sitRadar").querySelectorAll("[data-wid]").forEach((b) => {
+      b.onclick = () => {
+        state.rView = "all";
+        state.rKind = null;
+        state.rSourceId = null;
+        state.rWatchId = Number(b.dataset.wid);
+        state.searchQ = "";
+        $("globalSearch").value = "";
+        setNav("reader");
+      };
+    });
+
+    $("sitAlerts").innerHTML = alerts.length
+      ? alerts.map((a) => `
+          <div class="wx-alert-item">
+            <b>${esc(a.event)}</b> (${esc(a.severity)})<br>
+            <span>${esc(a.headline || a.area)}</span>
+          </div>`).join("")
+      : `<div class="wx-ok">NH Weather (NWS): All clear</div>`;
+
+    $("sitQuakes").innerHTML = quakes.length
+      ? quakes.slice(0, 6).map((q) => `
+          <div class="lc-row">
+            <span class="lc-num ${q.mag >= 6.0 ? "" : "muted"}">M${q.mag.toFixed(1)}</span>
+            <a class="lc-a" href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>
+            <span class="lc-end">${relTime(new Date(q.time_ms).toISOString())}</span>
+          </div>`).join("")
+      : `<p class="meta-note">No M4.8+ quakes in last 24h.</p>`;
+
+    $("sitHn").innerHTML = hn.length
+      ? hn.slice(0, 8).map((s) => `
+          <div class="lc-row">
+            <span class="lc-num">▲${s.score}</span>
+            <a class="lc-a" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
+            <a class="lc-end" href="${esc(s.hn_url)}" target="_blank" rel="noopener">${s.comments}</a>
+          </div>`).join("")
+      : `<p class="meta-note">Loading HN…</p>`;
+  }
+
+  // ---------- VIEW 5: 3-PANE READER ----------
   function renderRail() {
     $("railWatches").innerHTML = state.watches.map((w) => `
       <button class="rail-item ${state.rWatchId === w.id ? "on" : ""}" data-rwatch="${w.id}">
@@ -595,7 +594,7 @@
                 <span>${relTime(h.created_at)}</span>
               </div>
             </div>`).join("")
-        : `<p class="meta-note" style="padding:18px">No highlights yet. Select a passage in any article and click Highlight.</p>`;
+        : `<p class="meta-note" style="padding:18px">No highlights saved yet.</p>`;
       $("streamList").querySelectorAll("[data-iid]").forEach((el) => {
         el.onclick = () => selectInlineItem(Number(el.dataset.iid));
       });
@@ -621,9 +620,9 @@
       const s = state.sources.find((x) => x.id === state.rSourceId);
       title = s ? s.title : "Publication";
     } else if (state.rKind) {
-      title = ({ newsletter: "Newsletters", wire: "The Wire", feed: "Feeds & Blogs", briefing: "Briefings" })[state.rKind] || state.rKind;
+      title = ({ newsletter: "Newsletters", wire: "Wire", feed: "Feeds", briefing: "Briefings" })[state.rKind] || state.rKind;
     } else if (state.rView) {
-      title = ({ unread: "Unread", today: "Last 24 Hours", starred: "Starred", saved: "Saved Links", all: "Archive" })[state.rView] || "Stream";
+      title = ({ unread: "Unread", today: "Last 24h", starred: "Starred", saved: "Saved Links", all: "Archive" })[state.rView] || "Stream";
     }
     $("streamTitle").textContent = title;
 
@@ -636,7 +635,7 @@
   function renderStreamList() {
     const el = $("streamList");
     if (!state.items.length) {
-      el.innerHTML = `<p class="meta-note" style="padding:24px;text-align:center">Nothing here. Caught up.</p>`;
+      el.innerHTML = `<p class="meta-note" style="padding:24px;text-align:center">Caught up.</p>`;
       return;
     }
     el.innerHTML = state.items.map((it, idx) => `
@@ -647,11 +646,6 @@
         </div>
         <div class="si-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
         <div class="si-sum">${esc(it.summary)}</div>
-        <div class="si-foot">
-          <span>${it.reading_mins}m</span>
-          ${it.highlight_count ? `<span>✦ ${it.highlight_count}</span>` : ""}
-          ${renderWatchTags(it.watches)}
-        </div>
       </div>`).join("");
 
     el.querySelectorAll(".s-item").forEach((row) => {
@@ -660,7 +654,7 @@
         state.selectedIdx = idx;
         renderStreamList();
         const id = Number(row.dataset.iid);
-        if (window.innerWidth <= 760) openDrawerItem(id);
+        if (window.innerWidth <= 720) openDrawerItem(id);
         else selectInlineItem(id);
       };
     });
@@ -673,9 +667,7 @@
       state.activeItem = item;
       renderArticleInto($("inlineReaderPane"), item, false);
       if (!item.is_read) await setItemReadState(id, true, false);
-    } catch (e) {
-      toast(`Failed to open: ${e.message}`);
-    }
+    } catch (e) { toast(`Open failed: ${e.message}`); }
   }
 
   async function openDrawerItem(id) {
@@ -688,9 +680,7 @@
       $("readerDrawer").setAttribute("aria-hidden", "false");
       state.drawerOpen = true;
       if (!item.is_read) await setItemReadState(id, true, false);
-    } catch (e) {
-      toast(`Failed to open: ${e.message}`);
-    }
+    } catch (e) { toast(`Open failed: ${e.message}`); }
   }
 
   function closeDrawer() {
@@ -728,8 +718,8 @@
         <div class="rb-group">
           ${isDrawer ? `<button class="rb-btn" data-act="close">✕ Close</button>` : ""}
           <button class="rb-btn ${item.is_starred ? "on" : ""}" data-act="star">${item.is_starred ? "★ Starred" : "☆ Star"}</button>
-          <button class="rb-btn" data-act="unread">${item.is_read ? "Keep Unread" : "Mark Read"}</button>
-          ${item.url ? `<button class="rb-btn" data-act="full">${item.full_fetched ? "↻ Re-fetch" : "⬇ Full Article"}</button>` : ""}
+          <button class="rb-btn" data-act="unread">${item.is_read ? "Unread" : "Mark Read"}</button>
+          ${item.url ? `<button class="rb-btn" data-act="full">${item.full_fetched ? "↻ Re-fetch" : "⬇ Full Text"}</button>` : ""}
           <button class="rb-btn" data-act="highlight">✦ Highlight</button>
           <button class="rb-btn" data-act="md">Copy MD</button>
         </div>
@@ -747,7 +737,6 @@
           <span>${esc(item.category)}</span>
           <span>·</span>
           <span>${item.reading_mins} min read</span>
-          ${renderWatchTags(item.watches)}
         </div>
         <h1 class="art-title">${esc(item.title)}</h1>
         <div class="art-byline">
@@ -757,7 +746,7 @@
         ${hero}
         ${media}
         <div class="article-content">
-          ${item.content_html || `<p>${esc(item.summary || "No preview text in feed — click Full Article above.")}</p>`}
+          ${item.content_html || `<p>${esc(item.summary || "No preview text — click Full Text above.")}</p>`}
         </div>
         ${hlHtml}
       </div>`;
@@ -797,22 +786,20 @@
       updateCountsUI(res.counts);
       syncLocalItem(item.id, { is_starred: next });
       renderArticleInto(container, item, isDrawer);
-      toast(next ? "Starred" : "Removed star");
+      toast(next ? "Starred" : "Unstarred");
     } else if (act === "unread") {
       const next = !item.is_read;
       await setItemReadState(item.id, next, true);
       item.is_read = next;
       renderArticleInto(container, item, isDrawer);
     } else if (act === "full") {
-      toast("Extracting full readable article…");
+      toast("Extracting full article…");
       try {
         const fresh = await api(`/api/items/${item.id}/fetch-full`, { method: "POST" });
         state.activeItem = fresh;
         renderArticleInto(container, fresh, isDrawer);
         toast("Full article extracted");
-      } catch (e) {
-        toast(`Extract failed: ${e.message}`);
-      }
+      } catch (e) { toast(`Extract failed: ${e.message}`); }
     } else if (act === "highlight") {
       const sel = window.getSelection ? window.getSelection().toString().trim() : "";
       openHighlightModal(item, sel, container, isDrawer);
@@ -868,7 +855,7 @@
     });
   }
 
-  // ---------- View 5: Sources & Desk ----------
+  // ---------- VIEW 6: SOURCES ----------
   function renderSourcesView() {
     $("watchManageList").innerHTML = state.watches.map((w) => `
       <div class="wm-row">
@@ -876,7 +863,7 @@
           <div class="wm-name">
             <span class="rr-swatch" style="background:${esc(w.color)}"></span>
             <span>${esc(w.name)}</span>
-            <span class="meta-note">${w.hit_count} hits · ${w.unread_hits} unread</span>
+            <span class="meta-note">${w.hit_count} hits</span>
           </div>
           <div class="wm-terms">${esc(w.terms)}</div>
         </div>
@@ -907,7 +894,7 @@
     });
 
     const realSources = state.sources.filter((s) => !s.url.startsWith("clip://") && !s.url.startsWith("briefing://"));
-    $("sourcesMeta").textContent = `${realSources.length} active · background polling`;
+    $("sourcesMeta").textContent = `${realSources.length} active`;
     const st = $("sourcesTable");
     st.innerHTML = realSources.map((s) => `
       <div class="st-row">
@@ -926,18 +913,14 @@
 
     st.querySelectorAll("[data-skind]").forEach((sel) => {
       sel.onchange = async () => {
-        await api(`/api/sources/${sel.dataset.skind}`, {
-          method: "PATCH", body: JSON.stringify({ kind: sel.value }),
-        });
+        await api(`/api/sources/${sel.dataset.skind}`, { method: "PATCH", body: JSON.stringify({ kind: sel.value }) });
         await bootstrap();
         toast("Updated format");
       };
     });
     st.querySelectorAll("[data-scat]").forEach((inp) => {
       inp.onchange = async () => {
-        await api(`/api/sources/${inp.dataset.scat}`, {
-          method: "PATCH", body: JSON.stringify({ category: inp.value }),
-        });
+        await api(`/api/sources/${inp.dataset.scat}`, { method: "PATCH", body: JSON.stringify({ category: inp.value }) });
         await bootstrap();
         toast("Updated section");
       };
@@ -947,21 +930,18 @@
         await api(`/api/sources/${btn.dataset.sdel}`, { method: "DELETE" });
         await bootstrap();
         renderSourcesView();
-        toast("Source removed");
+        toast("Removed");
       };
     });
   }
 
   // ---------- Modals ----------
-  function openModal(html) {
-    $("modalBox").innerHTML = html;
-    $("modalBackdrop").hidden = false;
-  }
+  function openModal(html) { $("modalBox").innerHTML = html; $("modalBackdrop").hidden = false; }
   function closeModal() { $("modalBackdrop").hidden = true; }
 
   function openQuickAddModal() {
     openModal(`
-      <h3>Add Publication or Save Article</h3>
+      <h3>Add Feed or Save Article</h3>
       <div class="add-form">
         <input type="url" id="qaUrl" placeholder="Paste any site, Substack, RSS feed, or article URL" autofocus>
         <div class="form-row">
@@ -969,13 +949,13 @@
             <option value="">Auto format</option>
             <option value="newsletter">Newsletter</option>
             <option value="wire">Wire</option>
-            <option value="feed">Feed / Blog</option>
+            <option value="feed">Feed</option>
           </select>
           <input type="text" id="qaCat" placeholder="Section" value="General">
         </div>
         <div class="form-row end" style="margin-top:6px">
           <button type="button" class="util-btn" id="qaCancel">Cancel</button>
-          <button type="button" class="util-btn" id="qaSaveArticle">Save Read-It-Later</button>
+          <button type="button" class="util-btn" id="qaSaveArticle">Save Article</button>
           <button type="button" class="util-btn primary" id="qaSubscribe">Subscribe</button>
         </div>
       </div>`);
@@ -983,7 +963,7 @@
     $("qaSubscribe").onclick = async () => {
       const url = $("qaUrl").value.trim();
       if (!url) return;
-      toast("Discovering & subscribing…");
+      toast("Subscribing…");
       try {
         const res = await api("/api/sources", {
           method: "POST",
@@ -991,14 +971,13 @@
         });
         closeModal();
         await bootstrap();
-        toast(`Subscribed · pulled ${res.inserted} items`);
-        if (state.nav === "sources") renderSourcesView();
+        toast(`Subscribed · ${res.inserted} items`);
       } catch (e) { toast(e.message); }
     };
     $("qaSaveArticle").onclick = async () => {
       const url = $("qaUrl").value.trim();
       if (!url) return;
-      toast("Extracting readable article…");
+      toast("Extracting…");
       try {
         const res = await api("/api/save-url", { method: "POST", body: JSON.stringify({ url }) });
         closeModal();
@@ -1013,21 +992,18 @@
     openModal(`
       <h3>Save Highlight</h3>
       <div class="add-form">
-        <textarea id="hlQuote" rows="4" placeholder="Paste or edit passage…" style="width:100%;padding:8px;border-radius:3px;border:1px solid var(--rule);background:var(--lift)">${esc(initialQuote)}</textarea>
-        <input type="text" id="hlNote" placeholder="Optional margin note">
+        <textarea id="hlQuote" rows="4" style="width:100%;padding:8px;border-radius:3px;border:1px solid var(--rule);background:var(--lift)">${esc(initialQuote)}</textarea>
+        <input type="text" id="hlNote" placeholder="Optional note">
         <div class="form-row end">
           <button type="button" class="util-btn" id="hlCancel">Cancel</button>
-          <button type="button" class="util-btn primary" id="hlSave">Save Highlight</button>
+          <button type="button" class="util-btn primary" id="hlSave">Save</button>
         </div>
       </div>`);
     $("hlCancel").onclick = closeModal;
     $("hlSave").onclick = async () => {
       const quote = $("hlQuote").value.trim();
       if (!quote) return;
-      await api("/api/highlights", {
-        method: "POST",
-        body: JSON.stringify({ item_id: item.id, quote, note: $("hlNote").value.trim() }),
-      });
+      await api("/api/highlights", { method: "POST", body: JSON.stringify({ item_id: item.id, quote, note: $("hlNote").value.trim() }) });
       closeModal();
       const fresh = await api(`/api/items/${item.id}`);
       state.activeItem = fresh;
@@ -1044,17 +1020,14 @@
         <kbd>1</kbd><span>Front Page</span>
         <kbd>2</kbd><span>Newsletters</span>
         <kbd>3</kbd><span>The Wire</span>
-        <kbd>4</kbd><span>3-Pane Reader</span>
-        <kbd>5</kbd><span>Sources &amp; Desk</span>
-        <kbd>j / k</kbd><span>Next / Previous dispatch in Reader</span>
-        <kbd>s</kbd><span>Star / Unstar active dispatch</span>
-        <kbd>m</kbd><span>Toggle Read / Unread</span>
-        <kbd>f</kbd><span>Fetch Full Article</span>
-        <kbd>v</kbd><span>Open original link</span>
-        <kbd>/</kbd><span>Search full archive</span>
-        <kbd>r</kbd><span>Refresh edition</span>
-        <kbd>t</kbd><span>Toggle Paper / Ink Dark</span>
-        <kbd>Esc</kbd><span>Close reader drawer / modal</span>
+        <kbd>4</kbd><span>Situation Room</span>
+        <kbd>5</kbd><span>3-Pane Reader</span>
+        <kbd>6</kbd><span>Sources &amp; Settings</span>
+        <kbd>j / k</kbd><span>Next / Previous in Reader</span>
+        <kbd>s / m</kbd><span>Star / Toggle Unread</span>
+        <kbd>f / v</kbd><span>Full Article / Open Original</span>
+        <kbd>/</kbd><span>Search archive</span>
+        <kbd>r / t</kbd><span>Refresh / Paper &amp; Ink Dark</span>
       </div>
       <div class="form-row end"><button class="util-btn primary" id="helpClose">Done</button></div>`);
     $("helpClose").onclick = closeModal;
@@ -1063,32 +1036,27 @@
   // ---------- Refresh & Event Wiring ----------
   async function refreshAll() {
     $("liveDot").classList.add("busy");
-    toast("Polling feeds & markets…");
+    toast("Refreshing edition…");
     try {
       const res = await api("/api/sources/refresh", { method: "POST" });
       await bootstrap();
-      if (state.nav === "situation") await loadFrontPage();
+      if (state.nav === "front") await loadFrontPage();
       else if (state.nav === "newsletters") await loadNewsletters();
       else if (state.nav === "wire") await loadWire();
+      else if (state.nav === "situation") await loadSituation();
       else if (state.nav === "reader") await loadReaderStream();
       else if (state.nav === "sources") renderSourcesView();
-      toast(`Polled ${res.polled} sources · ${res.inserted} new`);
-    } catch (e) {
-      toast(`Refresh error: ${e.message}`);
-    } finally {
-      $("liveDot").classList.remove("busy");
-    }
+      toast(`Updated · ${res.inserted} new`);
+    } catch (e) { toast(`Refresh error: ${e.message}`); }
+    finally { $("liveDot").classList.remove("busy"); }
   }
 
   function wireEvents() {
-    $("brandBtn").onclick = () => setNav("situation");
-    document.querySelectorAll("#mainNav button").forEach((b) => {
-      b.onclick = () => setNav(b.dataset.nav);
-    });
-    document.querySelectorAll("[data-jump]").forEach((b) => {
-      b.onclick = () => setNav(b.dataset.jump);
-    });
-    $("manageWatchesBtn").onclick = () => setNav("sources");
+    $("brandBtn").onclick = () => setNav("front");
+    $("sourcesBtn").onclick = () => setNav("sources");
+    $("sitEditWatchesBtn").onclick = () => setNav("sources");
+    document.querySelectorAll("#mainNav button").forEach((b) => { b.onclick = () => setNav(b.dataset.nav); });
+    document.querySelectorAll("[data-jump]").forEach((b) => { b.onclick = () => setNav(b.dataset.jump); });
     $("quickAddBtn").onclick = openQuickAddModal;
     $("refreshBtn").onclick = refreshAll;
     $("refreshSourcesBtn").onclick = refreshAll;
@@ -1106,10 +1074,7 @@
       searchTimer = setTimeout(() => {
         state.searchQ = gs.value.trim();
         if (state.searchQ) {
-          state.rView = "all";
-          state.rKind = null;
-          state.rSourceId = null;
-          state.rWatchId = null;
+          state.rView = "all"; state.rKind = null; state.rSourceId = null; state.rWatchId = null;
           if (state.nav !== "reader") setNav("reader");
           else loadReaderStream();
         } else if (state.nav === "reader") {
@@ -1118,9 +1083,7 @@
       }, 220);
     };
     $("searchClear").onclick = () => {
-      gs.value = "";
-      $("searchClear").hidden = true;
-      state.searchQ = "";
+      gs.value = ""; $("searchClear").hidden = true; state.searchQ = "";
       if (state.nav === "reader") loadReaderStream();
     };
 
@@ -1128,57 +1091,44 @@
     $("sortSel").onchange = () => { state.rSort = $("sortSel").value; loadReaderStream(); };
     $("markScopeReadBtn").onclick = async () => {
       const res = await api("/api/items/mark-read", {
-        method: "POST",
-        body: JSON.stringify({ kind: state.rKind, source_id: state.rSourceId, watch_id: state.rWatchId }),
+        method: "POST", body: JSON.stringify({ kind: state.rKind, source_id: state.rSourceId, watch_id: state.rWatchId }),
       });
-      updateCountsUI(res.counts);
-      await bootstrap();
-      await loadReaderStream();
+      updateCountsUI(res.counts); await bootstrap(); await loadReaderStream();
       toast(`Marked ${res.updated} read`);
     };
 
     $("nlUnreadChk").onchange = () => { state.nlUnreadOnly = $("nlUnreadChk").checked; loadNewsletters(); };
     $("nlMarkReadBtn").onclick = async () => {
       const res = await api("/api/items/mark-read", {
-        method: "POST",
-        body: JSON.stringify({ kind: "newsletter", source_id: state.nlSourceId }),
+        method: "POST", body: JSON.stringify({ kind: "newsletter", source_id: state.nlSourceId }),
       });
-      updateCountsUI(res.counts);
-      await bootstrap();
-      loadNewsletters();
+      updateCountsUI(res.counts); await bootstrap(); loadNewsletters();
       toast(`Marked ${res.updated} read`);
     };
 
     $("wireClear24Btn").onclick = async () => {
       const res = await api("/api/items/mark-read", {
-        method: "POST",
-        body: JSON.stringify({ kind: "wire", category: state.wireCat === "all" ? null : state.wireCat, older_than_hours: 24 }),
+        method: "POST", body: JSON.stringify({ kind: "wire", category: state.wireCat === "all" ? null : state.wireCat, older_than_hours: 24 }),
       });
-      updateCountsUI(res.counts);
-      await bootstrap();
-      loadWire();
+      updateCountsUI(res.counts); await bootstrap(); loadWire();
       toast(`Cleared ${res.updated} items >24h`);
     };
     $("wireMarkAllBtn").onclick = async () => {
       const res = await api("/api/items/mark-read", {
-        method: "POST",
-        body: JSON.stringify({ kind: "wire", category: state.wireCat === "all" ? null : state.wireCat }),
+        method: "POST", body: JSON.stringify({ kind: "wire", category: state.wireCat === "all" ? null : state.wireCat }),
       });
-      updateCountsUI(res.counts);
-      await bootstrap();
-      loadWire();
+      updateCountsUI(res.counts); await bootstrap(); loadWire();
       toast(`Marked ${res.updated} read`);
     };
 
     $("discoverBtn").onclick = async () => {
       const url = $("addUrlInput").value.trim();
       if (!url) return;
-      toast("Discovering feed…");
       try {
         const d = await api("/api/sources/discover", { method: "POST", body: JSON.stringify({ url }) });
         const pv = $("discoverPreview");
         pv.hidden = false;
-        pv.innerHTML = `Found <b>${esc(d.title)}</b> (${d.item_count} entries) · <code>${esc(d.feed_url)}</code>`;
+        pv.innerHTML = `Found <b>${esc(d.title)}</b> (${d.item_count} entries)`;
         if (!$("addTitleInput").value) $("addTitleInput").value = d.title;
         if (!$("addKindSel").value) $("addKindSel").value = d.suggested_kind;
       } catch (e) { toast(e.message); }
@@ -1186,7 +1136,6 @@
 
     $("addSourceForm").onsubmit = async (e) => {
       e.preventDefault();
-      toast("Subscribing & fetching…");
       try {
         const res = await api("/api/sources", {
           method: "POST",
@@ -1197,12 +1146,9 @@
             category: $("addCatInput").value.trim() || "General",
           }),
         });
-        $("addUrlInput").value = "";
-        $("addTitleInput").value = "";
-        $("discoverPreview").hidden = true;
-        await bootstrap();
-        renderSourcesView();
-        toast(`Subscribed · pulled ${res.inserted} items`);
+        $("addUrlInput").value = ""; $("addTitleInput").value = ""; $("discoverPreview").hidden = true;
+        await bootstrap(); renderSourcesView();
+        toast(`Subscribed · ${res.inserted} items`);
       } catch (err) { toast(err.message); }
     };
 
@@ -1210,12 +1156,10 @@
       e.preventDefault();
       const url = $("saveUrlInput").value.trim();
       if (!url) return;
-      toast("Saving & extracting article…");
       try {
         const res = await api("/api/save-url", { method: "POST", body: JSON.stringify({ url }) });
         $("saveUrlInput").value = "";
-        await bootstrap();
-        toast(`Saved: ${res.title}`);
+        await bootstrap(); toast(`Saved: ${res.title}`);
         openDrawerItem(res.id);
       } catch (err) { toast(err.message); }
     };
@@ -1223,10 +1167,8 @@
     $("opmlFileInput").onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const xml = await file.text();
-      const res = await api("/api/opml/import", { method: "POST", body: JSON.stringify({ xml }) });
-      await bootstrap();
-      renderSourcesView();
+      const res = await api("/api/opml/import", { method: "POST", body: JSON.stringify({ xml: await file.text() }) });
+      await bootstrap(); renderSourcesView();
       toast(`Imported ${res.imported} feeds`);
       e.target.value = "";
     };
@@ -1243,12 +1185,9 @@
           color: $("watchColorInput").value,
         }),
       });
-      $("watchIdInput").value = "";
-      $("watchNameInput").value = "";
-      $("watchTermsInput").value = "";
-      await bootstrap();
-      renderSourcesView();
-      toast("Watch saved & applied");
+      $("watchIdInput").value = ""; $("watchNameInput").value = ""; $("watchTermsInput").value = "";
+      await bootstrap(); renderSourcesView();
+      toast("Watch saved");
     };
 
     document.addEventListener("keydown", (e) => {
@@ -1263,11 +1202,12 @@
       if (e.key === "?") { e.preventDefault(); openHelpModal(); return; }
       if (e.key === "t") { toggleTheme(); return; }
       if (e.key === "r") { refreshAll(); return; }
-      if (e.key === "1") { setNav("situation"); return; }
+      if (e.key === "1") { setNav("front"); return; }
       if (e.key === "2") { setNav("newsletters"); return; }
       if (e.key === "3") { setNav("wire"); return; }
-      if (e.key === "4") { setNav("reader"); return; }
-      if (e.key === "5") { setNav("sources"); return; }
+      if (e.key === "4") { setNav("situation"); return; }
+      if (e.key === "5") { setNav("reader"); return; }
+      if (e.key === "6") { setNav("sources"); return; }
 
       if (state.nav === "reader" && (e.key === "j" || e.key === "k")) {
         if (!state.items.length) return;
@@ -1299,7 +1239,8 @@
     setInterval(async () => {
       try {
         await bootstrap();
-        if (state.nav === "situation") await loadFrontPage();
+        if (state.nav === "front") await loadFrontPage();
+        else if (state.nav === "situation") await loadSituation();
       } catch { /* silent */ }
     }, 180000);
   }
