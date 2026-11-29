@@ -1,5 +1,6 @@
 -- Calmarchy's fixed frames leave room for bars and a 12-pixel gutter.
 local enabled = {}
+local was_floating = {}
 local gap = 12
 floating_panes = {}
 
@@ -159,6 +160,55 @@ function floating_panes.cycle(next, stack_only)
   end
 end
 
+-- Places a floating window at a predictable centered size inside the monitor's
+-- usable area (respecting bar reservations) so floating windows never start
+-- off-screen. When force_size is true (tiled -> floating), resets to 70% x 75%;
+-- when false (opened floating), keeps smaller dialogs compact and caps huge ones.
+local function default_float(window, force_size)
+  if not window or not window.monitor or window.hidden or window.pinned or window.class == "" then return end
+  local m = window.monitor
+  local r, p, s = m.reserved, m.position, m.mode
+  local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
+  local uw, uh = s.width - r.left - r.right - 2 * gap, s.height - r.top - r.bottom - 2 * gap
+  local dw, dh = math.floor(uw * 0.70), math.floor(uh * 0.75)
+  local w, h = dw, dh
+  if not force_size and window.size.x > 0 and window.size.y > 0 then
+    w = math.min(window.size.x, dw)
+    h = math.min(window.size.y, dh)
+  end
+  local x = x0 + math.floor((uw - w) / 2)
+  local y = y0 + math.floor((uh - h) / 2)
+  hl.dispatch(hl.dsp.window.resize({x = w, y = h, relative = false, window = window}))
+  hl.dispatch(hl.dsp.window.move({x = x, y = y, relative = false, window = window}))
+end
+
+for _, window in ipairs(hl.get_windows({ mapped = true })) do
+  was_floating[window.address] = window.floating
+end
+
 hl.on("window.open", function(window)
-  if window.workspace and enabled[window.workspace.addressable_name] and not window.pinned then place(window) end
+  was_floating[window.address] = window.floating
+  if window.workspace and enabled[window.workspace.addressable_name] and not window.pinned then
+    place(window)
+  elseif window.floating then
+    default_float(window, false)
+  end
+end)
+
+hl.on("window.update_rules", function(window)
+  local prev = was_floating[window.address]
+  was_floating[window.address] = window.floating
+  if prev == false and window.floating then
+    if not (window.workspace and enabled[window.workspace.addressable_name]) then
+      default_float(window, true)
+    end
+  end
+end)
+
+hl.on("window.close", function(window)
+  if window then was_floating[window.address] = nil end
+end)
+
+hl.on("window.destroy", function(window)
+  if window then was_floating[window.address] = nil end
 end)
