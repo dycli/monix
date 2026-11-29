@@ -3,140 +3,172 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>News — Situation Desk &amp; Reader</title>
+<title>The Dispatch — News, Newsletters &amp; Situation Desk</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 
-<header class="topbar">
-  <div class="tb-left">
-    <button class="brand" id="brandBtn" title="Situation Desk (1)">
-      <span class="pulse-dot" id="liveDot"></span>
-      <span class="brand-name">News</span>
-    </button>
-    <nav class="main-nav" id="mainNav" aria-label="Primary views">
-      <button data-nav="situation" class="on">
-        <span>Situation</span>
-      </button>
-      <button data-nav="reader">
-        <span>Reader</span>
-        <span class="nav-cnt" id="cntUnread"></span>
-      </button>
-      <button data-nav="newsletters">
-        <span>Newsletters</span>
-        <span class="nav-cnt" id="cntNewsletters"></span>
-      </button>
-      <button data-nav="wire">
-        <span>Wire</span>
-        <span class="nav-cnt" id="cntWire"></span>
-      </button>
-      <button data-nav="sources">
-        <span>Sources</span>
-      </button>
-    </nav>
+<!-- BROADSHEET UTILITY RIBBON (Date · NH Weather · Live Markets Hairline Ticker) -->
+<div class="edition-ribbon" id="editionRibbon">
+  <div class="er-left">
+    <span id="editionDate"></span>
+    <span class="er-sep">·</span>
+    <span class="er-wx ok" id="ribbonWx">NH · NWS All Clear</span>
+  </div>
+  <div class="er-markets" id="ribbonMarkets">
+    <span class="muted">Loading markets…</span>
+  </div>
+</div>
+
+<!-- BROADSHEET MASTHEAD -->
+<header class="masthead" id="masthead">
+  <div class="mh-left">
+    <span class="pulse-dot" id="liveDot"></span>
+    <span class="mh-stat" id="mhStat">Loading edition…</span>
   </div>
 
-  <div class="tb-right">
+  <button class="nameplate" id="brandBtn" title="Front Page (1)">
+    The Dispatch
+  </button>
+
+  <div class="mh-right">
     <div class="search-wrap">
-      <input id="globalSearch" type="search" placeholder="Search all feeds… (/)" autocomplete="off">
+      <input id="globalSearch" type="search" placeholder="Search archive… (/)" autocomplete="off">
       <button id="searchClear" class="search-clr" hidden title="Clear search">✕</button>
     </div>
-    <button class="tb-btn accent" id="quickAddBtn" title="Add feed or save article URL">+ Add</button>
-    <button class="tb-btn" id="refreshBtn" title="Refresh feeds &amp; telemetry (r)">↻</button>
-    <button class="tb-btn" id="themeBtn" title="Toggle Paper / Obsidian Dark (t)">☾</button>
-    <button class="tb-btn hide-sm" id="helpBtn" title="Keyboard shortcuts (?)">?</button>
+    <button class="util-btn primary" id="quickAddBtn" title="Add feed or save article URL">+ Add</button>
+    <button class="util-btn" id="refreshBtn" title="Refresh feeds &amp; telemetry (r)">↻</button>
+    <button class="util-btn" id="themeBtn" title="Toggle Paper / Ink Dark (t)">☾</button>
+    <button class="util-btn hide-sm" id="helpBtn" title="Keyboard shortcuts (?)">?</button>
   </div>
 </header>
 
+<!-- STICKY SECTION BAR (Double-Rule Broadsheet Navigation) -->
+<nav class="section-bar" id="mainNav" aria-label="Newspaper sections">
+  <div class="sb-inner">
+    <button data-nav="situation" class="on">Front Page</button>
+    <button data-nav="newsletters">Newsletters <span class="nav-cnt" id="cntNewsletters"></span></button>
+    <button data-nav="wire">The Wire <span class="nav-cnt" id="cntWire"></span></button>
+    <button data-nav="reader">Reader <span class="nav-cnt" id="cntUnread"></span></button>
+    <button data-nav="sources">Sources &amp; Desk</button>
+  </div>
+</nav>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- VIEW 1: SITUATION MONITOR DECK -->
+<!-- VIEW 1: FRONT PAGE (INTERACTIVE BROADSHEET) -->
 <main class="view active" id="view-situation">
-  <div class="telemetry-strip" id="telemetryStrip">
-    <div class="strip-loading">Loading live markets &amp; regional alerts…</div>
-  </div>
+  <div class="paper-wrap">
+    <div class="confirm-banner" id="confirmBanner" hidden></div>
 
-  <div class="confirm-banner" id="confirmBanner" hidden></div>
-
-  <div class="sit-grid">
-    <div class="sit-main">
-      <!-- Watchlist Radar -->
-      <section class="panel" id="watchRadarPanel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Watchlist Radar</h2>
-            <span class="panel-sub">Real-time topic monitors across every feed, newsletter &amp; wire</span>
-          </div>
-          <button class="sm-btn" id="manageWatchesBtn">Edit Watches</button>
+    <!-- ABOVE THE FOLD: CLASSIC 3-COLUMN ASYMMETRIC BROADSHEET -->
+    <section class="above-fold">
+      <!-- LEFT COLUMN (24%): THE WIRE + ON THE RADAR -->
+      <aside class="col col-left">
+        <div class="col-hdr">
+          <span class="kicker">The Wire</span>
+          <button class="link-btn" data-jump="wire">All Wire →</button>
         </div>
-        <div class="watch-radar" id="watchRadar"></div>
+        <div class="wire-col" id="fpWire"></div>
+
+        <div class="double-rule"></div>
+        <div class="col-hdr">
+          <span class="kicker">On the Radar</span>
+          <button class="link-btn" id="manageWatchesBtn">Edit</button>
+        </div>
+        <div class="radar-list" id="fpRadar"></div>
+      </aside>
+
+      <!-- CENTER COLUMN (48%): LEAD DISPATCH + SUB-LEADS + DEVELOPING SITUATIONS -->
+      <section class="col col-center">
+        <div id="fpLead"></div>
+
+        <div class="rule"></div>
+        <div class="sublead-pair" id="fpSubleads"></div>
+
+        <div class="double-rule"></div>
+        <div class="col-hdr">
+          <span class="kicker">Developing Situations</span>
+          <span class="meta-note" id="clusterMeta">Multi-source convergence</span>
+        </div>
+        <div class="clusters-broadsheet" id="fpClusters"></div>
       </section>
 
-      <!-- Developing Multi-Source Situations -->
-      <section class="panel" id="clustersPanel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Developing Situations</h2>
-            <span class="panel-sub">Stories converging across 2+ independent sources in the last 48h</span>
-          </div>
-          <span class="pill-meta" id="clusterMeta"></span>
+      <!-- RIGHT COLUMN (28%): NEWSLETTERS & ESSAYS + TECH PULSE + SIGNALS -->
+      <aside class="col col-right">
+        <div class="col-hdr">
+          <span class="kicker">Newsletters &amp; Essays</span>
+          <button class="link-btn" data-jump="newsletters">Magazine →</button>
         </div>
-        <div class="clusters-grid" id="clustersGrid"></div>
-      </section>
+        <div class="essay-col" id="fpEssays"></div>
 
-      <!-- Latest Newsletters & Briefings -->
-      <section class="panel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Latest Newsletters &amp; Briefings</h2>
-            <span class="panel-sub">Long-form essays and dispatches ready for calm reading</span>
-          </div>
-          <button class="sm-btn" data-jump="newsletters">Open Magazine →</button>
+        <div class="double-rule"></div>
+        <div class="col-hdr">
+          <span class="kicker">Tech &amp; HN Pulse</span>
+          <span class="meta-note">Live</span>
         </div>
-        <div class="nl-cards" id="sitNewsletters"></div>
-      </section>
-    </div>
+        <div class="hn-ledger" id="fpHn"></div>
 
-    <aside class="sit-side">
-      <!-- Live Breaking Wire -->
-      <section class="panel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Live Wire</h2>
-            <span class="panel-sub">World, Tech, NH &amp; Security</span>
-          </div>
-          <button class="sm-btn" data-jump="wire">All Wire →</button>
+        <div class="rule"></div>
+        <div class="col-hdr">
+          <span class="kicker">Regional &amp; Global</span>
+          <span class="meta-note">NWS · USGS</span>
         </div>
-        <div class="wire-compact" id="sitWire"></div>
-      </section>
+        <div id="fpAlerts"></div>
+        <div class="quake-ledger" id="fpQuakes"></div>
+      </aside>
+    </section>
 
-      <!-- Hacker News Velocity -->
-      <section class="panel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Tech &amp; Hacker News Pulse</h2>
-            <span class="panel-sub">Live front-page velocity</span>
-          </div>
-        </div>
-        <div class="hn-list" id="sitHn"></div>
-      </section>
-
-      <!-- Regional & Global Signals -->
-      <section class="panel">
-        <div class="panel-hdr">
-          <div>
-            <h2>Regional &amp; Global Signals</h2>
-            <span class="panel-sub">NH NWS Alerts · USGS M4.8+ Quakes</span>
-          </div>
-        </div>
-        <div id="sitAlerts"></div>
-        <div class="quake-list" id="sitQuakes"></div>
-      </section>
-    </aside>
+    <!-- BELOW THE FOLD: FULL-WIDTH INTERACTIVE SECTIONS GRID -->
+    <section class="below-fold">
+      <div class="section-strip-hdr">
+        <span class="kicker big">Inside This Edition</span>
+        <div class="beat-tabs" id="fpBeatTabs"></div>
+      </div>
+      <div class="broadsheet-grid" id="fpSectionGrid"></div>
+    </section>
   </div>
 </main>
 
-<!-- VIEW 2: UNIFIED 3-PANE READER -->
+<!-- VIEW 2: NEWSLETTERS MAGAZINE ("THE REVIEW") -->
+<main class="view" id="view-newsletters">
+  <div class="paper-wrap">
+    <div class="page-head">
+      <div>
+        <span class="kicker">The Review</span>
+        <h1>Newsletters &amp; Longreads</h1>
+        <p class="deck">Substacks, independent essays, and inbound email dispatches — calm typography, zero wire noise.</p>
+      </div>
+      <div class="head-controls">
+        <label class="inline-chk"><input type="checkbox" id="nlUnreadChk"> Unread only</label>
+        <button class="util-btn" id="nlMarkReadBtn">Mark visible read</button>
+      </div>
+    </div>
+    <div class="beat-tabs spaced" id="nlFilterChips"></div>
+    <div id="magBody"></div>
+  </div>
+</main>
+
+<!-- VIEW 3: THE WIRE (FINANCIAL TIMES / REUTERS LEDGER) -->
+<main class="view" id="view-wire">
+  <div class="paper-wrap">
+    <div class="page-head">
+      <div>
+        <span class="kicker">Live Ledger</span>
+        <h1>The Wire</h1>
+        <p class="deck">Real-time world, technology, security, and New Hampshire headlines. Unread wire items auto-expire cleanly so you stay current without backlog guilt.</p>
+      </div>
+      <div class="head-controls">
+        <button class="util-btn" id="wireClear24Btn">Clear &gt;24h</button>
+        <button class="util-btn" id="wireMarkAllBtn">Mark all read</button>
+      </div>
+    </div>
+    <div class="beat-tabs spaced" id="wireCatChips"></div>
+    <div class="wire-ledger" id="wireList"></div>
+  </div>
+</main>
+
+<!-- VIEW 4: UNIFIED 3-PANE READER WORKBENCH -->
 <main class="view" id="view-reader">
   <div class="reader-shell">
     <aside class="rail" id="readerRail">
@@ -147,11 +179,11 @@
         <button class="rail-item" data-rview="starred"><span>Starred</span><b id="rcStarred">0</b></button>
         <button class="rail-item" data-rview="saved"><span>Saved Links</span><b id="rcSaved">0</b></button>
         <button class="rail-item" data-rview="highlights"><span>Highlights</span><b id="rcHighlights">0</b></button>
-        <button class="rail-item" data-rview="all"><span>Everything</span><b id="rcTotal">0</b></button>
+        <button class="rail-item" data-rview="all"><span>Archive</span><b id="rcTotal">0</b></button>
       </div>
 
       <div class="rail-sec">
-        <div class="rail-lbl">By Format</div>
+        <div class="rail-lbl">Formats</div>
         <button class="rail-item" data-rkind="newsletter"><span>Newsletters</span><b id="rcNl">0</b></button>
         <button class="rail-item" data-rkind="wire"><span>The Wire</span><b id="rcWire">0</b></button>
         <button class="rail-item" data-rkind="feed"><span>Feeds &amp; Blogs</span><b id="rcFeeds">0</b></button>
@@ -164,7 +196,7 @@
       </div>
 
       <div class="rail-sec">
-        <div class="rail-lbl">Sources</div>
+        <div class="rail-lbl">Publications</div>
         <div id="railSources"></div>
       </div>
     </aside>
@@ -172,17 +204,17 @@
     <section class="stream-col" id="streamCol">
       <div class="stream-hdr">
         <div class="stream-title-row">
-          <button class="sm-btn show-md" id="railToggleBtn">☰ Feeds</button>
+          <button class="util-btn show-md" id="railToggleBtn">☰ Feeds</button>
           <h2 id="streamTitle">Unread</h2>
-          <span class="stream-count" id="streamCount"></span>
+          <span class="meta-note" id="streamCount"></span>
         </div>
         <div class="stream-tools">
-          <label class="chk-pill"><input type="checkbox" id="unreadOnlyChk"> Unread only</label>
+          <label class="inline-chk"><input type="checkbox" id="unreadOnlyChk"> Unread</label>
           <select id="sortSel" aria-label="Sort order">
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
           </select>
-          <button class="sm-btn" id="markScopeReadBtn" title="Mark visible scope read (Shift+A)">Mark read</button>
+          <button class="util-btn" id="markScopeReadBtn" title="Mark visible scope read">Mark read</button>
         </div>
       </div>
       <div class="stream-list" id="streamList"></div>
@@ -191,175 +223,135 @@
     <article class="article-pane" id="inlineReaderPane">
       <div class="empty-reader">
         <div class="empty-glyph">§</div>
-        <h3>Select an article to read</h3>
-        <p>Use <kbd>j</kbd> / <kbd>k</kbd> to step through the stream, <kbd>f</kbd> to pull full text on teaser feeds, or <kbd>/</kbd> to search everything.</p>
+        <h3>Select a dispatch to read</h3>
+        <p>Step with <kbd>j</kbd> / <kbd>k</kbd>, pull full text on teaser feeds with <kbd>f</kbd>, star with <kbd>s</kbd>, or search the archive with <kbd>/</kbd>.</p>
       </div>
     </article>
   </div>
 </main>
 
-<!-- VIEW 3: NEWSLETTERS MAGAZINE -->
-<main class="view" id="view-newsletters">
-  <div class="mag-hdr">
-    <div>
-      <h1>Newsletters &amp; Longreads</h1>
-      <p class="sub">Calm editorial edition — Substacks, independent newsletters, and inbound email dispatches.</p>
-    </div>
-    <div class="mag-actions">
-      <div class="chip-row" id="nlFilterChips"></div>
-      <label class="chk-pill"><input type="checkbox" id="nlUnreadChk"> Unread only</label>
-      <button class="sm-btn" id="nlMarkReadBtn">Mark newsletters read</button>
-    </div>
-  </div>
-  <div class="mag-body" id="magBody"></div>
-</main>
-
-<!-- VIEW 4: THE WIRE -->
-<main class="view" id="view-wire">
-  <div class="mag-hdr">
-    <div>
-      <h1>The Wire</h1>
-      <p class="sub">High-velocity world, tech, security, and New Hampshire headlines — auto-expires unread noise so you stay current without guilt.</p>
-    </div>
-    <div class="mag-actions">
-      <div class="chip-row" id="wireCatChips"></div>
-      <button class="sm-btn" id="wireClear24Btn">Mark &gt;24h read</button>
-      <button class="sm-btn" id="wireMarkAllBtn">Mark all wire read</button>
-    </div>
-  </div>
-  <div class="wire-table" id="wireList"></div>
-</main>
-
 <!-- VIEW 5: SOURCES, WATCHLISTS & EMAIL BRIDGE -->
 <main class="view" id="view-sources">
-  <div class="src-grid">
-    <section class="panel">
-      <div class="panel-hdr">
-        <div>
-          <h2>Subscribe to Anything</h2>
-          <span class="panel-sub">Paste any website, Substack, YouTube channel, Reddit sub, or RSS/Atom/JSON URL</span>
-        </div>
+  <div class="paper-wrap">
+    <div class="page-head">
+      <div>
+        <span class="kicker">Desk Configuration</span>
+        <h1>Sources, Watchlists &amp; Bridge</h1>
+        <p class="deck">Manage your publications, save read-it-later URLs, configure topic monitors, and route email newsletters directly here.</p>
       </div>
-      <form class="add-form" id="addSourceForm">
-        <div class="form-row">
-          <input type="url" id="addUrlInput" placeholder="https://stratechery.com or https://example.substack.com" required>
-          <button type="button" class="sm-btn" id="discoverBtn">Discover</button>
-        </div>
-        <div class="discover-preview" id="discoverPreview" hidden></div>
-        <div class="form-row three">
-          <input type="text" id="addTitleInput" placeholder="Title (auto-detected if blank)">
-          <select id="addKindSel">
-            <option value="">Auto kind</option>
-            <option value="newsletter">Newsletter</option>
-            <option value="wire">Wire (high-velocity)</option>
-            <option value="feed">Feed / Blog</option>
-          </select>
-          <input type="text" id="addCatInput" placeholder="Category (e.g. AI &amp; Chips)" value="General">
-        </div>
-        <div class="form-row end">
-          <button type="submit" class="tb-btn accent">Subscribe &amp; Fetch</button>
-        </div>
-      </form>
-    </section>
-
-    <section class="panel">
-      <div class="panel-hdr">
-        <div>
-          <h2>Save Article (Read It Later)</h2>
-          <span class="panel-sub">Clip any web page into your clean Saved Links reading queue</span>
-        </div>
-      </div>
-      <form class="add-form" id="saveUrlForm">
-        <div class="form-row">
-          <input type="url" id="saveUrlInput" placeholder="https://example.com/long-essay" required>
-          <button type="submit" class="tb-btn accent">Save &amp; Extract</button>
-        </div>
-      </form>
-
-      <div class="divider"></div>
-      <div class="panel-hdr">
-        <div>
-          <h2>OPML Import / Export</h2>
-          <span class="panel-sub">Portable standard subscription list</span>
-        </div>
-      </div>
-      <div class="opml-row">
-        <a class="sm-btn" href="/api/opml/export">Export OPML ↓</a>
-        <label class="sm-btn file-btn">
+      <div class="head-controls">
+        <a class="util-btn" href="/api/opml/export">Export OPML ↓</a>
+        <label class="util-btn">
           Import OPML ↑
           <input type="file" id="opmlFileInput" accept=".opml,.xml" hidden>
         </label>
+        <button class="util-btn primary" id="refreshSourcesBtn">Poll All Now</button>
       </div>
-    </section>
+    </div>
 
-    <section class="panel span-2">
-      <div class="panel-hdr">
-        <div>
-          <h2>Watchlist Monitors</h2>
-          <span class="panel-sub">Comma-separated keywords or entities tracked across every incoming story</span>
-        </div>
+    <div class="desk-two-col">
+      <section class="desk-sec">
+        <div class="col-hdr"><span class="kicker">Subscribe to Anything</span></div>
+        <p class="sec-note">Paste any website, Substack, YouTube channel, Reddit sub, or RSS/Atom/JSON feed URL.</p>
+        <form class="add-form" id="addSourceForm">
+          <div class="form-row">
+            <input type="url" id="addUrlInput" placeholder="https://stratechery.com or https://example.substack.com" required>
+            <button type="button" class="util-btn" id="discoverBtn">Discover</button>
+          </div>
+          <div class="discover-preview" id="discoverPreview" hidden></div>
+          <div class="form-row three">
+            <input type="text" id="addTitleInput" placeholder="Title (auto)">
+            <select id="addKindSel">
+              <option value="">Auto format</option>
+              <option value="newsletter">Newsletter</option>
+              <option value="wire">Wire</option>
+              <option value="feed">Feed / Blog</option>
+            </select>
+            <input type="text" id="addCatInput" placeholder="Section" value="General">
+          </div>
+          <div class="form-row end">
+            <button type="submit" class="util-btn primary">Subscribe &amp; Fetch</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="desk-sec">
+        <div class="col-hdr"><span class="kicker">Save Article (Read It Later)</span></div>
+        <p class="sec-note">Clip any web article URL into your clean Saved Links queue with full text extracted.</p>
+        <form class="add-form" id="saveUrlForm">
+          <div class="form-row">
+            <input type="url" id="saveUrlInput" placeholder="https://example.com/long-essay" required>
+            <button type="submit" class="util-btn primary">Save &amp; Extract</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="double-rule"></div>
+
+    <section class="desk-sec">
+      <div class="col-hdr">
+        <span class="kicker">Watchlist Monitors</span>
+        <span class="meta-note">Comma-separated keywords tracked across every source</span>
       </div>
       <form class="add-form inline-watch" id="watchForm">
         <input type="hidden" id="watchIdInput">
-        <input type="text" id="watchNameInput" placeholder="Watch name (e.g. Taiwan &amp; TSMC)" required>
+        <input type="text" id="watchNameInput" placeholder="Beat name (e.g. Taiwan &amp; TSMC)" required>
         <input type="text" id="watchTermsInput" placeholder="Keywords: TSMC, Taiwan, ASML, fab, export control" required>
-        <input type="color" id="watchColorInput" value="#b0482a" title="Badge color">
-        <button type="submit" class="tb-btn accent">Save Watch</button>
+        <input type="color" id="watchColorInput" value="#8b261d" title="Indicator color">
+        <button type="submit" class="util-btn primary">Save Watch</button>
       </form>
-      <div class="watch-manage-list" id="watchManageList"></div>
+      <div class="ledger-list" id="watchManageList"></div>
     </section>
 
-    <section class="panel span-2">
-      <div class="panel-hdr">
-        <div>
-          <h2>All Active Sources</h2>
-          <span class="panel-sub" id="sourcesMeta"></span>
-        </div>
-        <button class="sm-btn" id="refreshSourcesBtn">Poll All Now</button>
+    <div class="double-rule"></div>
+
+    <section class="desk-sec">
+      <div class="col-hdr">
+        <span class="kicker">Active Publications &amp; Feeds</span>
+        <span class="meta-note" id="sourcesMeta"></span>
       </div>
-      <div class="sources-table" id="sourcesTable"></div>
+      <div class="sources-ledger" id="sourcesTable"></div>
     </section>
 
-    <section class="panel span-2">
-      <div class="panel-hdr">
-        <div>
-          <h2>Newsletter Email Bridge &amp; Agent API</h2>
-          <span class="panel-sub">Route email-only newsletters directly out of Fastmail into News</span>
-        </div>
+    <div class="double-rule"></div>
+
+    <section class="desk-sec">
+      <div class="col-hdr">
+        <span class="kicker">Newsletter Email Bridge &amp; Agent API</span>
+        <span class="meta-note">MCP on loopback :8991/mcp</span>
       </div>
-      <div class="bridge-box">
-        <p>Send any inbound newsletter (from a Cloudflare Email Worker, Fastmail JMAP watcher, or Bridge) via <code>POST /api/ingest/email</code>. Each sender automatically becomes its own publication under <b>Newsletters</b>, tracking pixels are stripped, and double-opt-in confirmation emails are pinned at the top of the Situation Desk.</p>
-        <div class="code-grid">
-          <div>
-            <div class="code-lbl">Email Ingest Payload (<code>POST https://news.su.is/api/ingest/email</code>)</div>
-            <pre>{
+      <p class="sec-note">Forward email-only newsletters via <code>POST /api/ingest/email</code> (from a Cloudflare Email Worker, Fastmail watcher, or Bridge). Each sender auto-creates a publication under Newsletters, tracking pixels are stripped, and confirmation links pin to the top of the Front Page.</p>
+      <div class="code-grid">
+        <div>
+          <div class="code-lbl">Inbound Email (<code>POST https://news.su.is/api/ingest/email</code>)</div>
+          <pre>{
   "from_name": "Stratechery",
   "from_email": "email@stratechery.com",
   "subject": "Daily Update",
-  "html": "&lt;p&gt;Full newsletter HTML...&lt;/p&gt;"
+  "html": "&lt;p&gt;Full newsletter body...&lt;/p&gt;"
 }</pre>
-          </div>
-          <div>
-            <div class="code-lbl">Situation Briefing Push (<code>POST /api/ingest/briefing</code> or MCP <code>news_post_briefing</code>)</div>
-            <pre>{
+        </div>
+        <div>
+          <div class="code-lbl">Situation Briefing (<code>POST /api/ingest/briefing</code>)</div>
+          <pre>{
   "title": "Morning Situation Briefing",
   "author": "Bridge",
   "body_html": "&lt;h3&gt;Key Developments&lt;/h3&gt;..."
 }</pre>
-          </div>
         </div>
       </div>
     </section>
   </div>
 </main>
 
-<!-- SLIDE-OVER READER DRAWER (for opening articles from Situation / Newsletters / Wire) -->
+<!-- SLIDE-OVER BROADSHEET READER DRAWER -->
 <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
 <aside class="reader-drawer" id="readerDrawer" aria-hidden="true">
   <div class="drawer-inner" id="drawerReaderBody"></div>
 </aside>
 
-<!-- QUICK ADD / SAVE MODAL -->
+<!-- MODAL -->
 <div class="modal-backdrop" id="modalBackdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" id="modalBox"></div>
 </div>
