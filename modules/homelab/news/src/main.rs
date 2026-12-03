@@ -2,7 +2,7 @@
 //!
 //! Environment:
 //! - `NEWS_LISTEN`: loopback HTTP address (default `127.0.0.1:8990`).
-//! - `NEWS_MCP_LISTEN`: optional loopback MCP address (e.g. `127.0.0.1:8991`).
+//! - `NEWS_MCP_LISTEN`: optional loopback MCP address (e.g. `127.0.0.1:8992`).
 //! - `NEWS_STATE`: directory for `news.db` (default `/var/lib/news`).
 
 mod ingest;
