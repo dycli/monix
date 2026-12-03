@@ -106,7 +106,19 @@
           "usb_storage"
           "sd_mod"
         ];
-        boot.kernelModules = lib.lists.singleton "kvm-amd";
+        boot.kernelModules = [
+          "kvm-amd"
+          "tcp_bbr"
+        ];
+        # Cap dirty page writeback in fixed bytes rather than ratios of 93 GiB
+        # RAM (which otherwise let 9-18 GiB pile up before flushing), and use
+        # BBR + fq for lower WAN / Tailscale tail latency.
+        boot.kernel.sysctl = {
+          "vm.dirty_background_bytes" = 134217728;
+          "vm.dirty_bytes" = 536870912;
+          "net.core.default_qdisc" = "fq";
+          "net.ipv4.tcp_congestion_control" = "bbr";
+        };
         hardware.cpu.amd.updateMicrocode = true;
         hardware.enableRedistributableFirmware = true;
         hardware.amdgpu.opencl.enable = true;
@@ -630,6 +642,7 @@
 
               settings = {
                 allowDiscards = true;
+                bypassWorkqueues = true;
                 crypttabExtraOpts = lib.lists.singleton "tpm2-device=auto";
               };
 
@@ -641,7 +654,7 @@
                   mountpoint = "/";
                   mountOptions = [
                     "noatime"
-                    "compress=zstd"
+                    "compress=zstd:1"
                   ];
                 };
                 # The assistants' computers' disks (assistant-network.mod.nix).
@@ -649,7 +662,7 @@
                   mountpoint = "/var/lib/agents";
                   mountOptions = [
                     "noatime"
-                    "compress=zstd"
+                    "compress=zstd:1"
                   ];
                 };
                 subvolumes."@models" = {
