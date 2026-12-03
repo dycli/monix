@@ -28,7 +28,7 @@
       options.news = {
         mcpPort = mkOption {
           type = types.port;
-          default = 8991;
+          default = 8992;
           readOnly = true;
           description = "Loopback port of the assistants' MCP door, at /mcp.";
         };
