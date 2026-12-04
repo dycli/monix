@@ -87,6 +87,10 @@
         };
       };
 
+      # Pin the manually-added requireFile tarball in the system closure so
+      # periodic nix-gc runs do not evict it before the next rebuild.
+      system.extraDependencies = singleton tern.src;
+
       # requireFile marks the tarball itself unfree, named "Tern".
       unfreePackages = [
         "tern"
