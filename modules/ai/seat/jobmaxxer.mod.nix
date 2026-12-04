@@ -21,6 +21,12 @@
         database = "${seat.home}/hold/job-search/catalog.sqlite";
       };
 
-      systemd.services.jobmaxxer-pull.unitConfig.RequiresMountsFor = singleton seat.home;
+      systemd.services.jobmaxxer-pull = {
+        unitConfig.RequiresMountsFor = singleton seat.home;
+        # Crawling tens of thousands of job boards concurrently exhausts
+        # systemd's default 1024 soft file-descriptor limit, causing DNS
+        # (os error 16) and SQLite open failures (error 14).
+        serviceConfig.LimitNOFILE = "65536:524288";
+      };
     };
 }

@@ -406,11 +406,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795624513,
-        "narHash": "sha256-tvpYVIpRA64icGOsoqodKHxdcs2qB3ynI9xFHDXmhlA=",
+        "lastModified": 1796422394,
+        "narHash": "sha256-sHyBcx8OkS3uYXYMOaMr4/hXK7eqF/o6s2YO4LETib0=",
         "ref": "main",
-        "rev": "86c7690069bb144947778821a343c6f10b4a64fc",
-        "revCount": 28,
+        "rev": "e4d127c452da2c2a59de3e495f37967494c1a583",
+        "revCount": 30,
         "type": "git",
         "url": "https://github.com/dycli/hippo2"
       },
