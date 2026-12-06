@@ -9,7 +9,8 @@ Outside floating panes, floating a tiled window (via Super+Shift+F, the
 titlebar button, or trackpad pinch-out) places it at a predictable starting
 size (70% × 75% of the monitor's usable area) centered on screen. Windows that
 open floating are centered inside the usable area and capped to that size so
-they never spawn off-screen.
+they never spawn off-screen. Untitled XWayland popups (such as Steam dropdown
+menus) and Steam notification toasts are left where the client opens them.
 
 Frames use the monitor's logical dimensions and reserved bar space, with a
 12-pixel outer margin and gutter. Panes are derived from rectangles with at

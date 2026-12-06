@@ -4,10 +4,22 @@ local was_floating = {}
 local gap = 12
 floating_panes = {}
 
+-- Untitled XWayland windows (such as Steam's dropdown menus and tooltips) and
+-- Steam notification toasts are positioned by the client at an anchor point
+-- and must not be moved or tiled.
+local function is_popup(window)
+  if window.class == "" then return true end
+  if window.xwayland then
+    local title = window.title or ""
+    if title == "" or title:match("^notificationtoasts_") then return true end
+  end
+  return false
+end
+
 local function windows(workspace)
   local result = {}
   for _, window in ipairs(hl.get_windows({ workspace = workspace, mapped = true })) do
-    if not window.hidden and not window.pinned then table.insert(result, window) end
+    if not window.hidden and not window.pinned and not is_popup(window) then table.insert(result, window) end
   end
   table.sort(result, function(a, b) return a.focus_history_id < b.focus_history_id end)
   return result
@@ -165,7 +177,7 @@ end
 -- off-screen. When force_size is true (tiled -> floating), resets to 70% x 75%;
 -- when false (opened floating), keeps smaller dialogs compact and caps huge ones.
 local function default_float(window, force_size)
-  if not window or not window.monitor or window.hidden or window.pinned or window.class == "" then return end
+  if not window or not window.monitor or window.hidden or window.pinned or is_popup(window) then return end
   local m = window.monitor
   local r, p, s = m.reserved, m.position, m.mode
   local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
@@ -188,6 +200,7 @@ end
 
 hl.on("window.open", function(window)
   was_floating[window.address] = window.floating
+  if is_popup(window) then return end
   if window.workspace and enabled[window.workspace.addressable_name] and not window.pinned then
     place(window)
   elseif window.floating then
