@@ -24,7 +24,6 @@ in
   matrix.registrationTokenEnvFile = config.secrets.matrix-registration-env.path;
   matrix.tunnelTokenFile = config.secrets.matrix-cloudflare-tunnel-token.path;
   immich.tunnelTokenFile = config.secrets.immich-cloudflare-tunnel-token.path;
-  endgrain.tunnelTokenFile = config.secrets.endgrain-cloudflare-tunnel-token.path;
 
   gitMirror.tokenFile = config.secrets.git-mirror-token.path;
 
@@ -86,7 +85,6 @@ in
     yeoman-home-token.file = ./secrets/yeoman-home-token.age;
     matrix-cloudflare-tunnel-token.file = ./secrets/matrix-cloudflare-tunnel-token.age;
     immich-cloudflare-tunnel-token.file = ./secrets/immich-cloudflare-tunnel-token.age;
-    endgrain-cloudflare-tunnel-token.file = ./secrets/endgrain-cloudflare-tunnel-token.age;
     cloudflare-dns-token = {
       file = ./secrets/cloudflare-dns-token.env.age;
       owner = "acme";
@@ -115,7 +113,6 @@ in
   systemd.services = {
     matrix-tunnel.restartTriggers = singleton ./secrets/matrix-cloudflare-tunnel-token.age;
     immich-tunnel.restartTriggers = singleton ./secrets/immich-cloudflare-tunnel-token.age;
-    endgrain-tunnel.restartTriggers = singleton ./secrets/endgrain-cloudflare-tunnel-token.age;
     hob.restartTriggers = [
       ./secrets/frame-immich-key.age
       ./secrets/frame-caldav.json.age
