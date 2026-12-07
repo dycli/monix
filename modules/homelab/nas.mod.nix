@@ -47,7 +47,6 @@
         "var/lib/suki-gateway"
         "var/lib/hippo2-suki"
         "var/lib/yeoman-pages"
-        "var/lib/endgrain"
         "var/lib/keepass"
         "srv/minecraft"
       ];

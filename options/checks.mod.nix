@@ -18,7 +18,7 @@
 
       # Check name → crate directory and the tools its tests shell out to.
       crates = {
-        endgrain.path = "modules/homelab/endgrain";
+        endgrain.path = "modules/web/endgrain";
         money.path = "modules/homelab/money";
         news.path = "modules/homelab/news";
       };
