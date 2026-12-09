@@ -45,6 +45,23 @@
         # asked for with ?v= is the exception (see $suis_cache below).
         "su.is" = {
           locations."~ ^/(endgrain|lifespan|liberi)(/|$)".return = "301 /labs$request_uri";
+          locations."= /abtree".return = "301 /abtree/";
+          # Password-gated family tree gateway running on Water (encrypted disk + inbox).
+          locations."/abtree/" = {
+            proxyPass = "https://${lib.ship.topology.hostTailnetAddr}/";
+            extraConfig = ''
+              proxy_ssl_server_name on;
+              proxy_ssl_name abtree.su.is;
+              proxy_set_header Host abtree.su.is;
+              proxy_set_header X-Forwarded-Prefix /abtree;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto https;
+              client_max_body_size 30m;
+              # Stop inheriting the server-level public Cache-Control header so
+              # Cloudflare never caches password-gated family content.
+              add_header X-Robots-Tag "noindex, nofollow" always;
+            '';
+          };
           extraConfig = "add_header Cache-Control $suis_cache;";
         };
         # lfish writes each file's page as <path>.html and content-hashes

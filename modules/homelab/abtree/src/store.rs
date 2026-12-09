@@ -1,0 +1,489 @@
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS password (
+  role TEXT PRIMARY KEY CHECK (role IN ('admin', 'family')),
+  salt TEXT NOT NULL,
+  hash TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'family')),
+  made TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  contributor_name TEXT NOT NULL,
+  contact TEXT NOT NULL DEFAULT '',
+  person_id TEXT NOT NULL DEFAULT '',
+  person_name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'correction', 'document', 'photo')),
+  note TEXT NOT NULL DEFAULT '',
+  file_orig_name TEXT NOT NULL DEFAULT '',
+  file_stored_name TEXT NOT NULL DEFAULT '',
+  file_mime TEXT NOT NULL DEFAULT '',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'merged', 'dismissed')),
+  reviewer_note TEXT NOT NULL DEFAULT ''
+);
+"#;
+
+const HASH_ROUNDS: usize = 100_000;
+
+#[derive(Debug)]
+pub enum Error {
+    Bad(String),
+    Missing,
+    Db(rusqlite::Error),
+    Io(std::io::Error),
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Db(e)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn bad<T>(msg: impl Into<String>) -> Result<T> {
+    Err(Error::Bad(msg.into()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Family,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Admin => "admin",
+            Role::Family => "family",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Passwords {
+    pub admin: bool,
+    pub family: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Submission {
+    pub id: i64,
+    pub created_at: String,
+    pub contributor_name: String,
+    pub contact: String,
+    pub person_id: String,
+    pub person_name: String,
+    pub kind: String,
+    pub note: String,
+    pub file_orig_name: String,
+    pub file_stored_name: String,
+    pub file_mime: String,
+    pub file_size: i64,
+    pub status: String,
+    pub reviewer_note: String,
+}
+
+pub struct NewSubmission {
+    pub contributor_name: String,
+    pub contact: String,
+    pub person_id: String,
+    pub person_name: String,
+    pub kind: String,
+    pub note: String,
+    pub file_orig_name: String,
+    pub file_stored_name: String,
+    pub file_mime: String,
+    pub file_size: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubmissionPatch {
+    pub status: Option<String>,
+    pub reviewer_note: Option<String>,
+}
+
+pub struct Store {
+    db: Connection,
+    uploads_dir: PathBuf,
+}
+
+pub fn random_hex(nbytes: usize) -> String {
+    let mut bytes = vec![0u8; nbytes];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .expect("/dev/urandom");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hash_password(salt: &str, password: &str) -> String {
+    let mut state = Sha256::digest(format!("abtree-v1:{salt}:{password}").as_bytes());
+    for _ in 1..HASH_ROUNDS {
+        let mut h = Sha256::new();
+        h.update(state);
+        h.update(salt.as_bytes());
+        state = h.finalize();
+    }
+    state.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn clean_text(label: &str, raw: &str, max: usize) -> Result<String> {
+    let s = raw.trim();
+    if s.chars().count() > max {
+        return bad(format!("{label} exceeds {max} characters"));
+    }
+    Ok(s.to_owned())
+}
+
+impl Store {
+    pub fn open(state_dir: &Path) -> Result<Self> {
+        fs::create_dir_all(state_dir)?;
+        let uploads_dir = state_dir.join("uploads");
+        fs::create_dir_all(&uploads_dir)?;
+        let db = Connection::open(state_dir.join("abtree.db"))?;
+        db.execute_batch(SCHEMA)?;
+        Ok(Self { db, uploads_dir })
+    }
+
+    pub fn uploads_dir(&self) -> &Path {
+        &self.uploads_dir
+    }
+
+    pub fn passwords(&self) -> Result<Passwords> {
+        let has = |role: Role| -> Result<bool> {
+            Ok(self.db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM password WHERE role = ?1)",
+                [role.as_str()],
+                |r| r.get(0),
+            )?)
+        };
+        Ok(Passwords {
+            admin: has(Role::Admin)?,
+            family: has(Role::Family)?,
+        })
+    }
+
+    fn matches(&self, password: &str) -> Result<Option<Role>> {
+        let mut q = self.db.prepare("SELECT role, salt, hash FROM password")?;
+        let rows: Vec<(String, String, String)> = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut matched = None;
+        for (role, salt, expected) in rows {
+            if ct_eq(&hash_password(&salt, password), &expected) {
+                matched = Some(if role == "admin" {
+                    Role::Admin
+                } else {
+                    Role::Family
+                });
+            }
+        }
+        Ok(matched)
+    }
+
+    /// Sets one role's password and invalidates that role's prior sessions.
+    pub fn set_password(&self, role: Role, password: &str) -> Result<()> {
+        let password = password.trim();
+        if password.chars().count() < 6 {
+            return bad("password must be at least 6 characters");
+        }
+        if password.chars().count() > 200 {
+            return bad("password must be at most 200 characters");
+        }
+        if self.matches(password)?.is_some_and(|r| r != role) {
+            return bad("family and admin passwords must differ");
+        }
+        let salt = random_hex(16);
+        let hashed = hash_password(&salt, password);
+        self.db.execute(
+            "INSERT OR REPLACE INTO password (role, salt, hash) VALUES (?1, ?2, ?3)",
+            params![role.as_str(), salt, hashed],
+        )?;
+        self.db
+            .execute("DELETE FROM sessions WHERE role = ?1", [role.as_str()])?;
+        Ok(())
+    }
+
+    pub fn sign_in(&self, password: &str) -> Result<Option<(String, Role)>> {
+        let Some(role) = self.matches(password.trim())? else {
+            return Ok(None);
+        };
+        let t = random_hex(24);
+        self.db.execute(
+            "INSERT INTO sessions (token, role, made) VALUES (?1, ?2, datetime('now'))",
+            params![t, role.as_str()],
+        )?;
+        Ok(Some((t, role)))
+    }
+
+    pub fn sign_out(&self, session: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM sessions WHERE token = ?1", [session])?;
+        Ok(())
+    }
+
+    /// Resolves session role. Before an admin password is set, only tailnet
+    /// access (`allow_bootstrap = true`) enters as Admin to configure passwords;
+    /// public internet access remains locked.
+    pub fn role(&self, session: Option<&str>, allow_bootstrap: bool) -> Result<Option<Role>> {
+        if !self.passwords()?.admin {
+            return Ok(if allow_bootstrap {
+                Some(Role::Admin)
+            } else {
+                None
+            });
+        }
+        let Some(t) = session else {
+            return Ok(None);
+        };
+        let role: Option<String> = self
+            .db
+            .query_row("SELECT role FROM sessions WHERE token = ?1", [t], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(role.map(|r| {
+            if r == "admin" {
+                Role::Admin
+            } else {
+                Role::Family
+            }
+        }))
+    }
+
+    pub fn add_submission(&self, input: NewSubmission) -> Result<i64> {
+        let contributor_name = clean_text("your name", &input.contributor_name, 120)?;
+        if contributor_name.is_empty() {
+            return bad("please enter your name");
+        }
+        let contact = clean_text("contact", &input.contact, 160)?;
+        let person_id = clean_text("person id", &input.person_id, 80)?;
+        let person_name = clean_text("person name", &input.person_name, 160)?;
+        let note = clean_text("note", &input.note, 10_000)?;
+        let kind = match input.kind.trim() {
+            "note" | "correction" | "document" | "photo" => input.kind.trim().to_owned(),
+            _ => "note".to_owned(),
+        };
+        if note.is_empty() && input.file_stored_name.is_empty() {
+            return bad("please enter a note or attach a file");
+        }
+        self.db.execute(
+            "INSERT INTO submissions (
+                created_at, contributor_name, contact, person_id, person_name,
+                kind, note, file_orig_name, file_stored_name, file_mime, file_size
+             ) VALUES (datetime('now'), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                contributor_name,
+                contact,
+                person_id,
+                person_name,
+                kind,
+                note,
+                input.file_orig_name,
+                input.file_stored_name,
+                input.file_mime,
+                input.file_size
+            ],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    pub fn list_submissions(&self) -> Result<Vec<Submission>> {
+        let mut q = self.db.prepare(
+            "SELECT id, created_at, contributor_name, contact, person_id, person_name,
+                    kind, note, file_orig_name, file_stored_name, file_mime, file_size,
+                    status, reviewer_note
+             FROM submissions
+             ORDER BY id DESC",
+        )?;
+        let rows = q
+            .query_map([], |r| {
+                Ok(Submission {
+                    id: r.get(0)?,
+                    created_at: r.get(1)?,
+                    contributor_name: r.get(2)?,
+                    contact: r.get(3)?,
+                    person_id: r.get(4)?,
+                    person_name: r.get(5)?,
+                    kind: r.get(6)?,
+                    note: r.get(7)?,
+                    file_orig_name: r.get(8)?,
+                    file_stored_name: r.get(9)?,
+                    file_mime: r.get(10)?,
+                    file_size: r.get(11)?,
+                    status: r.get(12)?,
+                    reviewer_note: r.get(13)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn get_submission(&self, id: i64) -> Result<Submission> {
+        self.db
+            .query_row(
+                "SELECT id, created_at, contributor_name, contact, person_id, person_name,
+                        kind, note, file_orig_name, file_stored_name, file_mime, file_size,
+                        status, reviewer_note
+                 FROM submissions WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(Submission {
+                        id: r.get(0)?,
+                        created_at: r.get(1)?,
+                        contributor_name: r.get(2)?,
+                        contact: r.get(3)?,
+                        person_id: r.get(4)?,
+                        person_name: r.get(5)?,
+                        kind: r.get(6)?,
+                        note: r.get(7)?,
+                        file_orig_name: r.get(8)?,
+                        file_stored_name: r.get(9)?,
+                        file_mime: r.get(10)?,
+                        file_size: r.get(11)?,
+                        status: r.get(12)?,
+                        reviewer_note: r.get(13)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(Error::Missing)
+    }
+
+    pub fn patch_submission(&self, id: i64, patch: SubmissionPatch) -> Result<Submission> {
+        let cur = self.get_submission(id)?;
+        let status = match patch.status {
+            Some(ref s) => match s.trim() {
+                "pending" | "reviewed" | "merged" | "dismissed" => s.trim().to_owned(),
+                _ => return bad("invalid status"),
+            },
+            None => cur.status,
+        };
+        let reviewer_note = match patch.reviewer_note {
+            Some(ref s) => clean_text("reviewer note", s, 4000)?,
+            None => cur.reviewer_note,
+        };
+        self.db.execute(
+            "UPDATE submissions SET status = ?1, reviewer_note = ?2 WHERE id = ?3",
+            params![status, reviewer_note, id],
+        )?;
+        self.get_submission(id)
+    }
+
+    pub fn delete_submission(&self, id: i64) -> Result<()> {
+        let cur = self.get_submission(id)?;
+        self.db
+            .execute("DELETE FROM submissions WHERE id = ?1", [id])?;
+        if !cur.file_stored_name.is_empty() {
+            let p = self.uploads_dir.join(&cur.file_stored_name);
+            let _ = fs::remove_file(p);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_store() -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("abtree-test-{}", random_hex(8)));
+        let store = Store::open(&dir).expect("open store");
+        (store, dir)
+    }
+
+    #[test]
+    fn bootstrap_locked_public_open_tailnet() {
+        let (store, dir) = temp_store();
+        assert_eq!(store.role(None, false).unwrap(), None);
+        assert_eq!(store.role(None, true).unwrap(), Some(Role::Admin));
+
+        store.set_password(Role::Admin, "adminpass123").unwrap();
+        store.set_password(Role::Family, "familypass123").unwrap();
+        assert_eq!(store.role(None, true).unwrap(), None);
+
+        let (tok_f, role_f) = store.sign_in("familypass123").unwrap().unwrap();
+        assert_eq!(role_f, Role::Family);
+        assert_eq!(store.role(Some(&tok_f), false).unwrap(), Some(Role::Family));
+
+        assert!(store.sign_in("wrongpass").unwrap().is_none());
+        store.sign_out(&tok_f).unwrap();
+        assert_eq!(store.role(Some(&tok_f), false).unwrap(), None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn submissions_lifecycle() {
+        let (store, dir) = temp_store();
+        let stored_file = "sample.txt";
+        fs::write(store.uploads_dir().join(stored_file), b"hello").unwrap();
+
+        let id = store
+            .add_submission(NewSubmission {
+                contributor_name: "Aunt Nancy".into(),
+                contact: "nancy@example.com".into(),
+                person_id: "q1_martha_f_cleary".into(),
+                person_name: "Martha Jane Fralick".into(),
+                kind: "document".into(),
+                note: "Found her 1961 wedding photo.".into(),
+                file_orig_name: "wedding.txt".into(),
+                file_stored_name: stored_file.into(),
+                file_mime: "text/plain".into(),
+                file_size: 5,
+            })
+            .unwrap();
+
+        let list = store.list_submissions().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].status, "pending");
+
+        let updated = store
+            .patch_submission(
+                id,
+                SubmissionPatch {
+                    status: Some("merged".into()),
+                    reviewer_note: Some("Verified date".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(updated.status, "merged");
+        assert_eq!(updated.reviewer_note, "Verified date");
+
+        store.delete_submission(id).unwrap();
+        assert!(store.list_submissions().unwrap().is_empty());
+        assert!(!store.uploads_dir().join(stored_file).exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+}

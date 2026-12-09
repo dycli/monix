@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Review Inbox · Arthur Cleary Ancestry</title>
+<style>
+  :root {
+    --bg: #f8f5ef; --paper: #fffdf9; --ink: #1e1c1a; --mid: #4e4943; --soft: #6b645b;
+    --line: #e4ddd1; --line-strong: #cfc5b5; --q1: #1f6a8c; --ok: #2f5b4a;
+    --ok-soft: #e6f0ec; --flag: #7d5618; --flag-soft: #f5ecd9; --err: #8c2a2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --paper: #1d2024; --ink: #ece6da; --mid: #b9b2a5; --soft: #9a9387;
+      --line: #2c3036; --line-strong: #3a3f46; --q1: #a9d3ea; --ok: #8fc7b0;
+      --ok-soft: #17261f; --flag: #e0b565; --flag-soft: #2b2517; --err: #e08585;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 22px; background: var(--paper); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 10; flex-wrap: wrap;
+  }
+  h1 { font: 600 22px/1.2 Georgia, "Iowan Old Style", serif; margin: 0; }
+  .head-links { display: flex; gap: 10px; align-items: center; }
+  a.btn, button {
+    font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 7px;
+    border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink);
+    text-decoration: none; cursor: pointer;
+  }
+  button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); font-weight: 600; }
+  button.danger { color: var(--err); border-color: var(--err); }
+  main { max-width: 960px; margin: 24px auto; padding: 0 18px 60px; display: flex; flex-direction: column; gap: 22px; }
+  .card {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
+  }
+  .setup-banner {
+    background: var(--flag-soft); border-color: var(--flag); color: var(--ink);
+  }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill { border-radius: 99px; padding: 5px 12px; font-size: 12.5px; }
+  .pill.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .sub-list { display: flex; flex-direction: column; gap: 14px; }
+  .sub-card { display: flex; flex-direction: column; gap: 10px; }
+  .sub-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; font-size: 12.5px; color: var(--soft); }
+  .sub-who { font-weight: 600; color: var(--ink); font-size: 14.5px; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px;
+    font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+    border: 1px solid var(--line-strong);
+  }
+  .badge.pending { background: var(--flag-soft); color: var(--flag); border-color: var(--flag); }
+  .badge.merged, .badge.reviewed { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+  .sub-note { white-space: pre-wrap; margin: 0; font-size: 14px; color: var(--ink); }
+  .file-box {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .file-preview { max-width: 240px; max-height: 180px; border-radius: 6px; border: 1px solid var(--line); }
+  .sub-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .sub-actions input[type="text"] {
+    flex: 1 1 220px; padding: 6px 10px; border-radius: 7px;
+    border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: inherit;
+  }
+  .pw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 12px; }
+  .pw-form { display: flex; flex-direction: column; gap: 8px; }
+  .pw-form input {
+    padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line-strong);
+    background: var(--bg); color: var(--ink); font: inherit;
+  }
+  .status-msg { font-size: 12.5px; color: var(--ok); min-height: 18px; }
+  .status-msg.err { color: var(--err); }
+  .empty { color: var(--soft); text-align: center; padding: 28px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Family Contributions &amp; Review Inbox</h1>
+  <div class="head-links">
+    <a class="btn" href="./">← Back to Atlas</a>
+    <form method="post" action="logout" style="margin:0"><button type="submit">Sign out</button></form>
+  </div>
+</header>
+
+<main>
+  <section id="setup-banner" class="card setup-banner" hidden>
+    <strong>Initial setup required:</strong> Set both the <strong>Admin password</strong> and the <strong>Family password</strong> below before sharing <code>https://su.is/abtree/</code>. Public access stays locked until the Admin password is saved.
+  </section>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+      <h2 style="margin:0;font:600 18px Georgia,serif;">Submitted Notes &amp; Documents</h2>
+      <div class="filters" id="filters">
+        <button class="pill active" data-filter="pending">Pending</button>
+        <button class="pill" data-filter="all">All</button>
+        <button class="pill" data-filter="reviewed">Reviewed</button>
+        <button class="pill" data-filter="merged">Merged</button>
+        <button class="pill" data-filter="dismissed">Dismissed</button>
+      </div>
+    </div>
+    <div id="sub-list" class="sub-list"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 6px;font:600 18px Georgia,serif;">Access Passwords</h2>
+    <p style="margin:0;color:var(--soft);font-size:13px;">
+      The <strong>Family password</strong> opens the tree and allows relatives to submit notes and upload scans. The <strong>Admin password</strong> also opens this Review Inbox. Changing a password signs that role out everywhere.
+    </p>
+    <div class="pw-grid">
+      <form class="pw-form" data-role="family">
+        <label><strong>Family password</strong> <span id="pw-family-state" style="color:var(--soft);font-size:12px;"></span></label>
+        <input type="password" name="password" minlength="6" placeholder="New family password (min 6 chars)" required>
+        <button type="submit" class="primary">Save Family Password</button>
+        <div class="status-msg" id="msg-family"></div>
+      </form>
+      <form class="pw-form" data-role="admin">
+        <label><strong>Admin password</strong> <span id="pw-admin-state" style="color:var(--soft);font-size:12px;"></span></label>
+        <input type="password" name="password" minlength="6" placeholder="New admin password (min 6 chars)" required>
+        <button type="submit" class="primary">Save Admin Password</button>
+        <div class="status-msg" id="msg-admin"></div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script>
+let allSubs = [];
+let currentFilter = 'pending';
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function fmtBytes(n) {
+  if (!n) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+async function loadPasswords() {
+  const r = await fetch('api/password');
+  if (!r.ok) return;
+  const p = await r.json();
+  document.getElementById('pw-admin-state').textContent = p.admin ? '(set)' : '(not set yet)';
+  document.getElementById('pw-family-state').textContent = p.family ? '(set)' : '(not set yet)';
+  document.getElementById('setup-banner').hidden = p.admin && p.family;
+}
+
+async function loadSubs() {
+  const r = await fetch('api/submissions');
+  if (!r.ok) {
+    document.getElementById('sub-list').innerHTML = '<div class="empty">Unable to load submissions.</div>';
+    return;
+  }
+  allSubs = await r.json();
+  renderSubs();
+}
+
+function renderSubs() {
+  const list = document.getElementById('sub-list');
+  const items = currentFilter === 'all' ? allSubs : allSubs.filter(s => s.status === currentFilter);
+  if (!items.length) {
+    list.innerHTML = `<div class="empty">No ${esc(currentFilter)} submissions yet.</div>`;
+    return;
+  }
+  list.innerHTML = items.map(s => {
+    const personHtml = s.person_id
+      ? `<a href="./#p=${encodeURIComponent(s.person_id)}" style="color:var(--q1);font-weight:600;">${esc(s.person_name || s.person_id)}</a>`
+      : (s.person_name ? `<span>${esc(s.person_name)}</span>` : '<span>General tree note</span>');
+    const isImg = (s.file_mime || '').startsWith('image/');
+    const fileUrl = `api/submissions/${s.id}/file`;
+    const fileHtml = s.file_stored_name ? `
+      <div class="file-box">
+        ${isImg ? `<a href="${fileUrl}" target="_blank" rel="noopener"><img class="file-preview" src="${fileUrl}" alt="${esc(s.file_orig_name)}"></a>` : ''}
+        <div>
+          <div><strong>${esc(s.file_orig_name)}</strong> <span style="color:var(--soft);font-size:12px;">(${fmtBytes(s.file_size)})</span></div>
+          <div style="margin-top:6px;display:flex;gap:8px;">
+            <a class="btn" href="${fileUrl}" target="_blank" rel="noopener">Open / Download</a>
+          </div>
+        </div>
+      </div>` : '';
+    return `
+      <article class="card sub-card" data-id="${s.id}">
+        <div class="sub-meta">
+          <span class="sub-who">${esc(s.contributor_name)}</span>
+          ${s.contact ? `<span>${esc(s.contact)}</span>` : ''}
+          <span>·</span>
+          ${personHtml}
+          <span class="badge">${esc(s.kind)}</span>
+          <span class="badge ${esc(s.status)}">${esc(s.status)}</span>
+          <span style="margin-left:auto;">${esc(s.created_at)} UTC</span>
+        </div>
+        ${s.note ? `<p class="sub-note">${esc(s.note)}</p>` : ''}
+        ${fileHtml}
+        <div class="sub-actions">
+          <input type="text" class="rev-note" value="${esc(s.reviewer_note)}" placeholder="Reviewer note (optional)">
+          <button data-act="reviewed">Reviewed</button>
+          <button data-act="merged" class="primary">Merged</button>
+          <button data-act="dismissed">Dismiss</button>
+          ${s.status !== 'pending' ? '<button data-act="pending">Reopen</button>' : ''}
+          <button data-act="delete" class="danger">Delete</button>
+        </div>
+      </article>`;
+  }).join('');
+}
+
+document.getElementById('filters').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-filter]');
+  if (!btn) return;
+  currentFilter = btn.dataset.filter;
+  document.querySelectorAll('#filters .pill').forEach(b => b.classList.toggle('active', b === btn));
+  renderSubs();
+});
+
+document.getElementById('sub-list').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const card = btn.closest('article[data-id]');
+  const id = card.dataset.id;
+  const act = btn.dataset.act;
+  if (act === 'delete') {
+    if (!confirm('Permanently delete this submission and any uploaded file?')) return;
+    await fetch(`api/submissions/${id}`, { method: 'DELETE' });
+    await loadSubs();
+    return;
+  }
+  const reviewer_note = card.querySelector('.rev-note').value;
+  await fetch(`api/submissions/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: act, reviewer_note })
+  });
+  await loadSubs();
+});
+
+document.querySelectorAll('.pw-form').forEach(form => {
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const role = form.dataset.role;
+    const msg = document.getElementById('msg-' + role);
+    const pw = form.querySelector('input[name="password"]').value;
+    msg.textContent = 'Saving…';
+    msg.className = 'status-msg';
+    const r = await fetch('api/password', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, password: pw })
+    });
+    if (r.ok) {
+      form.reset();
+      msg.textContent = 'Saved.';
+      await loadPasswords();
+    } else {
+      msg.className = 'status-msg err';
+      msg.textContent = await r.text();
+    }
+  });
+});
+
+loadPasswords();
+loadSubs();
+</script>
+</body>
+</html>

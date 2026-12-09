@@ -1,0 +1,66 @@
+# Password-gated family gateway and contribution inbox for Arthur Cleary's
+# Family Tree & Migration Atlas: served on the tailnet at https://abtree.su.is
+# and proxied from Air at https://su.is/abtree/.
+#
+# Reads the built static atlas from /var/lib/labs/arthur-tree (deployed via
+# ~/hold/sites/labs/deploy) and stores password hashes, sessions, notes, and
+# uploaded family scans under /var/lib/abtree on Water's encrypted storage.
+{ self, ... }:
+{
+  flake.nixosModules.lab = self.nixosModules.abtree;
+  flake.nixosModules.abtree =
+    {
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      inherit (lib.lists) singleton;
+      inherit (lib.meta) getExe;
+      inherit (lib.ship) fences topology;
+
+      port = 8982;
+      siteDir = "/var/lib/labs/arthur-tree";
+      abtree = lib.ship.rustTool pkgs { src = ./abtree; };
+    in
+    {
+      shipProxy.routes.abtree = {
+        inherit port;
+        proxyExtra = ''
+          client_max_body_size 30m;
+        '';
+      };
+
+      users.users.abtree = {
+        isSystemUser = true;
+        group = "abtree";
+        # /var/lib/labs is 2750 bridge:nginx; joining nginx grants read access to the atlas.
+        extraGroups = singleton "nginx";
+      };
+      users.groups.abtree.members = singleton topology.seat.user;
+
+      systemd.services.abtree = {
+        description = "Password-gated family tree gateway and contribution inbox";
+        wantedBy = singleton "multi-user.target";
+        environment = {
+          ABTREE_LISTEN = "127.0.0.1:${toString port}";
+          ABTREE_STATE = "%S/abtree";
+          ABTREE_SITE_DIR = siteDir;
+        };
+        serviceConfig = lib.ship.hardened.tenant // {
+          User = "abtree";
+          Group = "abtree";
+          StateDirectory = "abtree";
+          StateDirectoryMode = "0750";
+          ReadOnlyPaths = singleton siteDir;
+          ExecStart = getExe abtree;
+          Restart = "on-failure";
+          SocketBindDeny = "any";
+          SocketBindAllow = singleton "tcp:${toString port}";
+          # Loopback only; nginx on Water handles TLS and proxies Air's /abtree/ route.
+          IPAddressAllow = fences.loopback;
+          IPAddressDeny = "any";
+        };
+      };
+    };
+}
