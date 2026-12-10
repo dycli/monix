@@ -35,7 +35,14 @@ CREATE TABLE IF NOT EXISTS submissions (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'merged', 'dismissed')),
   reviewer_note TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 "#;
+
+pub const DEFAULT_CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 
 const HASH_ROUNDS: usize = 100_000;
 
@@ -85,6 +92,13 @@ impl Role {
 pub struct Passwords {
     pub admin: bool,
     pub family: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiConfig {
+    pub has_key: bool,
+    pub key_hint: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -412,6 +426,104 @@ impl Store {
         }
         Ok(())
     }
+
+    fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    fn delete_setting(&self, key: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    pub fn get_ai_secret(&self) -> Result<(Option<String>, String)> {
+        let key = self
+            .get_setting("anthropic_api_key")?
+            .filter(|k| !k.trim().is_empty())
+            .or_else(|| {
+                std::env::var("ANTHROPIC_API_KEY")
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+            });
+        let model = self
+            .get_setting("anthropic_model")?
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_CLAUDE_MODEL.to_owned());
+        Ok((key, model))
+    }
+
+    pub fn get_ai_config(&self) -> Result<AiConfig> {
+        let (key, model) = self.get_ai_secret()?;
+        let (has_key, key_hint) = match key {
+            Some(k) => {
+                let chars: Vec<char> = k.chars().collect();
+                let hint = if chars.len() >= 12 {
+                    let head: String = chars[..7].iter().collect();
+                    let tail: String = chars[chars.len() - 4..].iter().collect();
+                    format!("{head}…{tail}")
+                } else {
+                    "configured".to_owned()
+                };
+                (true, hint)
+            }
+            None => (false, String::new()),
+        };
+        Ok(AiConfig {
+            has_key,
+            key_hint,
+            model,
+        })
+    }
+
+    pub fn set_ai_config(
+        &self,
+        api_key: Option<&str>,
+        model: Option<&str>,
+        clear_key: bool,
+    ) -> Result<AiConfig> {
+        if clear_key {
+            self.delete_setting("anthropic_api_key")?;
+        } else if let Some(raw) = api_key {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                if trimmed.len() > 300 || trimmed.chars().any(char::is_whitespace) {
+                    return bad("invalid Anthropic API key format");
+                }
+                self.set_setting("anthropic_api_key", trimmed)?;
+            }
+        }
+        if let Some(raw_m) = model {
+            let trimmed = raw_m.trim();
+            if trimmed.is_empty() {
+                self.delete_setting("anthropic_model")?;
+            } else {
+                if trimmed.len() > 100
+                    || !trimmed
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                {
+                    return bad("invalid model identifier");
+                }
+                self.set_setting("anthropic_model", trimmed)?;
+            }
+        }
+        self.get_ai_config()
+    }
 }
 
 #[cfg(test)]
@@ -484,6 +596,30 @@ mod tests {
         store.delete_submission(id).unwrap();
         assert!(store.list_submissions().unwrap().is_empty());
         assert!(!store.uploads_dir().join(stored_file).exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ai_config_roundtrip() {
+        let (store, dir) = temp_store();
+        let init = store.get_ai_config().unwrap();
+        assert!(!init.has_key);
+        assert_eq!(init.model, DEFAULT_CLAUDE_MODEL);
+
+        let saved = store
+            .set_ai_config(
+                Some("sk-ant-api03-testkey1234567890"),
+                Some("claude-sonnet-5-5"),
+                false,
+            )
+            .unwrap();
+        assert!(saved.has_key);
+        assert!(saved.key_hint.starts_with("sk-ant-"));
+        assert!(saved.key_hint.ends_with("7890"));
+        assert_eq!(saved.model, "claude-sonnet-5-5");
+
+        let cleared = store.set_ai_config(None, None, true).unwrap();
+        assert!(!cleared.has_key);
         let _ = fs::remove_dir_all(dir);
     }
 }
