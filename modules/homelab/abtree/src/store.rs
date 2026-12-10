@@ -326,9 +326,9 @@ impl Store {
     }
 
     pub fn add_submission(&self, input: NewSubmission) -> Result<i64> {
-        let contributor_name = clean_text("your name", &input.contributor_name, 120)?;
+        let mut contributor_name = clean_text("your name", &input.contributor_name, 120)?;
         if contributor_name.is_empty() {
-            return bad("please enter your name");
+            contributor_name = "Family member".to_owned();
         }
         let contact = clean_text("contact", &input.contact, 160)?;
         let person_id = clean_text("person id", &input.person_id, 80)?;
@@ -426,6 +426,67 @@ impl Store {
             )
             .optional()?
             .ok_or(Error::Missing)
+    }
+
+    /// Enriches a still-pending staged submission with structured context from the
+    /// Family Guide chat. Strictly refuses to touch non-pending submissions or change status.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_pending_staging(
+        &self,
+        id: i64,
+        contributor_name: Option<&str>,
+        contact: Option<&str>,
+        person_id: Option<&str>,
+        person_name: Option<&str>,
+        kind: Option<&str>,
+        note: Option<&str>,
+    ) -> Result<Submission> {
+        let cur = self.get_submission(id)?;
+        if cur.status != "pending" {
+            return bad("only pending staged submissions can be updated");
+        }
+        let next_contrib = match contributor_name.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_text("your name", s, 120)?,
+            None => cur.contributor_name,
+        };
+        let next_contact = match contact.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_text("contact", s, 160)?,
+            None => cur.contact,
+        };
+        let next_pid = match person_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_text("person id", s, 80)?,
+            None => cur.person_id,
+        };
+        let next_pname = match person_name.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_text("person name", s, 160)?,
+            None => cur.person_name,
+        };
+        let next_kind = match kind.map(str::trim) {
+            Some(k @ ("note" | "correction" | "document" | "photo")) => k.to_owned(),
+            _ => cur.kind,
+        };
+        let next_note = match note.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_text("note", s, 10_000)?,
+            None => cur.note,
+        };
+        self.db.execute(
+            "UPDATE submissions
+             SET contributor_name = ?1, contact = ?2, person_id = ?3,
+                 person_name = ?4, kind = ?5, note = ?6
+             WHERE id = ?7 AND status = 'pending'",
+            params![
+                next_contrib,
+                next_contact,
+                next_pid,
+                next_pname,
+                next_kind,
+                next_note,
+                id
+            ],
+        )?;
+        let updated = self.get_submission(id)?;
+        let _ = self.write_staging_sidecar(&updated);
+        Ok(updated)
     }
 
     pub fn patch_submission(&self, id: i64, patch: SubmissionPatch) -> Result<Submission> {
