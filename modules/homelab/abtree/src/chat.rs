@@ -222,7 +222,8 @@ impl ChatEngine {
         for _round in 0..MAX_TOOL_ROUNDS {
             let payload = json!({
                 "model": model,
-                "max_tokens": 1400,
+                "max_tokens": 4096,
+                "thinking": { "type": "disabled" },
                 "system": system,
                 "tools": tools,
                 "messages": api_messages,
@@ -241,6 +242,15 @@ impl ChatEngine {
 
             if stop_reason != "tool_use" {
                 let text = extract_text(&content_blocks);
+                if text.is_empty() {
+                    let block_types: Vec<&str> = content_blocks
+                        .iter()
+                        .filter_map(|b| b.get("type").and_then(Value::as_str))
+                        .collect();
+                    eprintln!(
+                        "abtree chat empty text: model={model} stop_reason={stop_reason} blocks={block_types:?}"
+                    );
+                }
                 return Ok(ChatResponse {
                     reply: if text.is_empty() {
                         "I looked through the family archive — let me know if you'd like to check another person or share a photo or memory.".into()
@@ -486,7 +496,13 @@ fn place_name_map(tree: &Value) -> HashMap<String, String> {
                 pl.get("id").and_then(Value::as_str),
                 pl.get("name").and_then(Value::as_str),
             ) {
-                map.insert(id.to_owned(), name.to_owned());
+                let country = pl.get("country").and_then(Value::as_str).unwrap_or("");
+                let full = if !country.is_empty() && !name.to_lowercase().contains(&country.to_lowercase()) {
+                    format!("{name}, {country}")
+                } else {
+                    name.to_owned()
+                };
+                map.insert(id.to_owned(), full);
             }
         }
     }
@@ -529,11 +545,31 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
     let limit = input
         .get("limit")
         .and_then(Value::as_u64)
-        .unwrap_or(10)
-        .clamp(1, 20) as usize;
+        .unwrap_or(15)
+        .clamp(1, 40) as usize;
 
     let places = place_name_map(tree);
-    let tokens: Vec<&str> = query.split_whitespace().filter(|t| !t.is_empty()).collect();
+    // Normalize common demonyms ("canadians" -> "canada", "italians" -> "italy", etc.)
+    fn norm_token(raw: &str) -> &str {
+        match raw {
+            "canadian" | "canadians" => "canada",
+            "italian" | "italians" => "italy",
+            "sicilian" | "sicilians" => "sicily",
+            "german" | "germans" => "germany",
+            "irish" => "ireland",
+            "scottish" | "scots" => "scotland",
+            "english" => "england",
+            "japanese" => "japan",
+            "chinese" => "china",
+            "jamaican" | "jamaicans" => "jamaica",
+            other => other,
+        }
+    }
+    let tokens: Vec<&str> = query
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(norm_token)
+        .collect();
 
     let mut scored: Vec<(i32, &Value)> = Vec::new();
     if let Some(people) = tree.get("people").and_then(Value::as_array) {
@@ -607,6 +643,7 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let total_matches = scored.len();
     let matches: Vec<Value> = scored
         .into_iter()
         .take(limit)
@@ -645,7 +682,8 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         .collect();
 
     json!({
-        "count": matches.len(),
+        "totalMatches": total_matches,
+        "shown": matches.len(),
         "matches": matches
     })
 }
@@ -1083,14 +1121,14 @@ mod tests {
         assert!(detail.get("bio").is_none());
 
         let search = tool_search_people(&tree, &json!({ "query": "Secret" }));
-        assert_eq!(search["count"], 0);
+        assert_eq!(search["totalMatches"], 0);
     }
 
     #[test]
     fn search_and_save_to_staging_work() {
         let tree = sample_tree();
         let res = tool_search_people(&tree, &json!({ "query": "Nagasaki" }));
-        assert_eq!(res["count"], 1);
+        assert_eq!(res["totalMatches"], 1);
         assert_eq!(res["matches"][0]["id"], "q2-kiyomi-tachikawa-joyce");
 
         let dir = std::env::temp_dir().join(format!("abtree-chat-test-{}", crate::store::random_hex(6)));
