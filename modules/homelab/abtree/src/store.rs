@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -186,9 +187,36 @@ impl Store {
         fs::create_dir_all(state_dir)?;
         let uploads_dir = state_dir.join("uploads");
         fs::create_dir_all(&uploads_dir)?;
-        let db = Connection::open(state_dir.join("abtree.db"))?;
+        // Staging uploads dir is group-readable (0750 abtree:abtree) so Bridge can
+        // review staged submissions & photos directly while abtree.db stays 0600.
+        let _ = fs::set_permissions(&uploads_dir, fs::Permissions::from_mode(0o750));
+        let db_path = state_dir.join("abtree.db");
+        let db = Connection::open(&db_path)?;
+        let _ = fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600));
         db.execute_batch(SCHEMA)?;
-        Ok(Self { db, uploads_dir })
+        let store = Self { db, uploads_dir };
+        if let Ok(subs) = store.list_submissions() {
+            for s in &subs {
+                let _ = store.write_staging_sidecar(s);
+                if !s.file_stored_name.is_empty() {
+                    let p = store.uploads_dir.join(&s.file_stored_name);
+                    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o640));
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    fn staging_sidecar_path(&self, id: i64) -> PathBuf {
+        self.uploads_dir.join(format!("submission_{id}.json"))
+    }
+
+    fn write_staging_sidecar(&self, s: &Submission) -> Result<()> {
+        let p = self.staging_sidecar_path(s.id);
+        let bytes = serde_json::to_vec_pretty(s).unwrap_or_default();
+        fs::write(&p, bytes)?;
+        let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o640));
+        Ok(())
     }
 
     pub fn uploads_dir(&self) -> &Path {
@@ -331,7 +359,11 @@ impl Store {
                 input.file_size
             ],
         )?;
-        Ok(self.db.last_insert_rowid())
+        let id = self.db.last_insert_rowid();
+        if let Ok(sub) = self.get_submission(id) {
+            let _ = self.write_staging_sidecar(&sub);
+        }
+        Ok(id)
     }
 
     pub fn list_submissions(&self) -> Result<Vec<Submission>> {
@@ -413,13 +445,16 @@ impl Store {
             "UPDATE submissions SET status = ?1, reviewer_note = ?2 WHERE id = ?3",
             params![status, reviewer_note, id],
         )?;
-        self.get_submission(id)
+        let updated = self.get_submission(id)?;
+        let _ = self.write_staging_sidecar(&updated);
+        Ok(updated)
     }
 
     pub fn delete_submission(&self, id: i64) -> Result<()> {
         let cur = self.get_submission(id)?;
         self.db
             .execute("DELETE FROM submissions WHERE id = ?1", [id])?;
+        let _ = fs::remove_file(self.staging_sidecar_path(id));
         if !cur.file_stored_name.is_empty() {
             let p = self.uploads_dir.join(&cur.file_stored_name);
             let _ = fs::remove_file(p);
