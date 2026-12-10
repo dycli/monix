@@ -214,20 +214,26 @@ impl ChatEngine {
 
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(45)))
+            .http_status_as_error(false)
             .build()
             .new_agent();
 
         let mut saved_out: Option<SavedReceipt> = None;
 
         for _round in 0..MAX_TOOL_ROUNDS {
-            let payload = json!({
+            let mut payload = json!({
                 "model": model,
                 "max_tokens": 4096,
-                "thinking": { "type": "disabled" },
                 "system": system,
                 "tools": tools,
                 "messages": api_messages,
             });
+            // Claude Sonnet 5.5 rejects thinking.type="disabled" with HTTP 400;
+            // use "between_tools" (with medium effort) for fast tool-driven chat.
+            if model.starts_with("claude-sonnet-5-5") {
+                payload["thinking"] = json!({ "type": "between_tools" });
+                payload["output_config"] = json!({ "effort": "medium" });
+            }
 
             let resp_val = call_anthropic(&agent, api_key, &payload)?;
             let stop_reason = resp_val
@@ -310,12 +316,17 @@ fn call_anthropic(agent: &ureq::Agent, api_key: &str, payload: &Value) -> Result
         .header("anthropic-version", ANTHROPIC_VERSION)
         .header("content-type", "application/json")
         .send_json(payload)
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(code) => ChatError::Upstream(format!(
-                "Anthropic API returned HTTP {code}. Check the API key and model name in Review settings."
-            )),
-            other => ChatError::Upstream(format!("failed to reach Anthropic API: {other}")),
-        })?;
+        .map_err(|e| ChatError::Upstream(format!("failed to reach Anthropic API: {e}")))?;
+
+    let status = res.status().as_u16();
+    if !(200..300).contains(&status) {
+        let body = res.body_mut().read_to_string().unwrap_or_default();
+        let snippet: String = body.chars().take(400).collect();
+        eprintln!("abtree anthropic HTTP {status}: {snippet}");
+        return Err(ChatError::Upstream(format!(
+            "Anthropic API returned HTTP {status}. Check the API key and model name in Review settings."
+        )));
+    }
 
     res.body_mut()
         .read_json::<Value>()
@@ -404,16 +415,16 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "search_people",
-            "description": "Search Arthur's family tree by person name, maiden name, place (e.g. Sicily, Bad Laer, Brooklyn, Nagasaki, Ontario), relation, year, or branch/quadrant (q1=Cleary/Fralick, q2=Joyce/Tachikawa, q3=Caminiti/Ippolito, q4=LaForte/Schillace).",
+            "description": "Search or list people in Arthur's family tree by name, maiden name, place, relation, year, branch/quadrant, or confidence tier (L/S/A/B/C/D). Omit or leave query empty with tier/sort to answer questions like 'oldest S tier ancestor' or 'deepest generation'.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Search words (name, surname, town, country, year, or keyword)" },
+                    "query": { "type": "string", "description": "Optional search words (name, surname, town, country, year, or keyword). Leave empty to list by tier/quadrant/sort." },
                     "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "Optional branch filter" },
                     "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Optional confidence tier filter" },
+                    "sort": { "type": "string", "enum": ["relevance", "oldest", "deepest"], "description": "Sort order: 'oldest' sorts by earliest birth/death year first, 'deepest' by highest generation first." },
                     "limit": { "type": "integer", "description": "Max results (default 15, max 40)" }
-                },
-                "required": ["query"]
+                }
             }
         },
         {
@@ -671,7 +682,25 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         }
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let sort_mode = input.get("sort").and_then(Value::as_str).unwrap_or("relevance");
+    if sort_mode == "oldest" {
+        scored.sort_by_key(|(_, p)| {
+            let by = p.pointer("/birth/year").and_then(Value::as_i64);
+            let dy = p.pointer("/death/year").and_then(Value::as_i64).map(|y| y - 55);
+            let my = p.pointer("/marriage/year").and_then(Value::as_i64).map(|y| y - 22);
+            let yr = by.or(my).or(dy).unwrap_or(9999);
+            let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+            (yr, -g)
+        });
+    } else if sort_mode == "deepest" {
+        scored.sort_by_key(|(_, p)| {
+            let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+            let by = p.pointer("/birth/year").and_then(Value::as_i64).unwrap_or(9999);
+            (-g, by)
+        });
+    } else {
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+    }
     let total_matches = scored.len();
     let matches: Vec<Value> = scored
         .into_iter()
