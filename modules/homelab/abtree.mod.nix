@@ -50,6 +50,10 @@
         };
         users.groups.abtree.members = singleton topology.seat.user;
 
+        # Canonical genealogy SQLite archive & primary scans live on Water's
+        # encrypted Btrfs SSD so nightly Restic backups cover them automatically.
+        systemd.tmpfiles.rules = singleton "d /srv/storage/ancestry 0750 ${topology.seat.user} ${topology.seat.user} -";
+
         systemd.services.abtree = {
           description = "Password-gated family tree gateway and contribution inbox";
           wantedBy = singleton "multi-user.target";
