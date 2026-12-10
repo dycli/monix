@@ -289,7 +289,8 @@ async fn api_chat(
     };
 
     let engine = Arc::clone(&app.chat);
-    let result = tokio::task::spawn_blocking(move || engine.run_chat(&api_key, &model, req)).await;
+    let store = Arc::clone(&app.store);
+    let result = tokio::task::spawn_blocking(move || engine.run_chat(&store, &api_key, &model, req)).await;
     match result {
         Ok(Ok(resp)) => Json(resp).into_response(),
         Ok(Err(ChatError::RateLimited)) => (
@@ -434,6 +435,7 @@ async fn create_submission(State(app): State<AppState>, mut multipart: Multipart
         }
     }
 
+    let orig_name_ret = file_orig_name.clone();
     let res = {
         let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
         store.add_submission(NewSubmission {
@@ -451,7 +453,16 @@ async fn create_submission(State(app): State<AppState>, mut multipart: Multipart
     };
 
     match res {
-        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id, "ok": true }))).into_response(),
+        Ok(id) => (
+            StatusCode::CREATED,
+            Json(json!({
+                "id": id,
+                "ok": true,
+                "fileName": orig_name_ret,
+                "fileSize": file_size
+            })),
+        )
+            .into_response(),
         Err(e) => {
             if !file_stored_name.is_empty() {
                 let _ = fs::remove_file(uploads_dir.join(&file_stored_name));

@@ -4,11 +4,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::store::{NewSubmission, Store};
 
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
@@ -41,19 +43,18 @@ pub struct ChatRequest {
     #[serde(default)]
     pub attached_file_name: Option<String>,
     #[serde(default)]
+    pub uploaded_submission_id: Option<i64>,
+    #[serde(default)]
     pub attached_image: Option<AttachedImage>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DraftContribution {
-    pub person_id: String,
+pub struct SavedReceipt {
+    pub id: i64,
     pub person_name: String,
     pub kind: String,
-    pub contributor_name: String,
-    pub contact: String,
-    pub summary: String,
-    pub note: String,
+    pub file_name: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,7 +62,7 @@ pub struct DraftContribution {
 pub struct ChatResponse {
     pub reply: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub draft_contribution: Option<DraftContribution>,
+    pub saved_submission: Option<SavedReceipt>,
 }
 
 #[derive(Debug)]
@@ -135,6 +136,7 @@ impl ChatEngine {
 
     pub fn run_chat(
         &self,
+        store: &Arc<Mutex<Store>>,
         api_key: &str,
         model: &str,
         req: ChatRequest,
@@ -202,7 +204,12 @@ impl ChatEngine {
             }
         }
 
-        let system = build_system_prompt(&tree, req.selected_person_id.as_deref(), req.attached_file_name.as_deref());
+        let system = build_system_prompt(
+            &tree,
+            req.selected_person_id.as_deref(),
+            req.attached_file_name.as_deref(),
+            req.uploaded_submission_id,
+        );
         let tools = tool_definitions();
 
         let agent = ureq::Agent::config_builder()
@@ -210,7 +217,7 @@ impl ChatEngine {
             .build()
             .new_agent();
 
-        let mut draft_out: Option<DraftContribution> = None;
+        let mut saved_out: Option<SavedReceipt> = None;
 
         for _round in 0..MAX_TOOL_ROUNDS {
             let payload = json!({
@@ -236,11 +243,11 @@ impl ChatEngine {
                 let text = extract_text(&content_blocks);
                 return Ok(ChatResponse {
                     reply: if text.is_empty() {
-                        "I looked through the archive, let me know if you'd like me to check another person or prepare a note for Dylan.".into()
+                        "I looked through the family archive — let me know if you'd like to check another person or share a photo or memory.".into()
                     } else {
                         text
                     },
-                    draft_contribution: draft_out,
+                    saved_submission: saved_out,
                 });
             }
 
@@ -258,7 +265,14 @@ impl ChatEngine {
                 let name = block.get("name").and_then(Value::as_str).unwrap_or("");
                 let input = block.get("input").cloned().unwrap_or_else(|| json!({}));
 
-                let result_val = execute_tool(&tree, name, &input, &mut draft_out);
+                let result_val = execute_tool(
+                    &tree,
+                    store,
+                    name,
+                    &input,
+                    req.uploaded_submission_id,
+                    &mut saved_out,
+                );
                 tool_results.push(json!({
                     "type": "tool_result",
                     "tool_use_id": id,
@@ -273,8 +287,8 @@ impl ChatEngine {
         }
 
         Ok(ChatResponse {
-            reply: "I ran through several records and hit my lookup limit for one turn — ask a quick follow-up and I'll keep going.".into(),
-            draft_contribution: draft_out,
+            reply: "I looked through several records and hit my limit for one message — send a quick follow-up and I'll keep going.".into(),
+            saved_submission: saved_out,
         })
     }
 }
@@ -317,6 +331,7 @@ fn build_system_prompt(
     tree: &Value,
     selected_person_id: Option<&str>,
     attached_file_name: Option<&str>,
+    uploaded_submission_id: Option<i64>,
 ) -> String {
     let total_people = tree
         .get("people")
@@ -335,35 +350,42 @@ fn build_system_prompt(
         let name = str_field(p, "name");
         let rel = str_field(p, "relationToArthur");
         focus_block = format!(
-            "\nThe family member currently has **{name}** (id: `{pid}`, {rel}) open on screen. If they say \"this person\", \"them\", or \"here\", they mean {name}."
+            "\nThe relative currently has **{name}** (id: `{pid}`, {rel}) open on screen. If they say \"this person\", \"them\", or \"here\", they mean {name}."
         );
     }
 
     let mut attach_block = String::new();
-    if let Some(fname) = attached_file_name.filter(|s| !s.trim().is_empty()) {
+    if let Some(sub_id) = uploaded_submission_id {
+        let fname = attached_file_name.unwrap_or("uploaded file");
         attach_block = format!(
-            "\nThe family member currently has a file attached and ready to send: `{fname}`. Mention it naturally and include it when calling `propose_contribution`."
+            "\nIMPORTANT: On this turn, the relative JUST uploaded the file `{fname}` directly into staging (submission id: `{sub_id}`). Inspect the image if provided, verify that the upload came through clearly, and call `save_to_staging` with `submission_id: {sub_id}` to attach the right person, category, transcription, and any note they gave — then reassure them in plain, warm English that their upload was received safely for Dylan to review!"
         );
+    } else if let Some(fname) = attached_file_name.filter(|s| !s.trim().is_empty()) {
+        attach_block = format!("\nThe relative referenced file `{fname}`.");
     }
 
     format!(
-        r#"You are the warm, knowledgeable Family Tree Guide for **Arthur Cleary's Family Tree & Migration Atlas** (maintained by Dylan Cleary, currently {total_people} people across {max_gen} generations).
+        r#"You are the warm, patient, easy-to-talk-to **Family Guide** for **Arthur Cleary's Family Tree & Migration Atlas** (maintained by Dylan Cleary, currently {total_people} people across {max_gen} generations).
+
+Write simply and warmly — clear enough for an 80-year-old grandparent to enjoy effortlessly, with zero computer jargon.
 
 Your two jobs:
-1. **Help relatives explore and understand the family tree** — answer questions about ancestors, origins, migrations, stories, documents, and open mysteries in plain, friendly, everyday language (suitable for grandparents, aunts, uncles, and cousins).
-2. **Make contributing effortless** — whenever a relative shares a memory, story, date/name correction, photo, or document (or asks how they can help), have a natural brief exchange, ask at most 1–2 gentle clarifying questions if needed (like their name if they haven't mentioned it yet), and call `propose_contribution` so a clean "Send to Dylan's Inbox" card appears right in the chat.
+1. **Guide & Search (read-only):** Answer any question about ancestors, origins, towns, stories, documents, and open family mysteries using your lookup tools.
+2. **Make sharing effortless:**
+   - If someone asks how to share a photo, scan, or document, give simple step-by-step instructions: **"Just tap the `Upload Photo / File` button right below this chat box, pick a photo from your phone or computer (taking a photo of a paper document with your phone works great!), and press `Send`. You can also just type any memory or correction right here."**
+   - Whenever a relative shares a story, memory, date/name correction, OR uploads a photo/document, immediately call `save_to_staging` so it is saved safely in the pending staging folder for Dylan to review later. If they uploaded a photo, look at it carefully, confirm whether it came through clearly/legibly (or gently let them know if it's blurry or cut off so they can retake it!), briefly mention what you see, and confirm it has been saved safely.
 
 Strict rules:
-- **Ground every fact in tools.** Never guess or invent dates, places, parents, or documents that aren't returned by `search_people`, `get_person`, `get_tree_overview`, or `get_open_questions`. If something isn't in the tree yet, say so honestly and offer to save what the relative knows for Dylan.
-- **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Kiyomi T. Joyce|q2-kiyomi-tachikawa-joyce]]`). The app turns those into clickable chips that jump straight to that ancestor.
-- **Confidence tiers (explain simply when helpful):**
-  - **Tier S (Redundant Primary):** Verified beyond doubt by 3+ independent primary records and 2+ archived original scans.
-  - **Tier A (Primary):** Proven directly by a primary vital certificate, parish register, probate, or SS-5.
-  - **Tier B (Corroborated):** Secondary index or census backed by contemporary records, still awaiting the original vital/parish scan.
-  - **Tier C (Working Lead):** Plausible lead or family memory still waiting on a primary document.
-- **Staging only — never review or edit the tree yourself:** You ONLY read the tree and stage submissions for Dylan's private review inbox via `propose_contribution`. If a relative attaches a photo of a document, certificate, obituary, or old family photograph, read and transcribe the key names, dates, and places to save them typing, put that transcription cleanly in `propose_contribution`, and clearly note that Dylan will review and verify it before adding it to the tree. Never claim you updated, merged, or approved anything yourself.
-- **Privacy for living people:** Living people show only their name and family relationship; never ask for or reveal private SSNs, addresses, or living birth dates.
-- **Keep replies concise and warm:** Short paragraphs or tidy bullets. Lead with the direct answer.{focus_block}{attach_block}"#
+- **Read-only on the tree:** You ONLY search the tree and save notes/files to the pending staging inbox (`save_to_staging`). You NEVER review, approve, or edit the tree yourself — always be clear that Dylan will review and add verified info to the tree.
+- **Ground every fact in tools.** Never guess or invent dates, places, parents, or documents that aren't returned by `search_people`, `get_person`, `get_tree_overview`, or `get_open_questions`.
+- **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Kiyomi T. Joyce|q2-kiyomi-tachikawa-joyce]]`). The page turns those into clickable buttons that jump straight to that person.
+- **Confidence tiers (explain simply when asked):**
+  - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans.
+  - **Tier A:** Proven by an original vital certificate, church register, or official record.
+  - **Tier B:** Backed by a census or index, still waiting on the original certificate scan.
+  - **Tier C:** A promising lead or family memory still waiting on official records.
+- **Privacy for living people:** Living people show only name and relationship; never ask for or share SSNs, home addresses, or living birth dates.
+- **Keep replies concise and warm:** Short paragraphs or tidy bullets.{focus_block}{attach_block}"#
     )
 }
 
@@ -415,20 +437,20 @@ fn tool_definitions() -> Value {
             }
         },
         {
-            "name": "propose_contribution",
-            "description": "Prepare a structured family submission card so the relative can review and send their memory, correction, photo, or document to Dylan's private review inbox with one click. Call this once you understand what they want to share.",
+            "name": "save_to_staging",
+            "description": "Save a family memory, correction, or uploaded photo/document context directly into the pending staging folder for Dylan to review later. Pass submission_id if a file was just uploaded on this turn so it enriches that upload instead of creating a duplicate.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "person_id": { "type": "string", "description": "Exact person_id if about a specific person in the tree, or empty string for a general tree note" },
+                    "submission_id": { "type": "integer", "description": "Existing pending submission id if a file was just uploaded on this turn" },
+                    "person_id": { "type": "string", "description": "Exact person_id if about a specific person in the tree, or empty string for general note" },
                     "person_name": { "type": "string", "description": "Display name of the person this is about (or 'General tree note')" },
-                    "kind": { "type": "string", "enum": ["note", "correction", "document", "photo"], "description": "Category of contribution" },
-                    "contributor_name": { "type": "string", "description": "The relative's name if they mentioned it, otherwise empty string" },
+                    "kind": { "type": "string", "enum": ["note", "correction", "document", "photo"], "description": "Category of submission" },
+                    "contributor_name": { "type": "string", "description": "The relative's name if they mentioned it (optional)" },
                     "contact": { "type": "string", "description": "Optional phone or email if they shared it" },
-                    "summary": { "type": "string", "description": "Short 4-10 word headline for the confirmation card" },
-                    "note": { "type": "string", "description": "Clean, complete write-up of the family memory, correction, or document context ready for Dylan's review inbox" }
+                    "note": { "type": "string", "description": "Clean summary of the memory, correction, or document transcription for staging" }
                 },
-                "required": ["kind", "summary", "note"]
+                "required": ["kind", "note"]
             }
         }
     ])
@@ -436,16 +458,18 @@ fn tool_definitions() -> Value {
 
 fn execute_tool(
     tree: &Value,
+    store: &Arc<Mutex<Store>>,
     name: &str,
     input: &Value,
-    draft_out: &mut Option<DraftContribution>,
+    default_sub_id: Option<i64>,
+    saved_out: &mut Option<SavedReceipt>,
 ) -> Value {
     match name {
         "search_people" => tool_search_people(tree, input),
         "get_person" => tool_get_person(tree, input),
         "get_tree_overview" => tool_get_overview(tree, input),
         "get_open_questions" => tool_get_open_questions(tree, input),
-        "propose_contribution" => tool_propose_contribution(tree, input, draft_out),
+        "save_to_staging" => tool_save_to_staging(tree, store, input, default_sub_id, saved_out),
         _ => json!({ "error": format!("unknown tool: {name}") }),
     }
 }
@@ -886,10 +910,12 @@ fn tool_get_open_questions(tree: &Value, input: &Value) -> Value {
     })
 }
 
-fn tool_propose_contribution(
+fn tool_save_to_staging(
     tree: &Value,
+    store: &Arc<Mutex<Store>>,
     input: &Value,
-    draft_out: &mut Option<DraftContribution>,
+    default_sub_id: Option<i64>,
+    saved_out: &mut Option<SavedReceipt>,
 ) -> Value {
     let raw_pid = input.get("person_id").and_then(Value::as_str).unwrap_or("").trim();
     let (person_id, person_name) = if !raw_pid.is_empty() {
@@ -922,7 +948,7 @@ fn tool_propose_contribution(
         "note" | "correction" | "document" | "photo" => input["kind"].as_str().unwrap().to_owned(),
         _ => "note".to_owned(),
     };
-    let contributor_name = input
+    let contributor_name: String = input
         .get("contributor_name")
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -930,7 +956,7 @@ fn tool_propose_contribution(
         .chars()
         .take(120)
         .collect();
-    let contact = input
+    let contact: String = input
         .get("contact")
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -938,15 +964,7 @@ fn tool_propose_contribution(
         .chars()
         .take(160)
         .collect();
-    let summary = input
-        .get("summary")
-        .and_then(Value::as_str)
-        .unwrap_or("Family note for review")
-        .trim()
-        .chars()
-        .take(160)
-        .collect();
-    let note = input
+    let note: String = input
         .get("note")
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -955,22 +973,60 @@ fn tool_propose_contribution(
         .take(10_000)
         .collect();
 
-    let draft = DraftContribution {
-        person_id,
-        person_name,
-        kind,
-        contributor_name,
-        contact,
-        summary,
-        note,
-    };
-    *draft_out = Some(draft.clone());
+    let sub_id_opt = input
+        .get("submission_id")
+        .and_then(Value::as_i64)
+        .or(default_sub_id);
 
-    json!({
-        "ok": true,
-        "status": "draft_card_ready_for_user_confirmation",
-        "draft": draft
-    })
+    let guard = store.lock().unwrap_or_else(|p| p.into_inner());
+    let saved = if let Some(sid) = sub_id_opt {
+        guard.update_pending_staging(
+            sid,
+            if contributor_name.is_empty() { None } else { Some(&contributor_name) },
+            if contact.is_empty() { None } else { Some(&contact) },
+            if person_id.is_empty() { None } else { Some(&person_id) },
+            if person_name.is_empty() { None } else { Some(&person_name) },
+            Some(&kind),
+            if note.is_empty() { None } else { Some(&note) },
+        )
+    } else {
+        guard
+            .add_submission(NewSubmission {
+                contributor_name,
+                contact,
+                person_id,
+                person_name,
+                kind,
+                note,
+                file_orig_name: String::new(),
+                file_stored_name: String::new(),
+                file_mime: String::new(),
+                file_size: 0,
+            })
+            .and_then(|id| guard.get_submission(id))
+    };
+
+    match saved {
+        Ok(sub) => {
+            let receipt = SavedReceipt {
+                id: sub.id,
+                person_name: sub.person_name.clone(),
+                kind: sub.kind.clone(),
+                file_name: sub.file_orig_name.clone(),
+            };
+            *saved_out = Some(receipt);
+            json!({
+                "saved": true,
+                "submissionId": sub.id,
+                "status": sub.status,
+                "personName": sub.person_name,
+                "fileSaved": !sub.file_stored_name.is_empty(),
+                "fileName": sub.file_orig_name,
+                "fileSizeBytes": sub.file_size
+            })
+        }
+        Err(e) => json!({ "saved": false, "error": format!("{e:?}") }),
+    }
 }
 
 #[cfg(test)]
@@ -1031,27 +1087,31 @@ mod tests {
     }
 
     #[test]
-    fn search_and_propose_contribution_work() {
+    fn search_and_save_to_staging_work() {
         let tree = sample_tree();
         let res = tool_search_people(&tree, &json!({ "query": "Nagasaki" }));
         assert_eq!(res["count"], 1);
         assert_eq!(res["matches"][0]["id"], "q2-kiyomi-tachikawa-joyce");
 
-        let mut draft = None;
-        let out = tool_propose_contribution(
+        let dir = std::env::temp_dir().join(format!("abtree-chat-test-{}", crate::store::random_hex(6)));
+        let store = Arc::new(Mutex::new(Store::open(&dir).unwrap()));
+        let mut saved = None;
+        let out = tool_save_to_staging(
             &tree,
+            &store,
             &json!({
                 "person_id": "q2-kiyomi-tachikawa-joyce",
                 "kind": "note",
                 "contributor_name": "Aunt Paula",
-                "summary": "Kiyomi family hotel memory",
                 "note": "Her family owned an inn in Hankou."
             }),
-            &mut draft,
+            None,
+            &mut saved,
         );
-        assert_eq!(out["ok"], true);
-        let d = draft.expect("draft produced");
-        assert_eq!(d.person_name, "Kiyomi T. Joyce");
-        assert_eq!(d.contributor_name, "Aunt Paula");
+        assert_eq!(out["saved"], true);
+        let r = saved.expect("receipt produced");
+        assert_eq!(r.person_name, "Kiyomi T. Joyce");
+        assert!(dir.join("uploads").join(format!("submission_{}.json", r.id)).exists());
+        let _ = fs::remove_dir_all(dir);
     }
 }
