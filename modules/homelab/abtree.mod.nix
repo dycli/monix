@@ -42,6 +42,8 @@
       systemd.services.abtree = {
         description = "Password-gated family tree gateway and contribution inbox";
         wantedBy = singleton "multi-user.target";
+        after = singleton "network-online.target";
+        wants = singleton "network-online.target";
         environment = {
           ABTREE_LISTEN = "127.0.0.1:${toString port}";
           ABTREE_STATE = "%S/abtree";
@@ -57,9 +59,9 @@
           Restart = "on-failure";
           SocketBindDeny = "any";
           SocketBindAllow = singleton "tcp:${toString port}";
-          # Loopback only; nginx on Water handles TLS and proxies Air's /abtree/ route.
+          # Nginx on loopback and Claude API over public HTTPS; LAN and tailnet stay shut.
           IPAddressAllow = fences.loopback;
-          IPAddressDeny = "any";
+          IPAddressDeny = fences.internetOnlyDeny;
         };
       };
     };

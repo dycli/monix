@@ -10,6 +10,7 @@
 //! - `ABTREE_SITE_DIR`: read-only directory containing the built static atlas
 //!   (e.g. `/var/lib/labs/arthur-tree`).
 
+mod chat;
 mod store;
 
 use std::fs;
@@ -26,6 +27,7 @@ use axum::routing::{get, patch, post};
 use serde::Deserialize;
 use serde_json::json;
 
+use chat::{ChatEngine, ChatError, ChatRequest};
 use store::{Error, NewSubmission, Role, Store, SubmissionPatch, random_hex};
 
 const LOGIN_HTML: &str = include_str!("login.html");
@@ -39,6 +41,7 @@ const SESSION_MAX_AGE: u32 = 365 * 24 * 3600;
 struct AppState {
     store: Arc<Mutex<Store>>,
     site_dir: Arc<PathBuf>,
+    chat: Arc<ChatEngine>,
 }
 
 fn env(name: &str) -> String {
@@ -233,14 +236,76 @@ async fn sign_out(State(app): State<AppState>, headers: HeaderMap) -> Response {
 
 async fn api_me(State(app): State<AppState>, headers: HeaderMap) -> Response {
     match current_role(&app, &headers) {
-        Ok(Some(role)) => Json(json!({
-            "role": role.as_str(),
-            "canReview": role == Role::Admin,
-            "canContribute": true
-        }))
-        .into_response(),
+        Ok(Some(role)) => {
+            let chat_enabled = app
+                .store
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get_ai_config()
+                .map(|c| c.has_key)
+                .unwrap_or(false);
+            Json(json!({
+                "role": role.as_str(),
+                "canReview": role == Role::Admin,
+                "canContribute": true,
+                "chatEnabled": chat_enabled
+            }))
+            .into_response()
+        }
         Ok(None) => (StatusCode::UNAUTHORIZED, "sign in required").into_response(),
         Err(e) => err_response(e),
+    }
+}
+
+async fn api_chat(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ChatRequest>,
+) -> Response {
+    let session_key = session_cookie(&headers).unwrap_or_else(|| "tailnet-admin".to_owned());
+    if let Err(ChatError::RateLimited) = app.chat.check_rate_limit(&session_key) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            "You've reached the hourly chat limit. Please try again shortly or use the Direct Upload tab.",
+        )
+            .into_response();
+    }
+
+    let (api_key, model) = match app
+        .store
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_ai_secret()
+    {
+        Ok((Some(k), m)) => (k, m),
+        Ok((None, _)) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The AI Family Guide isn't configured yet — an admin can add the Anthropic API key in Review settings.",
+            )
+                .into_response();
+        }
+        Err(e) => return err_response(e),
+    };
+
+    let engine = Arc::clone(&app.chat);
+    let result = tokio::task::spawn_blocking(move || engine.run_chat(&api_key, &model, req)).await;
+    match result {
+        Ok(Ok(resp)) => Json(resp).into_response(),
+        Ok(Err(ChatError::RateLimited)) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Hourly chat limit reached. Please try again later.",
+        )
+            .into_response(),
+        Ok(Err(ChatError::BadRequest(msg))) => (StatusCode::BAD_REQUEST, msg).into_response(),
+        Ok(Err(ChatError::Upstream(msg))) => {
+            eprintln!("abtree chat error: {msg}");
+            (StatusCode::BAD_GATEWAY, msg).into_response()
+        }
+        Err(e) => {
+            eprintln!("abtree chat task join error: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "chat worker failed").into_response()
+        }
     }
 }
 
@@ -524,6 +589,48 @@ async fn put_password(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AiConfigUpdate {
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    clear_key: bool,
+}
+
+async fn get_ai_config(State(app): State<AppState>) -> Response {
+    let res = app
+        .store
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_ai_config();
+    match res {
+        Ok(c) => Json(c).into_response(),
+        Err(e) => err_response(e),
+    }
+}
+
+async fn put_ai_config(
+    State(app): State<AppState>,
+    Json(body): Json<AiConfigUpdate>,
+) -> Response {
+    let res = app
+        .store
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .set_ai_config(
+            body.api_key.as_deref(),
+            body.model.as_deref(),
+            body.clear_key,
+        );
+    match res {
+        Ok(c) => Json(c).into_response(),
+        Err(e) => err_response(e),
+    }
+}
+
 fn static_mime(path: &Path) -> &'static str {
     match path
         .extension()
@@ -631,14 +738,17 @@ async fn main() {
     let state_dir = PathBuf::from(env("ABTREE_STATE"));
     let site_dir = PathBuf::from(env("ABTREE_SITE_DIR"));
     let store = Store::open(&state_dir).unwrap_or_else(|e| panic!("store open: {e:?}"));
+    let chat = Arc::new(ChatEngine::new(&site_dir));
     let app = AppState {
         store: Arc::new(Mutex::new(store)),
         site_dir: Arc::new(site_dir),
+        chat,
     };
 
     let family_api = Router::new()
         .route("/api/me", get(api_me))
         .route("/api/contribute", post(create_submission))
+        .route("/api/chat", post(api_chat))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_family));
 
@@ -650,6 +760,7 @@ async fn main() {
         )
         .route("/api/submissions/{id}/file", get(download_submission_file))
         .route("/api/password", get(get_passwords).put(put_password))
+        .route("/api/ai-config", get(get_ai_config).put(put_ai_config))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_admin));
 
     let routes = Router::new()

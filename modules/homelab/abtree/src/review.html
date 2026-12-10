@@ -128,6 +128,29 @@
       </form>
     </div>
   </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 6px;font:600 18px Georgia,serif;">AI Family Guide (Claude)</h2>
+    <p style="margin:0 0 12px;color:var(--soft);font-size:13px;">
+      Powers the conversational <strong>Ask &amp; Contribute</strong> assistant for signed-in relatives. Stored encrypted on Water and never sent to browsers.
+    </p>
+    <form id="ai-config-form" style="display:flex;flex-direction:column;gap:10px;max-width:520px;">
+      <label>
+        <strong>Anthropic API Key</strong>
+        <span id="ai-key-state" style="color:var(--soft);font-size:12px;margin-left:6px;"></span>
+      </label>
+      <input type="password" id="ai-api-key" placeholder="sk-ant-api03-… (leave blank to keep existing key)" autocomplete="off">
+      <label>
+        <strong>Claude Model</strong>
+      </label>
+      <input type="text" id="ai-model" value="claude-sonnet-5-5" placeholder="claude-sonnet-5-5">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="submit" class="primary">Save AI Settings</button>
+        <button type="button" id="ai-clear-key" class="danger">Remove Key</button>
+        <span class="status-msg" id="msg-ai" style="margin-left:4px;"></span>
+      </div>
+    </form>
+  </section>
 </main>
 
 <script>
@@ -265,7 +288,56 @@ document.querySelectorAll('.pw-form').forEach(form => {
   });
 });
 
+async function loadAiConfig() {
+  const r = await fetch('api/ai-config');
+  if (!r.ok) return;
+  const c = await r.json();
+  document.getElementById('ai-key-state').textContent = c.has_key ? `(configured: ${c.key_hint})` : '(not configured)';
+  document.getElementById('ai-model').value = c.model || 'claude-sonnet-5-5';
+}
+
+document.getElementById('ai-config-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = document.getElementById('msg-ai');
+  const apiKey = document.getElementById('ai-api-key').value.trim();
+  const model = document.getElementById('ai-model').value.trim();
+  msg.textContent = 'Saving…';
+  msg.className = 'status-msg';
+  const r = await fetch('api/ai-config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: apiKey || null, model: model || null, clearKey: false })
+  });
+  if (r.ok) {
+    document.getElementById('ai-api-key').value = '';
+    msg.textContent = 'Saved.';
+    await loadAiConfig();
+  } else {
+    msg.className = 'status-msg err';
+    msg.textContent = await r.text();
+  }
+});
+
+document.getElementById('ai-clear-key').addEventListener('click', async () => {
+  if (!confirm('Remove the Anthropic API key and disable the AI Family Guide?')) return;
+  const msg = document.getElementById('msg-ai');
+  const r = await fetch('api/ai-config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clearKey: true })
+  });
+  if (r.ok) {
+    msg.textContent = 'Key removed.';
+    msg.className = 'status-msg';
+    await loadAiConfig();
+  } else {
+    msg.className = 'status-msg err';
+    msg.textContent = await r.text();
+  }
+});
+
 loadPasswords();
+loadAiConfig();
 loadSubs();
 </script>
 </body>
