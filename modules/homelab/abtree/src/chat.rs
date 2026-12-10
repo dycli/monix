@@ -15,6 +15,7 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_TOOL_ROUNDS: usize = 6;
 const MAX_HISTORY_MESSAGES: usize = 20;
 const MAX_USER_MSG_CHARS: usize = 4_000;
+const MAX_IMAGE_BASE64_BYTES: usize = 2_200_000;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(3600);
 const RATE_LIMIT_MAX: usize = 40;
 
@@ -26,12 +27,21 @@ pub struct ChatMessageIn {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AttachedImage {
+    pub media_type: String,
+    pub data: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatRequest {
     pub messages: Vec<ChatMessageIn>,
     #[serde(default)]
     pub selected_person_id: Option<String>,
     #[serde(default)]
     pub attached_file_name: Option<String>,
+    #[serde(default)]
+    pub attached_image: Option<AttachedImage>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,6 +166,40 @@ impl ChatEngine {
             return Err(ChatError::BadRequest(
                 "conversation must start with a user message".into(),
             ));
+        }
+
+        // If the relative attached a photo on this turn, pass it to Claude Sonnet
+        // as an image content block so it can read/transcribe document photos cleanly.
+        if let Some(img) = req.attached_image {
+            let ok_mime = matches!(
+                img.media_type.as_str(),
+                "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+            );
+            if !ok_mime {
+                return Err(ChatError::BadRequest("unsupported preview image type".into()));
+            }
+            if img.data.len() > MAX_IMAGE_BASE64_BYTES {
+                return Err(ChatError::BadRequest("preview image exceeds size limit".into()));
+            }
+            if let Some(last) = api_messages.last_mut()
+                && last["role"] == "user"
+            {
+                let text = last["content"].as_str().unwrap_or("").to_owned();
+                last["content"] = json!([
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": img.media_type,
+                            "data": img.data
+                        }
+                    },
+                    {
+                        "type": "text",
+                        "text": text
+                    }
+                ]);
+            }
         }
 
         let system = build_system_prompt(&tree, req.selected_person_id.as_deref(), req.attached_file_name.as_deref());
@@ -317,6 +361,7 @@ Strict rules:
   - **Tier A (Primary):** Proven directly by a primary vital certificate, parish register, probate, or SS-5.
   - **Tier B (Corroborated):** Secondary index or census backed by contemporary records, still awaiting the original vital/parish scan.
   - **Tier C (Working Lead):** Plausible lead or family memory still waiting on a primary document.
+- **Staging only — never review or edit the tree yourself:** You ONLY read the tree and stage submissions for Dylan's private review inbox via `propose_contribution`. If a relative attaches a photo of a document, certificate, obituary, or old family photograph, read and transcribe the key names, dates, and places to save them typing, put that transcription cleanly in `propose_contribution`, and clearly note that Dylan will review and verify it before adding it to the tree. Never claim you updated, merged, or approved anything yourself.
 - **Privacy for living people:** Living people show only their name and family relationship; never ask for or reveal private SSNs, addresses, or living birth dates.
 - **Keep replies concise and warm:** Short paragraphs or tidy bullets. Lead with the direct answer.{focus_block}{attach_block}"#
     )
