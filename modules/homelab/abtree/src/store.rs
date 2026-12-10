@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   contact TEXT NOT NULL DEFAULT '',
   person_id TEXT NOT NULL DEFAULT '',
   person_name TEXT NOT NULL DEFAULT '',
-  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'correction', 'document', 'photo')),
+  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'correction', 'document', 'photo', 'feedback')),
   note TEXT NOT NULL DEFAULT '',
   file_orig_name TEXT NOT NULL DEFAULT '',
   file_stored_name TEXT NOT NULL DEFAULT '',
@@ -182,6 +182,49 @@ fn clean_text(label: &str, raw: &str, max: usize) -> Result<String> {
     Ok(s.to_owned())
 }
 
+/// Upgrade an existing `submissions` table whose CHECK constraint pre-dates `kind = 'feedback'`.
+fn migrate_submissions_kind(db: &Connection) -> Result<()> {
+    let sql: Option<String> = db
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'submissions'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(ddl) = sql else {
+        return Ok(());
+    };
+    if ddl.contains("'feedback'") {
+        return Ok(());
+    }
+    db.execute_batch(
+        r#"
+        BEGIN IMMEDIATE;
+        CREATE TABLE submissions_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          created_at TEXT NOT NULL,
+          contributor_name TEXT NOT NULL,
+          contact TEXT NOT NULL DEFAULT '',
+          person_id TEXT NOT NULL DEFAULT '',
+          person_name TEXT NOT NULL DEFAULT '',
+          kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'correction', 'document', 'photo', 'feedback')),
+          note TEXT NOT NULL DEFAULT '',
+          file_orig_name TEXT NOT NULL DEFAULT '',
+          file_stored_name TEXT NOT NULL DEFAULT '',
+          file_mime TEXT NOT NULL DEFAULT '',
+          file_size INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'merged', 'dismissed')),
+          reviewer_note TEXT NOT NULL DEFAULT ''
+        );
+        INSERT INTO submissions_new SELECT * FROM submissions;
+        DROP TABLE submissions;
+        ALTER TABLE submissions_new RENAME TO submissions;
+        COMMIT;
+        "#,
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(state_dir: &Path) -> Result<Self> {
         fs::create_dir_all(state_dir)?;
@@ -194,6 +237,7 @@ impl Store {
         let db = Connection::open(&db_path)?;
         let _ = fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600));
         db.execute_batch(SCHEMA)?;
+        migrate_submissions_kind(&db)?;
         let store = Self { db, uploads_dir };
         if let Ok(subs) = store.list_submissions() {
             for s in &subs {
@@ -335,7 +379,9 @@ impl Store {
         let person_name = clean_text("person name", &input.person_name, 160)?;
         let note = clean_text("note", &input.note, 10_000)?;
         let kind = match input.kind.trim() {
-            "note" | "correction" | "document" | "photo" => input.kind.trim().to_owned(),
+            "note" | "correction" | "document" | "photo" | "feedback" => {
+                input.kind.trim().to_owned()
+            }
             _ => "note".to_owned(),
         };
         if note.is_empty() && input.file_stored_name.is_empty() {
@@ -462,7 +508,7 @@ impl Store {
             None => cur.person_name,
         };
         let next_kind = match kind.map(str::trim) {
-            Some(k @ ("note" | "correction" | "document" | "photo")) => k.to_owned(),
+            Some(k @ ("note" | "correction" | "document" | "photo" | "feedback")) => k.to_owned(),
             _ => cur.kind,
         };
         let next_note = match note.map(str::trim).filter(|s| !s.is_empty()) {
@@ -731,6 +777,60 @@ mod tests {
 
         let cleared = store.set_ai_config(None, None, true).unwrap();
         assert!(!cleared.has_key);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn migrates_legacy_submissions_table_to_allow_feedback() {
+        let dir = std::env::temp_dir().join(format!("abtree-mig-{}", random_hex(6)));
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("abtree.db");
+        {
+            let db = Connection::open(&db_path).unwrap();
+            db.execute_batch(
+                r#"
+                CREATE TABLE submissions (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  created_at TEXT NOT NULL,
+                  contributor_name TEXT NOT NULL,
+                  contact TEXT NOT NULL DEFAULT '',
+                  person_id TEXT NOT NULL DEFAULT '',
+                  person_name TEXT NOT NULL DEFAULT '',
+                  kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'correction', 'document', 'photo')),
+                  note TEXT NOT NULL DEFAULT '',
+                  file_orig_name TEXT NOT NULL DEFAULT '',
+                  file_stored_name TEXT NOT NULL DEFAULT '',
+                  file_mime TEXT NOT NULL DEFAULT '',
+                  file_size INTEGER NOT NULL DEFAULT 0,
+                  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'merged', 'dismissed')),
+                  reviewer_note TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO submissions (created_at, contributor_name, kind, note)
+                VALUES ('2026-12-10 00:00:00', 'Aunt Paula', 'note', 'Existing note');
+                "#,
+            )
+            .unwrap();
+        }
+        let store = Store::open(&dir).unwrap();
+        let fb_id = store
+            .add_submission(NewSubmission {
+                contributor_name: "Uncle Chris".into(),
+                contact: String::new(),
+                person_id: String::new(),
+                person_name: "Site Feedback".into(),
+                kind: "feedback".into(),
+                note: "Love the fan view!".into(),
+                file_orig_name: String::new(),
+                file_stored_name: String::new(),
+                file_mime: String::new(),
+                file_size: 0,
+            })
+            .unwrap();
+        let subs = store.list_submissions().unwrap();
+        assert_eq!(subs.len(), 2);
+        assert_eq!(subs[0].id, fb_id);
+        assert_eq!(subs[0].kind, "feedback");
+        assert_eq!(subs[1].note, "Existing note");
         let _ = fs::remove_dir_all(dir);
     }
 }

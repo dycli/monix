@@ -99,6 +99,7 @@
       <h2 style="margin:0;font:600 18px Georgia,serif;">Submitted Notes &amp; Documents</h2>
       <div class="filters" id="filters">
         <button class="pill active" data-filter="pending">Pending</button>
+        <button class="pill" data-filter="feedback">Site Feedback</button>
         <button class="pill" data-filter="all">All</button>
         <button class="pill" data-filter="reviewed">Reviewed</button>
         <button class="pill" data-filter="merged">Merged</button>
@@ -189,7 +190,11 @@ async function loadSubs() {
 
 function renderSubs() {
   const list = document.getElementById('sub-list');
-  const items = currentFilter === 'all' ? allSubs : allSubs.filter(s => s.status === currentFilter);
+  const items = currentFilter === 'all'
+    ? allSubs
+    : currentFilter === 'feedback'
+      ? allSubs.filter(s => s.kind === 'feedback')
+      : allSubs.filter(s => s.status === currentFilter);
   if (!items.length) {
     list.innerHTML = `<div class="empty">No ${esc(currentFilter)} submissions yet.</div>`;
     return;

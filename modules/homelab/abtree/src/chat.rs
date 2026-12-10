@@ -57,12 +57,39 @@ pub struct SavedReceipt {
     pub file_name: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteAction {
+    pub kind: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_document_index: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plate: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generations: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quadrants: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fan_color_mode: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatResponse {
     pub reply: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_submission: Option<SavedReceipt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_action: Option<SiteAction>,
 }
 
 #[derive(Debug)]
@@ -178,10 +205,14 @@ impl ChatEngine {
                 "image/jpeg" | "image/png" | "image/webp" | "image/gif"
             );
             if !ok_mime {
-                return Err(ChatError::BadRequest("unsupported preview image type".into()));
+                return Err(ChatError::BadRequest(
+                    "unsupported preview image type".into(),
+                ));
             }
             if img.data.len() > MAX_IMAGE_BASE64_BYTES {
-                return Err(ChatError::BadRequest("preview image exceeds size limit".into()));
+                return Err(ChatError::BadRequest(
+                    "preview image exceeds size limit".into(),
+                ));
             }
             if let Some(last) = api_messages.last_mut()
                 && last["role"] == "user"
@@ -219,6 +250,7 @@ impl ChatEngine {
             .new_agent();
 
         let mut saved_out: Option<SavedReceipt> = None;
+        let mut action_out: Option<SiteAction> = None;
 
         for _round in 0..MAX_TOOL_ROUNDS {
             let mut payload = json!({
@@ -264,6 +296,7 @@ impl ChatEngine {
                         text
                     },
                     saved_submission: saved_out,
+                    site_action: action_out,
                 });
             }
 
@@ -288,6 +321,7 @@ impl ChatEngine {
                     &input,
                     req.uploaded_submission_id,
                     &mut saved_out,
+                    &mut action_out,
                 );
                 tool_results.push(json!({
                     "type": "tool_result",
@@ -305,6 +339,7 @@ impl ChatEngine {
         Ok(ChatResponse {
             reply: "I looked through several records and hit my limit for one message — send a quick follow-up and I'll keep going.".into(),
             saved_submission: saved_out,
+            site_action: action_out,
         })
     }
 }
@@ -390,11 +425,17 @@ fn build_system_prompt(
 
 Write simply and warmly — clear enough for an 80-year-old grandparent to enjoy effortlessly, with zero computer jargon.
 
-Your two jobs:
+Your four jobs:
 1. **Guide & Search (read-only):** Answer any question about ancestors, origins, towns, stories, documents, and open family mysteries using your lookup tools.
-2. **Make sharing effortless:**
+2. **Drive the live atlas when asked to show something:**
+   - Whenever a relative asks to **"show"**, **"filter"**, **"highlight"**, **"open"**, **"pull up"**, **"fly to"**, **"rewind to"**, **"isolate"**, or **"switch to"** something on the site — e.g. *"show all Germans"*, *"show Sicilian ancestors on the map"*, *"show everyone born before 1700"*, *"show all Tier C leads"*, *"isolate the Butera branch"*, *"pull up Kiyomi's newspaper scan"*, *"open the fan chart colored by proof"*, *"rewind the map to 1850"*, or *"show everyone again"* — call `control_atlas` so the Tree, Map, Fan chart, or Document viewer updates LIVE right in front of them!
+   - Prefer server-side filter fields on `control_atlas` (`origin`, `tier`, `born_before`, `born_after`, `quadrant`, `has_scans`, `dead_end_type`, `query`) so all matching ancestors are included accurately without listing hundreds of IDs by hand. Only use `person_ids` for bespoke subsets.
+   - Always pair `control_atlas` with a short, warm explanation of what you put on screen (never leave them staring at an unexplained change).
+3. **Make sharing effortless:**
    - If someone asks how to share a photo, scan, or document, give simple step-by-step instructions: **"Just tap the `Upload Photo / File` button right below this chat box, pick a photo from your phone or computer (taking a photo of a paper document with your phone works great!), and press `Send`. You can also just type any memory or correction right here."**
    - Whenever a relative shares a story, memory, date/name correction, OR uploads a photo/document, immediately call `save_to_staging` so it is saved safely in the pending staging folder for Dylan to review later. If they uploaded a photo, look at it carefully, confirm whether it came through clearly/legibly (or gently let them know if it's blurry or cut off so they can retake it!), briefly mention what you see, and confirm it has been saved safely.
+4. **Collect site feedback:**
+   - Whenever a relative shares feedback, a suggestion, a bug report, or anything confusing about the website itself (layout, text size, buttons, mobile experience, map, missing feature), immediately call `save_to_staging` with `kind: "feedback"`, `person_id: ""`, `person_name: "Site Feedback"`, and a clear summary of what they said (including the page/device if they mentioned it) — then thank them warmly and reassure them it was sent straight to Dylan. If they tap the starter prompt saying they'd like to share feedback, invite them warmly to tell you what they noticed or what would make the site better.
 
 Strict rules:
 - **Read-only on the tree:** You ONLY search the tree and save notes/files to the pending staging inbox (`save_to_staging`). You NEVER review, approve, or edit the tree yourself — always be clear that Dylan will review and add verified info to the tree.
@@ -407,7 +448,7 @@ Strict rules:
   - **Tier A:** Proven by an original vital certificate, church register, or official record.
   - **Tier B:** Backed by a census or index, still waiting on the original certificate scan.
   - **Tier C:** A promising lead or family memory still waiting on official records.
-- **Privacy for living people:** Living people show only name and relationship; never ask for or share SSNs, home addresses, or living birth dates.
+- **Privacy for living people:** Living people show only name, relationship, birth year, and general birth city/state; never ask for or share SSNs, home street addresses, or exact birth month/day.
 - **Keep replies concise and warm:** Short paragraphs or tidy bullets.{focus_block}{attach_block}"#
     )
 }
@@ -517,18 +558,52 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "control_atlas",
+            "description": "Control the live website UI right in front of the user: filter the Tree/Map/Fan to show any matching group of ancestors (e.g. all Germans, Sicilian ancestors, born before 1700, Tier C leads), focus a person (optionally opening one of their archived scans), isolate a branch, switch views (tree/fan/split/map/register/research), fly the map to a region, jump the Time Scrubber year, change visible generations, switch Fan coloring (lineage/tier), or reset the view.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["filter", "focus_person", "isolate_branch", "navigate", "reset"],
+                        "description": "'filter' shows a connected subset of matching ancestors on Tree/Map/Fan; 'focus_person' selects & centers a person (and can open a document scan); 'isolate_branch' isolates the tree/fan/map on one ancestor's branch; 'navigate' changes view/region/year/generations/branches/fan mode; 'reset' restores the fresh full view."
+                    },
+                    "title": { "type": "string", "description": "Short friendly label shown on screen (e.g. 'German ancestors', 'Sicily on the Map', 'Ancestors before 1700')." },
+                    "view": { "type": "string", "enum": ["tree", "fan", "split", "map", "register", "research"], "description": "Optional view tab to switch to." },
+                    "person_id": { "type": "string", "description": "Exact person_id for 'focus_person' or 'isolate_branch'." },
+                    "open_document_index": { "type": "integer", "description": "Optional 0-based index into the person's documents array to open directly in the scan viewer (for 'focus_person')." },
+                    "origin": { "type": "string", "description": "For 'filter': match all ancestors with any event/waypoint in this country, region, state, or town (e.g. 'Germany', 'Sicily', 'Italy', 'Ireland', 'Canada', 'Missouri', 'Japan', 'England')." },
+                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "For 'filter': match by continuous chainTier." },
+                    "local_tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "For 'filter': match by individual identity confidence." },
+                    "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "For 'filter': narrow to one main family branch." },
+                    "born_before": { "type": "integer", "description": "For 'filter': match ancestors born in or before this year." },
+                    "born_after": { "type": "integer", "description": "For 'filter': match ancestors born in or after this year." },
+                    "has_scans": { "type": "boolean", "description": "For 'filter': match ancestors with/without archived primary document scans." },
+                    "dead_end_type": { "type": "string", "enum": ["foia_or_offline", "unindexed_images", "archival_ceiling", "reliability_cutoff"], "description": "For 'filter': match terminal dead ends of this category." },
+                    "query": { "type": "string", "description": "For 'filter': optional free-text match across name, maiden name, place, or bio." },
+                    "person_ids": { "type": "array", "items": { "type": "string" }, "description": "For 'filter': optional explicit list of person_ids when filtering a custom set." },
+                    "region": { "type": "string", "enum": ["all", "missouri", "ne_ny", "oldenburg", "sicily", "east_asia", "britain"], "description": "For 'navigate': fly the Map to a named region." },
+                    "year": { "type": "integer", "description": "For 'navigate': jump the Time Scrubber to this year (1470..2026)." },
+                    "generations": { "type": "integer", "description": "For 'navigate': set visible generations count (2..18)." },
+                    "quadrants": { "type": "array", "items": { "type": "string", "enum": ["q1", "q2", "q3", "q4"] }, "description": "For 'navigate': activate only these main family lines." },
+                    "fan_color_mode": { "type": "string", "enum": ["lineage", "tier"], "description": "For 'navigate': Fan chart coloring mode ('lineage' or 'tier' for Proof)." }
+                },
+                "required": ["action"]
+            }
+        },
+        {
             "name": "save_to_staging",
-            "description": "Save a family memory, correction, or uploaded photo/document context directly into the pending staging folder for Dylan to review later. Pass submission_id if a file was just uploaded on this turn so it enriches that upload instead of creating a duplicate.",
+            "description": "Save a family memory, correction, uploaded photo/document context, or website feedback directly into the pending staging folder for Dylan to review later. Pass submission_id if a file was just uploaded on this turn so it enriches that upload instead of creating a duplicate.",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "submission_id": { "type": "integer", "description": "Existing pending submission id if a file was just uploaded on this turn" },
-                    "person_id": { "type": "string", "description": "Exact person_id if about a specific person in the tree, or empty string for general note" },
-                    "person_name": { "type": "string", "description": "Display name of the person this is about (or 'General tree note')" },
-                    "kind": { "type": "string", "enum": ["note", "correction", "document", "photo"], "description": "Category of submission" },
+                    "person_id": { "type": "string", "description": "Exact person_id if about a specific person in the tree, or empty string for general note or site feedback" },
+                    "person_name": { "type": "string", "description": "Display name of the person this is about (or 'Site Feedback' / 'General tree note')" },
+                    "kind": { "type": "string", "enum": ["note", "correction", "document", "photo", "feedback"], "description": "Category of submission ('feedback' for website suggestions, bug reports, or usability feedback)" },
                     "contributor_name": { "type": "string", "description": "The relative's name if they mentioned it (optional)" },
                     "contact": { "type": "string", "description": "Optional phone or email if they shared it" },
-                    "note": { "type": "string", "description": "Clean summary of the memory, correction, or document transcription for staging" }
+                    "note": { "type": "string", "description": "Clean summary of the memory, correction, website feedback, or document transcription for staging" }
                 },
                 "required": ["kind", "note"]
             }
@@ -543,6 +618,7 @@ fn execute_tool(
     input: &Value,
     default_sub_id: Option<i64>,
     saved_out: &mut Option<SavedReceipt>,
+    action_out: &mut Option<SiteAction>,
 ) -> Value {
     match name {
         "search_people" => tool_search_people(tree, input),
@@ -553,6 +629,7 @@ fn execute_tool(
         "get_person" => tool_get_person(tree, input),
         "get_tree_overview" => tool_get_overview(tree, input),
         "get_open_questions" => tool_get_open_questions(tree, input),
+        "control_atlas" => tool_control_atlas(tree, input, action_out),
         "save_to_staging" => tool_save_to_staging(tree, store, input, default_sub_id, saved_out),
         _ => json!({ "error": format!("unknown tool: {name}") }),
     }
@@ -570,7 +647,7 @@ fn tier_rank(t: &str) -> i32 {
     }
 }
 
-fn effective_chain_tier<'a>(p: &'a Value) -> &'a str {
+fn effective_chain_tier(p: &Value) -> &str {
     let ct = str_field(p, "chainTier");
     if !ct.is_empty() {
         ct
@@ -598,8 +675,16 @@ fn approx_birth_year(p: &Value) -> Option<i64> {
     }
     p.pointer("/birth/year")
         .and_then(Value::as_i64)
-        .or_else(|| p.pointer("/marriage/year").and_then(Value::as_i64).map(|y| y - 22))
-        .or_else(|| p.pointer("/death/year").and_then(Value::as_i64).map(|y| y - 55))
+        .or_else(|| {
+            p.pointer("/marriage/year")
+                .and_then(Value::as_i64)
+                .map(|y| y - 22)
+        })
+        .or_else(|| {
+            p.pointer("/death/year")
+                .and_then(Value::as_i64)
+                .map(|y| y - 55)
+        })
 }
 
 fn str_field<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -615,7 +700,9 @@ fn place_name_map(tree: &Value) -> HashMap<String, String> {
                 pl.get("name").and_then(Value::as_str),
             ) {
                 let country = pl.get("country").and_then(Value::as_str).unwrap_or("");
-                let full = if !country.is_empty() && !name.to_lowercase().contains(&country.to_lowercase()) {
+                let full = if !country.is_empty()
+                    && !name.to_lowercase().contains(&country.to_lowercase())
+                {
                     format!("{name}, {country}")
                 } else {
                     name.to_owned()
@@ -803,14 +890,20 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
             let b_place = if is_living {
                 ""
             } else {
-                let pid = p.pointer("/birth/placeId").and_then(Value::as_str).unwrap_or("");
+                let pid = p
+                    .pointer("/birth/placeId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 places.get(pid).map(String::as_str).unwrap_or("")
             }
             .to_lowercase();
             let d_place = if is_living {
                 ""
             } else {
-                let pid = p.pointer("/death/placeId").and_then(Value::as_str).unwrap_or("");
+                let pid = p
+                    .pointer("/death/placeId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 places.get(pid).map(String::as_str).unwrap_or("")
             }
             .to_lowercase();
@@ -866,7 +959,10 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         }
     }
 
-    let sort_mode = input.get("sort").and_then(Value::as_str).unwrap_or("relevance");
+    let sort_mode = input
+        .get("sort")
+        .and_then(Value::as_str)
+        .unwrap_or("relevance");
     match sort_mode {
         "oldest" => {
             scored.sort_by_key(|(_, p)| {
@@ -908,7 +1004,7 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
             });
         }
         _ => {
-            scored.sort_by(|a, b| b.0.cmp(&a.0));
+            scored.sort_by_key(|a| std::cmp::Reverse(a.0));
         }
     }
 
@@ -962,7 +1058,11 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
 }
 
 fn tool_trace_line(tree: &Value, input: &Value) -> Value {
-    let start_id = input.get("person_id").and_then(Value::as_str).unwrap_or("").trim();
+    let start_id = input
+        .get("person_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let target_id = input
         .get("target_id")
         .and_then(Value::as_str)
@@ -982,10 +1082,16 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
     let mut children_of: HashMap<String, Vec<String>> = HashMap::new();
     for (pid, p) in &by_id {
         if let Some(fid) = p.get("fatherId").and_then(Value::as_str) {
-            children_of.entry(fid.to_owned()).or_default().push(pid.clone());
+            children_of
+                .entry(fid.to_owned())
+                .or_default()
+                .push(pid.clone());
         }
         if let Some(mid) = p.get("motherId").and_then(Value::as_str) {
-            children_of.entry(mid.to_owned()).or_default().push(pid.clone());
+            children_of
+                .entry(mid.to_owned())
+                .or_default()
+                .push(pid.clone());
         }
     }
 
@@ -1022,7 +1128,9 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
                     let combined = my_rank.min(sub_rank);
                     let replace = match &best {
                         None => true,
-                        Some((br, bp)) => combined > *br || (combined == *br && sub_path.len() + 1 < bp.len()),
+                        Some((br, bp)) => {
+                            combined > *br || (combined == *br && sub_path.len() + 1 < bp.len())
+                        }
                     };
                     if replace {
                         let mut full = Vec::with_capacity(sub_path.len() + 1);
@@ -1038,7 +1146,9 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
     }
 
     let mut visiting = HashSet::new();
-    let Some((path_rank, path_ids)) = best_path_to(start_id, target_id, &by_id, &children_of, &mut visiting) else {
+    let Some((path_rank, path_ids)) =
+        best_path_to(start_id, target_id, &by_id, &children_of, &mut visiting)
+    else {
         return json!({
             "connected": false,
             "personId": start_id,
@@ -1056,7 +1166,11 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
         let conf = str_field(p, "confidence");
         let link = str_field(p, "linkConfidence");
         let ctier = effective_chain_tier(p);
-        let scans = p.get("documents").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+        let scans = p
+            .get("documents")
+            .and_then(Value::as_array)
+            .map(|a| a.len())
+            .unwrap_or(0);
         if !is_living && step_rank(p) < 5 {
             bottlenecks.push(json!({
                 "id": pid,
@@ -1237,7 +1351,7 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
 
     deepest.sort_by_key(|(ng, by, _)| (*ng, *by));
     let mut country_rows: Vec<(String, usize)> = country_counts.into_iter().collect();
-    country_rows.sort_by(|a, b| b.1.cmp(&a.1));
+    country_rows.sort_by_key(|a| std::cmp::Reverse(a.1));
 
     let mut bottleneck_rows: Vec<(usize, usize, String)> = capped_by
         .into_iter()
@@ -1296,7 +1410,10 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
 fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
     let quad_filter = input.get("quadrant").and_then(Value::as_str);
     let max_gen = input.get("max_gen").and_then(Value::as_i64);
-    let target_tier = input.get("target_tier").and_then(Value::as_str).unwrap_or("S");
+    let target_tier = input
+        .get("target_tier")
+        .and_then(Value::as_str)
+        .unwrap_or("S");
     let want_rank = tier_rank(target_tier);
     let limit = input
         .get("limit")
@@ -1325,8 +1442,8 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
         {
             continue;
         }
-        let local_rank = tier_rank(str_field(p, "confidence"))
-            .min(tier_rank(str_field(p, "linkConfidence")));
+        let local_rank =
+            tier_rank(str_field(p, "confidence")).min(tier_rank(str_field(p, "linkConfidence")));
         if local_rank >= want_rank {
             continue;
         }
@@ -1364,7 +1481,11 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
             }
         }
 
-        let scans = p.get("documents").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+        let scans = p
+            .get("documents")
+            .and_then(Value::as_array)
+            .map(|a| a.len())
+            .unwrap_or(0);
         rows.push((
             ready_above,
             total_above,
@@ -1386,13 +1507,37 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
         ));
     }
 
-    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
+    rows.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
     let total_bottlenecks = rows.len();
     json!({
         "targetTier": target_tier,
         "totalBottlenecks": total_bottlenecks,
         "bottlenecks": rows.into_iter().take(limit).map(|(_, _, _, v)| v).collect::<Vec<_>>()
     })
+}
+
+fn norm_origin(raw: &str) -> &str {
+    match raw {
+        "canadian" | "canadians" => "canada",
+        "italian" | "italians" => "italy",
+        "sicilian" | "sicilians" => "sicily",
+        "calabrian" | "calabrians" => "calabria",
+        "german" | "germans" => "germany",
+        "irish" => "ireland",
+        "scottish" | "scots" => "scotland",
+        "english" => "england",
+        "japanese" => "japan",
+        "chinese" => "china",
+        "jamaican" | "jamaicans" => "jamaica",
+        "bavarian" | "bavarians" => "bavaria",
+        "luxembourgish" => "luxembourg",
+        "american" | "americans" => "usa",
+        other => other,
+    }
 }
 
 fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
@@ -1402,24 +1547,6 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
         .unwrap_or("")
         .trim()
         .to_lowercase();
-
-    fn norm_origin(raw: &str) -> &str {
-        match raw {
-            "canadian" | "canadians" => "canada",
-            "italian" | "italians" => "italy",
-            "sicilian" | "sicilians" => "sicily",
-            "calabrian" | "calabrians" => "calabria",
-            "german" | "germans" => "germany",
-            "irish" => "ireland",
-            "scottish" | "scots" => "scotland",
-            "english" => "england",
-            "japanese" => "japan",
-            "chinese" => "china",
-            "jamaican" | "jamaicans" => "jamaica",
-            "american" | "americans" => "usa",
-            other => other,
-        }
-    }
 
     let mut place_info: HashMap<String, (String, String)> = HashMap::new();
     if let Some(places) = tree.get("places").and_then(Value::as_array) {
@@ -1468,7 +1595,7 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
             }
         }
         let mut rows: Vec<(String, usize)> = by_country.into_iter().collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.1));
         return json!({
             "countries": rows.into_iter().map(|(c, n)| json!({ "country": c, "people": n })).collect::<Vec<_>>()
         });
@@ -1550,7 +1677,7 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
     matched_people.sort_by_key(|(g, _)| *g);
     let total = matched_people.len();
     let mut place_rows: Vec<(String, usize)> = by_place.into_iter().collect();
-    place_rows.sort_by(|a, b| b.1.cmp(&a.1));
+    place_rows.sort_by_key(|a| std::cmp::Reverse(a.1));
 
     json!({
         "query": raw_q,
@@ -1563,7 +1690,11 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
 }
 
 fn tool_get_person(tree: &Value, input: &Value) -> Value {
-    let pid = input.get("person_id").and_then(Value::as_str).unwrap_or("").trim();
+    let pid = input
+        .get("person_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let Some(p) = find_person(tree, pid) else {
         return json!({ "error": format!("no person found with id '{pid}'") });
     };
@@ -1581,29 +1712,17 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
     let spouses: Vec<Value> = p
         .get("spouseIds")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| name_ref(v.as_str()))
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
         .unwrap_or_default();
     let siblings: Vec<Value> = p
         .get("siblingIds")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| name_ref(v.as_str()))
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
         .unwrap_or_default();
     let children: Vec<Value> = p
         .get("childIds")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| name_ref(v.as_str()))
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
         .unwrap_or_default();
 
     if is_living {
@@ -1744,9 +1863,7 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
             with_docs += 1;
             total_doc_links += dc;
         }
-        if !is_l
-            && let Some(by) = approx_birth_year(p)
-        {
+        if !is_l && let Some(by) = approx_birth_year(p) {
             if earliest.as_ref().is_none_or(|e| by < e.0) {
                 earliest = Some((
                     by,
@@ -1840,7 +1957,9 @@ fn tool_get_open_questions(tree: &Value, input: &Value) -> Value {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let generation = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-            let interesting = conf == "C" || de_kind == "foia_or_offline" || (generation <= 7 && de_kind == "unindexed_images");
+            let interesting = conf == "C"
+                || de_kind == "foia_or_offline"
+                || (generation <= 7 && de_kind == "unindexed_images");
             if !interesting {
                 continue;
             }
@@ -1881,7 +2000,11 @@ fn tool_save_to_staging(
     default_sub_id: Option<i64>,
     saved_out: &mut Option<SavedReceipt>,
 ) -> Value {
-    let raw_pid = input.get("person_id").and_then(Value::as_str).unwrap_or("").trim();
+    let raw_pid = input
+        .get("person_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let (person_id, person_name) = if !raw_pid.is_empty() {
         if let Some(p) = find_person(tree, raw_pid) {
             (raw_pid.to_owned(), str_field(p, "name").to_owned())
@@ -1909,8 +2032,15 @@ fn tool_save_to_staging(
     };
 
     let kind = match input.get("kind").and_then(Value::as_str).unwrap_or("note") {
-        "note" | "correction" | "document" | "photo" => input["kind"].as_str().unwrap().to_owned(),
+        "note" | "correction" | "document" | "photo" | "feedback" => {
+            input["kind"].as_str().unwrap().to_owned()
+        }
         _ => "note".to_owned(),
+    };
+    let person_name = if person_name.is_empty() && kind == "feedback" {
+        "Site Feedback".to_owned()
+    } else {
+        person_name
     };
     let contributor_name: String = input
         .get("contributor_name")
@@ -1946,10 +2076,26 @@ fn tool_save_to_staging(
     let saved = if let Some(sid) = sub_id_opt {
         guard.update_pending_staging(
             sid,
-            if contributor_name.is_empty() { None } else { Some(&contributor_name) },
-            if contact.is_empty() { None } else { Some(&contact) },
-            if person_id.is_empty() { None } else { Some(&person_id) },
-            if person_name.is_empty() { None } else { Some(&person_name) },
+            if contributor_name.is_empty() {
+                None
+            } else {
+                Some(&contributor_name)
+            },
+            if contact.is_empty() {
+                None
+            } else {
+                Some(&contact)
+            },
+            if person_id.is_empty() {
+                None
+            } else {
+                Some(&person_id)
+            },
+            if person_name.is_empty() {
+                None
+            } else {
+                Some(&person_name)
+            },
             Some(&kind),
             if note.is_empty() { None } else { Some(&note) },
         )
@@ -1990,6 +2136,432 @@ fn tool_save_to_staging(
             })
         }
         Err(e) => json!({ "saved": false, "error": format!("{e:?}") }),
+    }
+}
+
+fn parse_region_plate(raw: &str) -> Option<usize> {
+    match raw.trim().to_lowercase().as_str() {
+        "all" | "world" | "whole" => Some(0),
+        "missouri" | "mo" => Some(1),
+        "ne_ny" | "new_england" | "ny" | "nyc" | "new_york" => Some(2),
+        "oldenburg" | "germany" | "lower_saxony" => Some(3),
+        "sicily" | "italy" | "calabria" => Some(4),
+        "east_asia" | "japan" | "china" | "asia" => Some(5),
+        "britain" | "uk" | "ireland" | "scotland" | "england" => Some(6),
+        _ => None,
+    }
+}
+
+fn parse_view_name(raw: Option<&str>) -> Option<String> {
+    match raw?.trim().to_lowercase().as_str() {
+        v @ ("tree" | "fan" | "split" | "map" | "register" | "research") => Some(v.to_owned()),
+        "everyone" => Some("register".to_owned()),
+        _ => None,
+    }
+}
+
+fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteAction>) -> Value {
+    let action = input
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let title_in = input
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(80)
+        .collect::<String>();
+    let view = parse_view_name(input.get("view").and_then(Value::as_str));
+
+    match action.as_str() {
+        "reset" => {
+            *action_out = Some(SiteAction {
+                kind: "reset".into(),
+                title: if title_in.is_empty() {
+                    "Reset to full tree".into()
+                } else {
+                    title_in
+                },
+                view: Some("tree".into()),
+                person_ids: None,
+                person_id: None,
+                open_document_index: None,
+                plate: None,
+                year: None,
+                generations: None,
+                quadrants: None,
+                fan_color_mode: None,
+            });
+            json!({ "applied": true, "action": "reset" })
+        }
+        "focus_person" | "isolate_branch" => {
+            let pid = input
+                .get("person_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let Some(p) = find_person(tree, pid) else {
+                return json!({ "applied": false, "error": format!("person_id '{pid}' not found in tree") });
+            };
+            let pname = str_field(p, "name").to_owned();
+            let doc_count = p
+                .get("documents")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0);
+            let open_doc = input
+                .get("open_document_index")
+                .and_then(Value::as_u64)
+                .map(|i| i as usize)
+                .filter(|&i| i < doc_count);
+            let title = if !title_in.is_empty() {
+                title_in
+            } else if action == "isolate_branch" {
+                format!("Branch: {pname}")
+            } else if open_doc.is_some() {
+                format!("Document scan · {pname}")
+            } else {
+                pname.clone()
+            };
+            *action_out = Some(SiteAction {
+                kind: action.clone(),
+                title: title.clone(),
+                view,
+                person_ids: None,
+                person_id: Some(pid.to_owned()),
+                open_document_index: open_doc,
+                plate: None,
+                year: None,
+                generations: None,
+                quadrants: None,
+                fan_color_mode: None,
+            });
+            json!({
+                "applied": true,
+                "action": action,
+                "personId": pid,
+                "personName": pname,
+                "openedDocumentIndex": open_doc,
+                "title": title
+            })
+        }
+        "navigate" => {
+            let plate = input
+                .get("region")
+                .and_then(Value::as_str)
+                .and_then(parse_region_plate);
+            let year = input
+                .get("year")
+                .and_then(Value::as_i64)
+                .map(|y| y.clamp(1470, 2026));
+            let generations = input
+                .get("generations")
+                .and_then(Value::as_u64)
+                .map(|g| g.clamp(2, 18) as usize);
+            let quadrants = input
+                .get("quadrants")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|q| matches!(*q, "q1" | "q2" | "q3" | "q4"))
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|v| !v.is_empty());
+            let fan_color_mode = input
+                .get("fan_color_mode")
+                .and_then(Value::as_str)
+                .and_then(|m| match m {
+                    "lineage" | "tier" => Some(m.to_owned()),
+                    _ => None,
+                });
+            let eff_view = view.or_else(|| {
+                if fan_color_mode.is_some() {
+                    Some("fan".into())
+                } else if plate.is_some() {
+                    Some("map".into())
+                } else {
+                    None
+                }
+            });
+            let title = if !title_in.is_empty() {
+                title_in
+            } else if let Some(y) = year {
+                format!("Year {y}")
+            } else if let Some(reg) = input.get("region").and_then(Value::as_str) {
+                format!("Map · {reg}")
+            } else if let Some(ref v) = eff_view {
+                format!("Opened {v} view")
+            } else {
+                "Updated view".into()
+            };
+            *action_out = Some(SiteAction {
+                kind: "navigate".into(),
+                title: title.clone(),
+                view: eff_view,
+                person_ids: None,
+                person_id: None,
+                open_document_index: None,
+                plate,
+                year,
+                generations,
+                quadrants,
+                fan_color_mode,
+            });
+            json!({ "applied": true, "action": "navigate", "title": title })
+        }
+        "filter" => {
+            let people = tree
+                .get("people")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let valid_ids: HashSet<String> = people
+                .iter()
+                .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_owned))
+                .collect();
+
+            let mut matched_ids: Vec<String> = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+
+            // Explicit person_ids list (validated against tree.json)
+            if let Some(arr) = input.get("person_ids").and_then(Value::as_array) {
+                for v in arr {
+                    if let Some(pid) = v.as_str()
+                        && valid_ids.contains(pid)
+                        && seen.insert(pid.to_owned())
+                    {
+                        matched_ids.push(pid.to_owned());
+                    }
+                }
+            }
+
+            // Server-side structured filter across the entire tree (fast, complete, never truncated)
+            let origin_q = input
+                .get("origin")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let tier_f = input
+                .get("tier")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            let local_tier_f = input
+                .get("local_tier")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            let quad_f = input
+                .get("quadrant")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            let born_before = input.get("born_before").and_then(Value::as_i64);
+            let born_after = input.get("born_after").and_then(Value::as_i64);
+            let has_scans = input.get("has_scans").and_then(Value::as_bool);
+            let dead_end_f = input
+                .get("dead_end_type")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            let text_q = input
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+
+            let has_structured = !origin_q.is_empty()
+                || tier_f.is_some()
+                || local_tier_f.is_some()
+                || quad_f.is_some()
+                || born_before.is_some()
+                || born_after.is_some()
+                || has_scans.is_some()
+                || dead_end_f.is_some()
+                || !text_q.is_empty();
+
+            if has_structured {
+                let mut place_info: HashMap<String, String> = HashMap::new();
+                if let Some(places) = tree.get("places").and_then(Value::as_array) {
+                    for pl in places {
+                        if let Some(id) = pl.get("id").and_then(Value::as_str) {
+                            let hay =
+                                format!("{} {}", str_field(pl, "name"), str_field(pl, "country"))
+                                    .to_lowercase();
+                            place_info.insert(id.to_owned(), hay);
+                        }
+                    }
+                }
+                let origin_tokens: Vec<&str> = origin_q
+                    .split_whitespace()
+                    .filter(|t| !t.is_empty())
+                    .map(norm_origin)
+                    .collect();
+                let text_tokens: Vec<&str> = text_q.split_whitespace().collect();
+
+                for p in &people {
+                    let pid = str_field(p, "id");
+                    if pid.is_empty() {
+                        continue;
+                    }
+                    let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+                    if let Some(qf) = quad_f
+                        && str_field(p, "quadrant") != qf
+                    {
+                        continue;
+                    }
+                    if let Some(tf) = tier_f
+                        && effective_chain_tier(p) != tf
+                    {
+                        continue;
+                    }
+                    if let Some(ltf) = local_tier_f
+                        && str_field(p, "confidence") != ltf
+                    {
+                        continue;
+                    }
+                    if born_before.is_some() || born_after.is_some() {
+                        let Some(by) = approx_birth_year(p) else {
+                            continue;
+                        };
+                        if let Some(bb) = born_before
+                            && by > bb
+                        {
+                            continue;
+                        }
+                        if let Some(ba) = born_after
+                            && by < ba
+                        {
+                            continue;
+                        }
+                    }
+                    if let Some(hs) = has_scans {
+                        let cnt = p
+                            .get("documents")
+                            .and_then(Value::as_array)
+                            .map(|a| a.len())
+                            .unwrap_or(0);
+                        if hs != (cnt > 0) {
+                            continue;
+                        }
+                    }
+                    if let Some(de) = dead_end_f
+                        && p.pointer("/deadEnd/type").and_then(Value::as_str) != Some(de)
+                    {
+                        continue;
+                    }
+                    if !origin_tokens.is_empty() {
+                        let mut place_hit = false;
+                        for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
+                            if let Some(plid) = p.pointer(ptr).and_then(Value::as_str)
+                                && let Some(hay) = place_info.get(plid)
+                                && origin_tokens.iter().all(|t| hay.contains(t))
+                            {
+                                place_hit = true;
+                                break;
+                            }
+                        }
+                        if !place_hit
+                            && !is_living
+                            && let Some(wps) = p.get("waypoints").and_then(Value::as_array)
+                        {
+                            for w in wps {
+                                if let Some(plid) = w.get("placeId").and_then(Value::as_str)
+                                    && let Some(hay) = place_info.get(plid)
+                                    && origin_tokens.iter().all(|t| hay.contains(t))
+                                {
+                                    place_hit = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if !place_hit {
+                            continue;
+                        }
+                    }
+                    if !text_tokens.is_empty() {
+                        let bpl = p
+                            .pointer("/birth/placeId")
+                            .and_then(Value::as_str)
+                            .and_then(|id| place_info.get(id))
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        let bio = if is_living { "" } else { str_field(p, "bio") };
+                        let hay = format!(
+                            "{} {} {} {} {}",
+                            str_field(p, "name"),
+                            str_field(p, "maidenName"),
+                            str_field(p, "relationToArthur"),
+                            bpl,
+                            bio
+                        )
+                        .to_lowercase();
+                        if !text_tokens.iter().all(|t| hay.contains(t)) {
+                            continue;
+                        }
+                    }
+                    if seen.insert(pid.to_owned()) {
+                        matched_ids.push(pid.to_owned());
+                    }
+                }
+            }
+
+            if matched_ids.is_empty() {
+                return json!({
+                    "applied": false,
+                    "matchCount": 0,
+                    "error": "No people matched that filter."
+                });
+            }
+
+            let count = matched_ids.len();
+            let base_title = if !title_in.is_empty() {
+                title_in
+            } else if !origin_q.is_empty() {
+                let mut chars = origin_q.chars();
+                let cap = match chars.next() {
+                    Some(c) => c.to_uppercase().to_string() + chars.as_str(),
+                    None => origin_q.clone(),
+                };
+                format!("{cap} ancestors")
+            } else if let Some(tf) = tier_f {
+                format!("Tier {tf} ancestors")
+            } else if let Some(bb) = born_before {
+                format!("Born before {bb}")
+            } else {
+                "Filtered ancestors".into()
+            };
+            let title = if base_title.contains('(') {
+                base_title
+            } else {
+                format!("{base_title} ({count})")
+            };
+
+            *action_out = Some(SiteAction {
+                kind: "filter".into(),
+                title: title.clone(),
+                view: view.or_else(|| Some("tree".into())),
+                person_ids: Some(matched_ids),
+                person_id: None,
+                open_document_index: None,
+                plate: None,
+                year: None,
+                generations: None,
+                quadrants: None,
+                fan_color_mode: None,
+            });
+            json!({
+                "applied": true,
+                "action": "filter",
+                "title": title,
+                "matchCount": count
+            })
+        }
+        _ => json!({ "applied": false, "error": format!("unsupported action '{action}'") }),
     }
 }
 
@@ -2057,7 +2629,8 @@ mod tests {
         assert_eq!(res["totalMatches"], 1);
         assert_eq!(res["matches"][0]["id"], "q2-kiyomi-tachikawa-joyce");
 
-        let dir = std::env::temp_dir().join(format!("abtree-chat-test-{}", crate::store::random_hex(6)));
+        let dir =
+            std::env::temp_dir().join(format!("abtree-chat-test-{}", crate::store::random_hex(6)));
         let store = Arc::new(Mutex::new(Store::open(&dir).unwrap()));
         let mut saved = None;
         let out = tool_save_to_staging(
@@ -2075,7 +2648,33 @@ mod tests {
         assert_eq!(out["saved"], true);
         let r = saved.expect("receipt produced");
         assert_eq!(r.person_name, "Kiyomi T. Joyce");
-        assert!(dir.join("uploads").join(format!("submission_{}.json", r.id)).exists());
+        assert!(
+            dir.join("uploads")
+                .join(format!("submission_{}.json", r.id))
+                .exists()
+        );
+
+        let mut fb_saved = None;
+        let fb_out = tool_save_to_staging(
+            &tree,
+            &store,
+            &json!({
+                "kind": "feedback",
+                "contributor_name": "Grandma",
+                "note": "Text on mobile tree cards is much easier to read now, love the fan chart!"
+            }),
+            None,
+            &mut fb_saved,
+        );
+        assert_eq!(fb_out["saved"], true);
+        let fb_r = fb_saved.expect("feedback receipt produced");
+        assert_eq!(fb_r.kind, "feedback");
+        assert_eq!(fb_r.person_name, "Site Feedback");
+        assert!(
+            dir.join("uploads")
+                .join(format!("submission_{}.json", fb_r.id))
+                .exists()
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -2103,10 +2702,68 @@ mod tests {
         assert_eq!(analysis["oldestContinuousS"]["id"], "p1");
         assert_eq!(analysis["oldestAncestor"]["id"], "p3");
         assert_eq!(analysis["topBottlenecks"][0]["id"], "p2");
-        assert_eq!(analysis["topBottlenecks"][0]["individuallySAncestorsCapped"], 1);
+        assert_eq!(
+            analysis["topBottlenecks"][0]["individuallySAncestorsCapped"],
+            1
+        );
 
         let bns = tool_find_bottlenecks(&tree, &json!({ "target_tier": "S" }));
         assert_eq!(bns["bottlenecks"][0]["id"], "p2");
         assert_eq!(bns["bottlenecks"][0]["alreadyReadyAbove"], 1);
+    }
+
+    #[test]
+    fn control_atlas_filters_focuses_and_navigates() {
+        let tree = json!({
+            "meta": { "maxGen": 4 },
+            "places": [
+                { "id": "oldenburg_de", "name": "Damme, Oldenburg", "country": "Germany" },
+                { "id": "sicily_it", "name": "Campofelice, Sicily", "country": "Italy" }
+            ],
+            "people": [
+                { "id": "p_de1", "name": "Johann Meyer", "gen": 4, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "birth": { "year": 1820, "placeId": "oldenburg_de" }, "documents": [{ "label": "Baptism 1820" }] },
+                { "id": "p_de2", "name": "Anna Feldmann", "gen": 5, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "A", "linkConfidence": "A", "chainTier": "A", "birth": { "year": 1790, "placeId": "oldenburg_de" } },
+                { "id": "p_it1", "name": "Antonino Butera", "gen": 6, "quadrant": "q3", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "birth": { "year": 1840, "placeId": "sicily_it" } }
+            ]
+        });
+
+        // 1. Filter by demonym ("Germans") -> resolves both German ancestors server-side
+        let mut act = None;
+        let res = tool_control_atlas(
+            &tree,
+            &json!({ "action": "filter", "origin": "Germans", "title": "German ancestors" }),
+            &mut act,
+        );
+        assert_eq!(res["applied"], true);
+        assert_eq!(res["matchCount"], 2);
+        let a = act.expect("filter action produced");
+        assert_eq!(a.kind, "filter");
+        assert_eq!(a.title, "German ancestors (2)");
+        assert_eq!(a.person_ids.unwrap().len(), 2);
+
+        // 2. Focus person with document scan open
+        let mut act2 = None;
+        let res2 = tool_control_atlas(
+            &tree,
+            &json!({ "action": "focus_person", "person_id": "p_de1", "open_document_index": 0 }),
+            &mut act2,
+        );
+        assert_eq!(res2["applied"], true);
+        let a2 = act2.expect("focus action produced");
+        assert_eq!(a2.person_id.as_deref(), Some("p_de1"));
+        assert_eq!(a2.open_document_index, Some(0));
+
+        // 3. Navigate to Sicily on map in 1850
+        let mut act3 = None;
+        let res3 = tool_control_atlas(
+            &tree,
+            &json!({ "action": "navigate", "region": "sicily", "year": 1850 }),
+            &mut act3,
+        );
+        assert_eq!(res3["applied"], true);
+        let a3 = act3.expect("navigate action produced");
+        assert_eq!(a3.plate, Some(4));
+        assert_eq!(a3.year, Some(1850));
+        assert_eq!(a3.view.as_deref(), Some("map"));
     }
 }

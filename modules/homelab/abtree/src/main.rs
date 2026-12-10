@@ -110,7 +110,10 @@ fn login_page(message: Option<&str>) -> Html<String> {
 
 fn current_role(app: &AppState, headers: &HeaderMap) -> Result<Option<Role>, Error> {
     let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
-    store.role(session_cookie(headers).as_deref(), is_tailnet_direct(headers))
+    store.role(
+        session_cookie(headers).as_deref(),
+        is_tailnet_direct(headers),
+    )
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -142,7 +145,9 @@ async fn require_family(State(app): State<AppState>, req: Request, next: Next) -
 async fn require_admin(State(app): State<AppState>, req: Request, next: Next) -> Response {
     match current_role(&app, req.headers()) {
         Ok(Some(Role::Admin)) => next.run(req).await,
-        Ok(Some(Role::Family)) => (StatusCode::FORBIDDEN, "admin password required").into_response(),
+        Ok(Some(Role::Family)) => {
+            (StatusCode::FORBIDDEN, "admin password required").into_response()
+        }
         Ok(None) => (StatusCode::UNAUTHORIZED, "sign in required").into_response(),
         Err(e) => err_response(e),
     }
@@ -203,7 +208,10 @@ async fn sign_in(
             } else {
                 format!("{prefix}/")
             };
-            ([cookie_header(&headers, &tok, SESSION_MAX_AGE)], Redirect::to(&target))
+            (
+                [cookie_header(&headers, &tok, SESSION_MAX_AGE)],
+                Redirect::to(&target),
+            )
                 .into_response()
         }
         Ok(None) => {
@@ -291,7 +299,8 @@ async fn api_chat(
 
     let engine = Arc::clone(&app.chat);
     let store = Arc::clone(&app.store);
-    let result = tokio::task::spawn_blocking(move || engine.run_chat(&store, &api_key, &model, req)).await;
+    let result =
+        tokio::task::spawn_blocking(move || engine.run_chat(&store, &api_key, &model, req)).await;
     match result {
         Ok(Ok(resp)) => Json(resp).into_response(),
         Ok(Err(ChatError::RateLimited)) => (
@@ -402,7 +411,15 @@ fn verify_upload_bytes(ext: &str, bytes: &[u8]) -> Result<(), &'static str> {
             let brand = &bytes[8..12];
             let valid_brand = matches!(
                 brand,
-                b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"heis" | b"hevm" | b"heim"
+                b"heic"
+                    | b"heix"
+                    | b"hevc"
+                    | b"hevx"
+                    | b"mif1"
+                    | b"msf1"
+                    | b"heis"
+                    | b"hevm"
+                    | b"heim"
             );
             if !valid_brand {
                 return Err("unsupported HEIC/HEIF container brand");
@@ -428,7 +445,9 @@ fn verify_upload_bytes(ext: &str, bytes: &[u8]) -> Result<(), &'static str> {
             ];
             for tok in BLOCKED_PDF_TOKENS {
                 if bytes.windows(tok.len()).any(|w| w == *tok) {
-                    return Err("PDF contains active scripts or embedded attachments and was blocked for safety");
+                    return Err(
+                        "PDF contains active scripts or embedded attachments and was blocked for safety",
+                    );
                 }
             }
         }
@@ -440,7 +459,10 @@ fn verify_upload_bytes(ext: &str, bytes: &[u8]) -> Result<(), &'static str> {
                 return Err("text file is not valid UTF-8");
             };
             let lower = text.to_ascii_lowercase();
-            if lower.contains("<script") || lower.contains("<!doctype html") || lower.contains("<html") {
+            if lower.contains("<script")
+                || lower.contains("<!doctype html")
+                || lower.contains("<html")
+            {
                 return Err("HTML/script content is not allowed in text uploads");
             }
         }
@@ -570,7 +592,9 @@ async fn review_page(State(app): State<AppState>, headers: HeaderMap) -> Respons
         Ok(Some(Role::Admin)) => Html(REVIEW_HTML).into_response(),
         Ok(Some(Role::Family)) => (
             StatusCode::FORBIDDEN,
-            login_page(Some("Sign in with the Admin password to open the Review Inbox.")),
+            login_page(Some(
+                "Sign in with the Admin password to open the Review Inbox.",
+            )),
         )
             .into_response(),
         Ok(None) => (StatusCode::UNAUTHORIZED, login_page(None)).into_response(),
@@ -675,13 +699,15 @@ async fn put_password(
     Json(body): Json<NewPassword>,
 ) -> Response {
     let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
-    let done = store.set_password(body.role, &body.password).and_then(|()| {
-        if body.role == Role::Admin {
-            store.sign_in(&body.password)
-        } else {
-            Ok(None)
-        }
-    });
+    let done = store
+        .set_password(body.role, &body.password)
+        .and_then(|()| {
+            if body.role == Role::Admin {
+                store.sign_in(&body.password)
+            } else {
+                Ok(None)
+            }
+        });
     match done {
         Ok(Some((tok, _))) => (
             [cookie_header(&headers, &tok, SESSION_MAX_AGE)],
@@ -716,10 +742,7 @@ async fn get_ai_config(State(app): State<AppState>) -> Response {
     }
 }
 
-async fn put_ai_config(
-    State(app): State<AppState>,
-    Json(body): Json<AiConfigUpdate>,
-) -> Response {
+async fn put_ai_config(State(app): State<AppState>, Json(body): Json<AiConfigUpdate>) -> Response {
     let res = app
         .store
         .lock()
@@ -769,7 +792,11 @@ fn serve_static_file(site_dir: &Path, rel: &str, has_version_query: bool) -> Res
         }
     }
     let Ok(base) = fs::canonicalize(site_dir) else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "site directory unavailable").into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "site directory unavailable",
+        )
+            .into_response();
     };
     let candidate = base.join(rel_path);
     let Ok(resolved) = fs::canonicalize(&candidate) else {
@@ -893,11 +920,18 @@ mod upload_security_tests {
     fn accepts_valid_headers_and_rejects_spoofed_or_scripted_files() {
         assert!(verify_upload_bytes("jpg", &[0xFF, 0xD8, 0xFF, 0xE0, 0x00]).is_ok());
         assert!(verify_upload_bytes("jpg", b"MZ\x90\x00not-a-jpeg").is_err());
-        assert!(verify_upload_bytes("png", &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).is_ok());
+        assert!(
+            verify_upload_bytes("png", &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).is_ok()
+        );
         assert!(verify_upload_bytes("png", b"<html><script>alert(1)</script></html>").is_err());
         assert!(verify_upload_bytes("heic", b"\x00\x00\x00\x18ftypheic\x00\x00").is_ok());
-        assert!(verify_upload_bytes("pdf", b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj").is_ok());
-        assert!(verify_upload_bytes("pdf", b"%PDF-1.7\n<< /OpenAction << /S /JavaScript >> >>").is_err());
+        assert!(
+            verify_upload_bytes("pdf", b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj").is_ok()
+        );
+        assert!(
+            verify_upload_bytes("pdf", b"%PDF-1.7\n<< /OpenAction << /S /JavaScript >> >>")
+                .is_err()
+        );
         assert!(verify_upload_bytes("txt", b"Grandma Kiyomi notes").is_ok());
         assert!(verify_upload_bytes("txt", b"<script>alert(1)</script>").is_err());
     }
