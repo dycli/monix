@@ -14,6 +14,7 @@ mod chat;
 mod store;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -360,6 +361,94 @@ fn sanitize_display_filename(name: &str) -> String {
     }
 }
 
+/// Validates uploaded file contents against magic-byte headers and rejects
+/// active/scriptable payloads (such as PDF JavaScript/Launch actions or spoofed files).
+fn verify_upload_bytes(ext: &str, bytes: &[u8]) -> Result<(), &'static str> {
+    if bytes.len() < 4 {
+        return Err("uploaded file is too small or corrupted");
+    }
+    match ext {
+        "jpg" => {
+            if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+                return Err("file does not look like a valid JPEG image");
+            }
+        }
+        "png" => {
+            if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+                return Err("file does not look like a valid PNG image");
+            }
+        }
+        "webp" => {
+            if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+                return Err("file does not look like a valid WebP image");
+            }
+        }
+        "gif" => {
+            if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+                return Err("file does not look like a valid GIF image");
+            }
+        }
+        "tif" => {
+            if !(bytes.starts_with(&[b'I', b'I', 0x2A, 0x00])
+                || bytes.starts_with(&[b'M', b'M', 0x00, 0x2A]))
+            {
+                return Err("file does not look like a valid TIFF image");
+            }
+        }
+        "heic" => {
+            if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
+                return Err("file does not look like a valid HEIC/HEIF photo");
+            }
+            let brand = &bytes[8..12];
+            let valid_brand = matches!(
+                brand,
+                b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"heis" | b"hevm" | b"heim"
+            );
+            if !valid_brand {
+                return Err("unsupported HEIC/HEIF container brand");
+            }
+        }
+        "pdf" => {
+            // Allow leading whitespace/BOM before %PDF-
+            let head = &bytes[..bytes.len().min(1024)];
+            if !head.windows(5).any(|w| w == b"%PDF-") {
+                return Err("file does not look like a valid PDF document");
+            }
+            // Reject active/scriptable PDF features never present in normal scanned documents.
+            const BLOCKED_PDF_TOKENS: &[&[u8]] = &[
+                b"/JavaScript",
+                b"/JS ",
+                b"/JS(",
+                b"/JS<",
+                b"/Launch",
+                b"/OpenAction",
+                b"/RichMedia",
+                b"/XFA",
+                b"/EmbeddedFile",
+            ];
+            for tok in BLOCKED_PDF_TOKENS {
+                if bytes.windows(tok.len()).any(|w| w == *tok) {
+                    return Err("PDF contains active scripts or embedded attachments and was blocked for safety");
+                }
+            }
+        }
+        "txt" | "ged" => {
+            if bytes.contains(&0) {
+                return Err("text file contains binary bytes and was rejected");
+            }
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                return Err("text file is not valid UTF-8");
+            };
+            let lower = text.to_ascii_lowercase();
+            if lower.contains("<script") || lower.contains("<!doctype html") || lower.contains("<html") {
+                return Err("HTML/script content is not allowed in text uploads");
+            }
+        }
+        _ => return Err("unsupported file type"),
+    }
+    Ok(())
+}
+
 async fn create_submission(State(app): State<AppState>, mut multipart: Multipart) -> Response {
     let mut contributor_name = String::new();
     let mut contact = String::new();
@@ -400,6 +489,9 @@ async fn create_submission(State(app): State<AppState>, mut multipart: Multipart
                 )
                     .into_response();
             };
+            if let Err(why) = verify_upload_bytes(ext, &bytes) {
+                return (StatusCode::BAD_REQUEST, why).into_response();
+            }
             file_orig_name = sanitize_display_filename(&fname);
             file_stored_name = format!("{}.{ext}", random_hex(16));
             file_mime = mime_for_ext(ext).to_owned();
@@ -433,6 +525,7 @@ async fn create_submission(State(app): State<AppState>, mut multipart: Multipart
         if let Err(e) = fs::write(&dest, &bytes) {
             return err_response(Error::Io(e));
         }
+        let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(0o640));
     }
 
     let orig_name_ret = file_orig_name.clone();
@@ -790,4 +883,22 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("{listen}: {e}"));
     axum::serve(socket, routes).await.expect("serve");
+}
+
+#[cfg(test)]
+mod upload_security_tests {
+    use super::verify_upload_bytes;
+
+    #[test]
+    fn accepts_valid_headers_and_rejects_spoofed_or_scripted_files() {
+        assert!(verify_upload_bytes("jpg", &[0xFF, 0xD8, 0xFF, 0xE0, 0x00]).is_ok());
+        assert!(verify_upload_bytes("jpg", b"MZ\x90\x00not-a-jpeg").is_err());
+        assert!(verify_upload_bytes("png", &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).is_ok());
+        assert!(verify_upload_bytes("png", b"<html><script>alert(1)</script></html>").is_err());
+        assert!(verify_upload_bytes("heic", b"\x00\x00\x00\x18ftypheic\x00\x00").is_ok());
+        assert!(verify_upload_bytes("pdf", b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj").is_ok());
+        assert!(verify_upload_bytes("pdf", b"%PDF-1.7\n<< /OpenAction << /S /JavaScript >> >>").is_err());
+        assert!(verify_upload_bytes("txt", b"Grandma Kiyomi notes").is_ok());
+        assert!(verify_upload_bytes("txt", b"<script>alert(1)</script>").is_err());
+    }
 }
