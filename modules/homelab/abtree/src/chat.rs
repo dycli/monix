@@ -1,7 +1,7 @@
 //! AI Family Guide & Contribution Assistant backed by Anthropic Messages API
 //! and live read-only access to the built `data/tree.json` atlas.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -14,12 +14,12 @@ use crate::store::{NewSubmission, Store};
 
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const MAX_TOOL_ROUNDS: usize = 10;
-const MAX_HISTORY_MESSAGES: usize = 20;
-const MAX_USER_MSG_CHARS: usize = 4_000;
+const MAX_TOOL_ROUNDS: usize = 20;
+const MAX_HISTORY_MESSAGES: usize = 40;
+const MAX_USER_MSG_CHARS: usize = 6_000;
 const MAX_IMAGE_BASE64_BYTES: usize = 2_200_000;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(3600);
-const RATE_LIMIT_MAX: usize = 40;
+const RATE_LIMIT_MAX: usize = 120;
 
 #[derive(Debug, Deserialize)]
 pub struct ChatMessageIn {
@@ -213,7 +213,7 @@ impl ChatEngine {
         let tools = tool_definitions();
 
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(45)))
+            .timeout_global(Some(Duration::from_secs(90)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -223,7 +223,7 @@ impl ChatEngine {
         for _round in 0..MAX_TOOL_ROUNDS {
             let mut payload = json!({
                 "model": model,
-                "max_tokens": 4096,
+                "max_tokens": 8192,
                 "system": system,
                 "tools": tools,
                 "messages": api_messages,
@@ -398,11 +398,12 @@ Your two jobs:
 
 Strict rules:
 - **Read-only on the tree:** You ONLY search the tree and save notes/files to the pending staging inbox (`save_to_staging`). You NEVER review, approve, or edit the tree yourself — always be clear that Dylan will review and add verified info to the tree.
-- **Ground every fact in tools.** Never guess or invent dates, places, parents, or documents that aren't returned by `search_people`, `get_person`, `get_tree_overview`, or `get_open_questions`.
+- **Ground every fact in tools and answer completely.** You have powerful whole-tree tools (`search_people`, `trace_line`, `analyze_ancestry`, `find_bottlenecks`, `count_by_origin`, `get_person`, `get_tree_overview`, `get_open_questions`). Use as many tool calls as needed to give exact, complete, verified answers to ANY question about the tree — never guess, never hedge unnecessarily, and never give up early when a tool can answer it directly.
 - **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Kiyomi T. Joyce|q2-kiyomi-tachikawa-joyce]]`). The page turns those into clickable buttons that jump straight to that person.
 - **Confidence tiers (explain simply when asked):**
+  - Every ancestor's headline tier (`chainTier`) reflects the **continuous proven chain all the way from Arthur** (the weakest link along the line, with Living `L` counting as proven first-hand so living parents/grandparents never cap deeper lines). An ancestor can have strong individual records (`confidence: S`) while their `chainTier` is capped by a weaker descendant closer to Arthur (`chainBottleneckId`).
   - **L (Living):** Living family member confirmed first-hand; dates and documents intentionally private.
-  - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans.
+  - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans here AND continuously all the way down to Arthur.
   - **Tier A:** Proven by an original vital certificate, church register, or official record.
   - **Tier B:** Backed by a census or index, still waiting on the original certificate scan.
   - **Tier C:** A promising lead or family memory still waiting on official records.
@@ -415,21 +416,68 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "search_people",
-            "description": "Search or list people in Arthur's family tree by name, maiden name, place, relation, year, branch/quadrant, or confidence tier (L/S/A/B/C/D). Omit or leave query empty with tier/sort to answer questions like 'oldest S tier ancestor' or 'deepest generation'.",
+            "description": "Search, filter, and sort people across the ENTIRE family tree. Supports filtering by effective continuous chainTier (`tier`), individual proof (`local_tier`), parent link (`link_tier`), generation range, birth year range, quadrant/branch, direct vs collateral, scans, discrepancies, and archival dead-end type. Leave `query` empty to list/rank across the whole tree (e.g., `tier='S', sort='oldest'` gives the oldest continuous Tier S ancestor immediately).",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Optional search words (name, surname, town, country, year, or keyword). Leave empty to list by tier/quadrant/sort." },
+                    "query": { "type": "string", "description": "Optional search words (name, maiden name, town, country, relation, year, or bio keyword)." },
                     "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "Optional branch filter" },
-                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Optional confidence tier filter" },
-                    "sort": { "type": "string", "enum": ["relevance", "oldest", "deepest"], "description": "Sort order: 'oldest' sorts by earliest birth/death year first, 'deepest' by highest generation first." },
-                    "limit": { "type": "integer", "description": "Max results (default 15, max 40)" }
+                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by effective continuous chainTier (weakest link all the way to Arthur)" },
+                    "local_tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by individual identity confidence (ignoring lower-gen bottlenecks)" },
+                    "link_tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by parent-child linkConfidence" },
+                    "min_gen": { "type": "integer", "description": "Minimum generation (0 = Arthur)" },
+                    "max_gen": { "type": "integer", "description": "Maximum generation" },
+                    "born_before": { "type": "integer", "description": "Birth year <= this year" },
+                    "born_after": { "type": "integer", "description": "Birth year >= this year" },
+                    "is_direct": { "type": "boolean", "description": "Filter direct ancestors vs collateral relatives" },
+                    "is_living": { "type": "boolean", "description": "Filter living vs deceased" },
+                    "has_scans": { "type": "boolean", "description": "Filter people with/without archived primary document scans" },
+                    "has_discrepancies": { "type": "boolean", "description": "Filter people with recorded chart-vs-record corrections" },
+                    "dead_end_type": { "type": "string", "enum": ["foia_or_offline", "unindexed_images", "archival_ceiling", "reliability_cutoff"], "description": "Filter by archival dead-end category" },
+                    "sort": { "type": "string", "enum": ["relevance", "oldest", "youngest", "deepest", "most_scans", "gen_asc"], "description": "Sort order" },
+                    "limit": { "type": "integer", "description": "Max results (default 40, max 200)" }
+                }
+            }
+        },
+        {
+            "name": "trace_line",
+            "description": "Trace the complete step-by-step descent path from ANY ancestor down to Arthur (or to another descendant `target_id`) in a single call. Returns every generation along the strongest verified path with dates, places, individual confidence, parent linkConfidence, continuous chainTier, scan counts, and exact bottlenecks along the line.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "person_id": { "type": "string", "description": "Exact person_id of the ancestor to trace down" },
+                    "target_id": { "type": "string", "description": "Optional descendant person_id to stop at (defaults to 'arthur_cleary')" }
+                },
+                "required": ["person_id"]
+            }
+        },
+        {
+            "name": "analyze_ancestry",
+            "description": "Analyze the ENTIRE ancestor subtree above ANY person (Arthur, Dylan, Gabrielle, Edith Baxter, Kiyomi, etc.) in one call: total ancestors, max generation, effective continuous chainTier counts, individual tier counts, oldest ancestor, oldest continuous Tier S ancestor, oldest continuous Tier A+ ancestor, deepest ancestors, country/origin breakdown, and top bottlenecks capping deeper lines.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "person_id": { "type": "string", "description": "Root person_id to analyze upward from (defaults to 'arthur_cleary')" },
+                    "max_gen": { "type": "integer", "description": "Optional maximum tree generation to include" }
+                }
+            }
+        },
+        {
+            "name": "find_bottlenecks",
+            "description": "Find the highest-leverage bottlenecks in the tree: ancestors whose own proof or parent link is below `target_tier` (default 'S') and who therefore cap deeper ancestors above them. Ranked by how many deeper ancestors (and individually-S ancestors) upgrading that one person unlocks.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "Optional branch filter" },
+                    "max_gen": { "type": "integer", "description": "Optional max generation for bottlenecks to inspect" },
+                    "target_tier": { "type": "string", "enum": ["S", "A"], "description": "Target continuous tier to unlock (default 'S')" },
+                    "limit": { "type": "integer", "description": "Max bottlenecks to return (default 25, max 100)" }
                 }
             }
         },
         {
             "name": "count_by_origin",
-            "description": "Count and list every ancestor connected to a country, region, state, or town (checking birth, marriage, death, and life waypoints across the ENTIRE tree with exact counts). Use this for any 'how many Canadians/Italians/Irish/Sicilians/etc.' or 'who lived in X' question. Omit query to get counts for every country in the tree.",
+            "description": "Count and list every ancestor connected to a country, region, state, or town (checking birth, marriage, death, and life waypoints across the ENTIRE tree with exact counts). Omit query to get counts for every country in the tree.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -439,7 +487,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_person",
-            "description": "Get full verified details for a specific person by their person_id: bio, vital dates/places, parents, spouses, children, confidence tiers, archived document titles, discrepancies, and archival dead-end notes.",
+            "description": "Get complete verified details for a specific person by their person_id: bio, vital dates/places, waypoints, parents, spouses, siblings, children, effective chainTier & bottleneck, individual confidence & linkConfidence, archived document titles, sources, discrepancies, and archival dead-end notes.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -450,7 +498,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_tree_overview",
-            "description": "Get high-level summary statistics of Arthur's tree: total people, generation depth, S/A/B/C confidence counts, total archived primary scans, quadrant summaries, and oldest known lines.",
+            "description": "Get comprehensive summary statistics of Arthur's tree: total people, generation depth, both continuous chainTier and individual tier counts, total archived primary scans, quadrant summaries, oldest known ancestor, and oldest continuous Tier S ancestor.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -498,6 +546,9 @@ fn execute_tool(
 ) -> Value {
     match name {
         "search_people" => tool_search_people(tree, input),
+        "trace_line" => tool_trace_line(tree, input),
+        "analyze_ancestry" => tool_analyze_ancestry(tree, input),
+        "find_bottlenecks" => tool_find_bottlenecks(tree, input),
         "count_by_origin" => tool_count_by_origin(tree, input),
         "get_person" => tool_get_person(tree, input),
         "get_tree_overview" => tool_get_overview(tree, input),
@@ -505,6 +556,50 @@ fn execute_tool(
         "save_to_staging" => tool_save_to_staging(tree, store, input, default_sub_id, saved_out),
         _ => json!({ "error": format!("unknown tool: {name}") }),
     }
+}
+
+fn tier_rank(t: &str) -> i32 {
+    match t {
+        "L" => 6,
+        "S" => 5,
+        "A" => 4,
+        "B" => 3,
+        "C" => 2,
+        "D" => 1,
+        _ => 0,
+    }
+}
+
+fn effective_chain_tier<'a>(p: &'a Value) -> &'a str {
+    let ct = str_field(p, "chainTier");
+    if !ct.is_empty() {
+        ct
+    } else {
+        str_field(p, "confidence")
+    }
+}
+
+fn people_index(tree: &Value) -> HashMap<String, &Value> {
+    let mut map = HashMap::new();
+    if let Some(arr) = tree.get("people").and_then(Value::as_array) {
+        for p in arr {
+            let id = str_field(p, "id");
+            if !id.is_empty() {
+                map.insert(id.to_owned(), p);
+            }
+        }
+    }
+    map
+}
+
+fn approx_birth_year(p: &Value) -> Option<i64> {
+    if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    p.pointer("/birth/year")
+        .and_then(Value::as_i64)
+        .or_else(|| p.pointer("/marriage/year").and_then(Value::as_i64).map(|y| y - 22))
+        .or_else(|| p.pointer("/death/year").and_then(Value::as_i64).map(|y| y - 55))
 }
 
 fn str_field<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -565,11 +660,22 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         .to_lowercase();
     let quad_filter = input.get("quadrant").and_then(Value::as_str);
     let tier_filter = input.get("tier").and_then(Value::as_str);
+    let local_tier_filter = input.get("local_tier").and_then(Value::as_str);
+    let link_tier_filter = input.get("link_tier").and_then(Value::as_str);
+    let min_gen = input.get("min_gen").and_then(Value::as_i64);
+    let max_gen = input.get("max_gen").and_then(Value::as_i64);
+    let born_before = input.get("born_before").and_then(Value::as_i64);
+    let born_after = input.get("born_after").and_then(Value::as_i64);
+    let is_direct_filter = input.get("is_direct").and_then(Value::as_bool);
+    let is_living_filter = input.get("is_living").and_then(Value::as_bool);
+    let has_scans_filter = input.get("has_scans").and_then(Value::as_bool);
+    let has_disc_filter = input.get("has_discrepancies").and_then(Value::as_bool);
+    let dead_end_filter = input.get("dead_end_type").and_then(Value::as_str);
     let limit = input
         .get("limit")
         .and_then(Value::as_u64)
-        .unwrap_or(15)
-        .clamp(1, 40) as usize;
+        .unwrap_or(40)
+        .clamp(1, 200) as usize;
 
     let places = place_name_map(tree);
     // Normalize common demonyms ("canadians" -> "canada", "italians" -> "italy", etc.)
@@ -578,6 +684,7 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
             "canadian" | "canadians" => "canada",
             "italian" | "italians" => "italy",
             "sicilian" | "sicilians" => "sicily",
+            "calabrian" | "calabrians" => "calabria",
             "german" | "germans" => "germany",
             "irish" => "ireland",
             "scottish" | "scots" => "scotland",
@@ -603,11 +710,88 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                 continue;
             }
             if let Some(tf) = tier_filter
-                && str_field(p, "confidence") != tf
+                && effective_chain_tier(p) != tf
+            {
+                continue;
+            }
+            if let Some(ltf) = local_tier_filter
+                && str_field(p, "confidence") != ltf
+            {
+                continue;
+            }
+            if let Some(lkf) = link_tier_filter
+                && str_field(p, "linkConfidence") != lkf
+            {
+                continue;
+            }
+            let gen_val = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+            if let Some(mg) = min_gen
+                && gen_val < mg
+            {
+                continue;
+            }
+            if let Some(xg) = max_gen
+                && gen_val > xg
+            {
+                continue;
+            }
+            let is_direct = p.get("isDirect").and_then(Value::as_bool).unwrap_or(false);
+            if let Some(df) = is_direct_filter
+                && is_direct != df
             {
                 continue;
             }
             let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+            if let Some(lf) = is_living_filter
+                && is_living != lf
+            {
+                continue;
+            }
+            let doc_count = p
+                .get("documents")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0);
+            if let Some(sf) = has_scans_filter
+                && (doc_count > 0) != sf
+            {
+                continue;
+            }
+            let disc_count = p
+                .get("discrepancies")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0);
+            if let Some(hf) = has_disc_filter
+                && (disc_count > 0) != hf
+            {
+                continue;
+            }
+            if let Some(det) = dead_end_filter {
+                let actual = p
+                    .pointer("/deadEnd/type")
+                    .or_else(|| p.pointer("/deadEnd/kind"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if actual != det {
+                    continue;
+                }
+            }
+            if born_before.is_some() || born_after.is_some() {
+                let Some(by) = approx_birth_year(p) else {
+                    continue;
+                };
+                if let Some(bb) = born_before
+                    && by > bb
+                {
+                    continue;
+                }
+                if let Some(ba) = born_after
+                    && by < ba
+                {
+                    continue;
+                }
+            }
             let name = str_field(p, "name").to_lowercase();
             let maiden = str_field(p, "maidenName").to_lowercase();
             let rel = str_field(p, "relationToArthur").to_lowercase();
@@ -676,31 +860,58 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                     score += 4;
                 }
             }
-            let generation = p.get("gen").and_then(Value::as_i64).unwrap_or(99) as i32;
+            let generation = gen_val as i32;
             score += (20 - generation).max(0);
             scored.push((score, p));
         }
     }
 
     let sort_mode = input.get("sort").and_then(Value::as_str).unwrap_or("relevance");
-    if sort_mode == "oldest" {
-        scored.sort_by_key(|(_, p)| {
-            let by = p.pointer("/birth/year").and_then(Value::as_i64);
-            let dy = p.pointer("/death/year").and_then(Value::as_i64).map(|y| y - 55);
-            let my = p.pointer("/marriage/year").and_then(Value::as_i64).map(|y| y - 22);
-            let yr = by.or(my).or(dy).unwrap_or(9999);
-            let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
-            (yr, -g)
-        });
-    } else if sort_mode == "deepest" {
-        scored.sort_by_key(|(_, p)| {
-            let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
-            let by = p.pointer("/birth/year").and_then(Value::as_i64).unwrap_or(9999);
-            (-g, by)
-        });
-    } else {
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+    match sort_mode {
+        "oldest" => {
+            scored.sort_by_key(|(_, p)| {
+                let yr = approx_birth_year(p).unwrap_or(9999);
+                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+                (yr, -g)
+            });
+        }
+        "youngest" => {
+            scored.sort_by_key(|(_, p)| {
+                let yr = approx_birth_year(p).unwrap_or(-9999);
+                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+                (-yr, g)
+            });
+        }
+        "deepest" => {
+            scored.sort_by_key(|(_, p)| {
+                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+                let yr = approx_birth_year(p).unwrap_or(9999);
+                (-g, yr)
+            });
+        }
+        "most_scans" => {
+            scored.sort_by_key(|(_, p)| {
+                let dc = p
+                    .get("documents")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0) as i64;
+                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+                (-dc, g)
+            });
+        }
+        "gen_asc" => {
+            scored.sort_by_key(|(_, p)| {
+                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+                let yr = approx_birth_year(p).unwrap_or(9999);
+                (g, yr)
+            });
+        }
+        _ => {
+            scored.sort_by(|a, b| b.0.cmp(&a.0));
+        }
     }
+
     let total_matches = scored.len();
     let matches: Vec<Value> = scored
         .into_iter()
@@ -719,7 +930,8 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                     "gen": p.get("gen"),
                     "quadrant": str_field(p, "quadrant"),
                     "relation": str_field(p, "relationToArthur"),
-                    "isLiving": true
+                    "isLiving": true,
+                    "chainTier": "L"
                 })
             } else {
                 json!({
@@ -731,9 +943,12 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                     "relation": str_field(p, "relationToArthur"),
                     "birth": event_summary(p.get("birth"), &places),
                     "death": event_summary(p.get("death"), &places),
+                    "chainTier": effective_chain_tier(p),
+                    "chainBottleneckId": p.get("chainBottleneckId"),
                     "confidence": str_field(p, "confidence"),
                     "linkConfidence": str_field(p, "linkConfidence"),
-                    "archivedScans": doc_count
+                    "archivedScans": doc_count,
+                    "primaryRecords": p.pointer("/evidenceSummary/primaryRecords")
                 })
             }
         })
@@ -743,6 +958,440 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         "totalMatches": total_matches,
         "shown": matches.len(),
         "matches": matches
+    })
+}
+
+fn tool_trace_line(tree: &Value, input: &Value) -> Value {
+    let start_id = input.get("person_id").and_then(Value::as_str).unwrap_or("").trim();
+    let target_id = input
+        .get("target_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("arthur_cleary");
+    let by_id = people_index(tree);
+    let Some(_) = by_id.get(start_id) else {
+        return json!({ "error": format!("no person found with id '{start_id}'") });
+    };
+    let Some(_) = by_id.get(target_id) else {
+        return json!({ "error": format!("no target person found with id '{target_id}'") });
+    };
+
+    // Walk downward from start_id to target_id via childIds (or reverse fatherId/motherId),
+    // selecting the path with the highest weakest-link rank (strongest verified descent chain).
+    let mut children_of: HashMap<String, Vec<String>> = HashMap::new();
+    for (pid, p) in &by_id {
+        if let Some(fid) = p.get("fatherId").and_then(Value::as_str) {
+            children_of.entry(fid.to_owned()).or_default().push(pid.clone());
+        }
+        if let Some(mid) = p.get("motherId").and_then(Value::as_str) {
+            children_of.entry(mid.to_owned()).or_default().push(pid.clone());
+        }
+    }
+
+    fn step_rank(p: &Value) -> i32 {
+        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+            5
+        } else {
+            tier_rank(str_field(p, "confidence")).min(tier_rank(str_field(p, "linkConfidence")))
+        }
+    }
+
+    // DFS with memoization over small DAG (<= 20 gens) to pick strongest path to target_id.
+    fn best_path_to(
+        cur: &str,
+        target: &str,
+        by_id: &HashMap<String, &Value>,
+        children_of: &HashMap<String, Vec<String>>,
+        visiting: &mut HashSet<String>,
+    ) -> Option<(i32, Vec<String>)> {
+        let p = by_id.get(cur)?;
+        let my_rank = step_rank(p);
+        if cur == target {
+            return Some((my_rank, vec![cur.to_owned()]));
+        }
+        if !visiting.insert(cur.to_owned()) {
+            return None;
+        }
+        let mut best: Option<(i32, Vec<String>)> = None;
+        if let Some(kids) = children_of.get(cur) {
+            for kid in kids {
+                if let Some((sub_rank, mut sub_path)) =
+                    best_path_to(kid, target, by_id, children_of, visiting)
+                {
+                    let combined = my_rank.min(sub_rank);
+                    let replace = match &best {
+                        None => true,
+                        Some((br, bp)) => combined > *br || (combined == *br && sub_path.len() + 1 < bp.len()),
+                    };
+                    if replace {
+                        let mut full = Vec::with_capacity(sub_path.len() + 1);
+                        full.push(cur.to_owned());
+                        full.append(&mut sub_path);
+                        best = Some((combined, full));
+                    }
+                }
+            }
+        }
+        visiting.remove(cur);
+        best
+    }
+
+    let mut visiting = HashSet::new();
+    let Some((path_rank, path_ids)) = best_path_to(start_id, target_id, &by_id, &children_of, &mut visiting) else {
+        return json!({
+            "connected": false,
+            "personId": start_id,
+            "targetId": target_id,
+            "note": "No direct parent-to-child descent path connects these two people (one may be a collateral relative)."
+        });
+    };
+
+    let places = place_name_map(tree);
+    let mut steps = Vec::new();
+    let mut bottlenecks = Vec::new();
+    for pid in &path_ids {
+        let p = by_id[pid];
+        let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+        let conf = str_field(p, "confidence");
+        let link = str_field(p, "linkConfidence");
+        let ctier = effective_chain_tier(p);
+        let scans = p.get("documents").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+        if !is_living && step_rank(p) < 5 {
+            bottlenecks.push(json!({
+                "id": pid,
+                "name": str_field(p, "name"),
+                "gen": p.get("gen"),
+                "confidence": conf,
+                "linkConfidence": link,
+                "archivedScans": scans
+            }));
+        }
+        if is_living {
+            steps.push(json!({
+                "id": pid,
+                "name": str_field(p, "name"),
+                "gen": p.get("gen"),
+                "relation": str_field(p, "relationToArthur"),
+                "isLiving": true,
+                "chainTier": "L"
+            }));
+        } else {
+            steps.push(json!({
+                "id": pid,
+                "name": str_field(p, "name"),
+                "gen": p.get("gen"),
+                "relation": str_field(p, "relationToArthur"),
+                "birth": event_summary(p.get("birth"), &places),
+                "death": event_summary(p.get("death"), &places),
+                "confidence": conf,
+                "linkConfidence": link,
+                "chainTier": ctier,
+                "archivedScans": scans,
+                "primaryRecords": p.pointer("/evidenceSummary/primaryRecords")
+            }));
+        }
+    }
+
+    let overall_tier = match path_rank {
+        5 => "S",
+        4 => "A",
+        3 => "B",
+        2 => "C",
+        _ => "D",
+    };
+
+    json!({
+        "connected": true,
+        "generationsSpanned": steps.len().saturating_sub(1),
+        "continuousTier": overall_tier,
+        "isContinuousS": path_rank >= 5,
+        "bottlenecksBelowS": bottlenecks,
+        "pathFromAncestorToDescendant": steps
+    })
+}
+
+fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
+    let root_id = input
+        .get("person_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("arthur_cleary");
+    let max_gen_cap = input.get("max_gen").and_then(Value::as_i64);
+    let by_id = people_index(tree);
+    let Some(root_p) = by_id.get(root_id) else {
+        return json!({ "error": format!("no person found with id '{root_id}'") });
+    };
+
+    let mut place_country: HashMap<String, String> = HashMap::new();
+    if let Some(places) = tree.get("places").and_then(Value::as_array) {
+        for pl in places {
+            let id = str_field(pl, "id");
+            let c = str_field(pl, "country");
+            if !id.is_empty() && !c.is_empty() {
+                place_country.insert(id.to_owned(), c.to_owned());
+            }
+        }
+    }
+
+    // BFS upward from root_id over fatherId & motherId.
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    visited.insert(root_id.to_owned());
+    queue.push_back(root_id.to_owned());
+
+    let mut subtree_ids: Vec<String> = Vec::new();
+    while let Some(cur) = queue.pop_front() {
+        let Some(p) = by_id.get(&cur) else {
+            continue;
+        };
+        if let Some(mg) = max_gen_cap
+            && p.get("gen").and_then(Value::as_i64).unwrap_or(0) > mg
+        {
+            continue;
+        }
+        subtree_ids.push(cur.clone());
+        for parent_field in ["fatherId", "motherId"] {
+            if let Some(pid) = p.get(parent_field).and_then(Value::as_str)
+                && !pid.is_empty()
+                && visited.insert(pid.to_owned())
+            {
+                queue.push_back(pid.to_owned());
+            }
+        }
+    }
+
+    let mut chain_counts: HashMap<&str, usize> = HashMap::new();
+    let mut local_counts: HashMap<&str, usize> = HashMap::new();
+    let mut country_counts: HashMap<String, usize> = HashMap::new();
+    let mut capped_by: HashMap<String, (usize, usize)> = HashMap::new(); // (total_capped, local_s_capped)
+    let mut max_gen_reached = 0i64;
+    let mut oldest_any: Option<(i64, &Value)> = None;
+    let mut oldest_s: Option<(i64, &Value)> = None;
+    let mut oldest_a: Option<(i64, &Value)> = None;
+    let mut deepest: Vec<(i64, i64, &Value)> = Vec::new();
+
+    for pid in &subtree_ids {
+        let p = by_id[pid];
+        let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+        max_gen_reached = max_gen_reached.max(g);
+
+        let ct = effective_chain_tier(p);
+        let lc = str_field(p, "confidence");
+        *chain_counts.entry(ct).or_insert(0) += 1;
+        *local_counts.entry(lc).or_insert(0) += 1;
+
+        if let Some(bn) = p.get("chainBottleneckId").and_then(Value::as_str) {
+            let entry = capped_by.entry(bn.to_owned()).or_insert((0, 0));
+            entry.0 += 1;
+            if lc == "S" && str_field(p, "linkConfidence") == "S" {
+                entry.1 += 1;
+            }
+        }
+
+        if !is_living {
+            let mut seen_c: HashSet<String> = HashSet::new();
+            for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
+                if let Some(plid) = p.pointer(ptr).and_then(Value::as_str)
+                    && let Some(c) = place_country.get(plid)
+                {
+                    seen_c.insert(c.clone());
+                }
+            }
+            for c in seen_c {
+                *country_counts.entry(c).or_insert(0) += 1;
+            }
+            if let Some(by) = approx_birth_year(p) {
+                if oldest_any.is_none_or(|(y, _)| by < y) {
+                    oldest_any = Some((by, p));
+                }
+                if ct == "S" && oldest_s.is_none_or(|(y, _)| by < y) {
+                    oldest_s = Some((by, p));
+                }
+                if tier_rank(ct) >= 4 && oldest_a.is_none_or(|(y, _)| by < y) {
+                    oldest_a = Some((by, p));
+                }
+                deepest.push((-g, by, p));
+            } else {
+                deepest.push((-g, 9999, p));
+            }
+        }
+    }
+
+    let places = place_name_map(tree);
+    let mini = |p: &Value| {
+        json!({
+            "id": str_field(p, "id"),
+            "name": str_field(p, "name"),
+            "gen": p.get("gen"),
+            "quadrant": str_field(p, "quadrant"),
+            "relation": str_field(p, "relationToArthur"),
+            "birth": event_summary(p.get("birth"), &places),
+            "chainTier": effective_chain_tier(p),
+            "confidence": str_field(p, "confidence"),
+            "linkConfidence": str_field(p, "linkConfidence")
+        })
+    };
+
+    deepest.sort_by_key(|(ng, by, _)| (*ng, *by));
+    let mut country_rows: Vec<(String, usize)> = country_counts.into_iter().collect();
+    country_rows.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let mut bottleneck_rows: Vec<(usize, usize, String)> = capped_by
+        .into_iter()
+        .map(|(bid, (tot, s_cnt))| (s_cnt, tot, bid))
+        .collect();
+    bottleneck_rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
+    let top_bottlenecks: Vec<Value> = bottleneck_rows
+        .into_iter()
+        .take(15)
+        .filter_map(|(s_cnt, tot, bid)| {
+            let p = by_id.get(&bid)?;
+            Some(json!({
+                "id": bid,
+                "name": str_field(p, "name"),
+                "gen": p.get("gen"),
+                "quadrant": str_field(p, "quadrant"),
+                "confidence": str_field(p, "confidence"),
+                "linkConfidence": str_field(p, "linkConfidence"),
+                "deeperAncestorsCapped": tot,
+                "individuallySAncestorsCapped": s_cnt
+            }))
+        })
+        .collect();
+
+    json!({
+        "root": { "id": root_id, "name": str_field(root_p, "name"), "gen": root_p.get("gen") },
+        "totalPeopleInSubtree": subtree_ids.len(),
+        "ancestorsAboveRoot": subtree_ids.len().saturating_sub(1),
+        "maxGenReached": max_gen_reached,
+        "effectiveChainTiers": {
+            "L": chain_counts.get("L").copied().unwrap_or(0),
+            "S": chain_counts.get("S").copied().unwrap_or(0),
+            "A": chain_counts.get("A").copied().unwrap_or(0),
+            "B": chain_counts.get("B").copied().unwrap_or(0),
+            "C": chain_counts.get("C").copied().unwrap_or(0),
+            "D": chain_counts.get("D").copied().unwrap_or(0),
+        },
+        "individualTiers": {
+            "L": local_counts.get("L").copied().unwrap_or(0),
+            "S": local_counts.get("S").copied().unwrap_or(0),
+            "A": local_counts.get("A").copied().unwrap_or(0),
+            "B": local_counts.get("B").copied().unwrap_or(0),
+            "C": local_counts.get("C").copied().unwrap_or(0),
+            "D": local_counts.get("D").copied().unwrap_or(0),
+        },
+        "oldestAncestor": oldest_any.map(|(_, p)| mini(p)),
+        "oldestContinuousS": oldest_s.map(|(_, p)| mini(p)),
+        "oldestContinuousAOrBetter": oldest_a.map(|(_, p)| mini(p)),
+        "deepestAncestors": deepest.into_iter().take(10).map(|(_, _, p)| mini(p)).collect::<Vec<_>>(),
+        "countries": country_rows.into_iter().map(|(c, n)| json!({ "country": c, "ancestors": n })).collect::<Vec<_>>(),
+        "topBottlenecks": top_bottlenecks
+    })
+}
+
+fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
+    let quad_filter = input.get("quadrant").and_then(Value::as_str);
+    let max_gen = input.get("max_gen").and_then(Value::as_i64);
+    let target_tier = input.get("target_tier").and_then(Value::as_str).unwrap_or("S");
+    let want_rank = tier_rank(target_tier);
+    let limit = input
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(25)
+        .clamp(1, 100) as usize;
+
+    let by_id = people_index(tree);
+    let mut rows: Vec<(usize, usize, i64, Value)> = Vec::new();
+
+    for (pid, p) in &by_id {
+        if !p.get("isDirect").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        if let Some(qf) = quad_filter
+            && str_field(p, "quadrant") != qf
+        {
+            continue;
+        }
+        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+        if let Some(xg) = max_gen
+            && g > xg
+        {
+            continue;
+        }
+        let local_rank = tier_rank(str_field(p, "confidence"))
+            .min(tier_rank(str_field(p, "linkConfidence")));
+        if local_rank >= want_rank {
+            continue;
+        }
+
+        // Count all ancestors strictly above `pid` and how many of them have local_rank >= want_rank.
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut q: VecDeque<String> = VecDeque::new();
+        for pf in ["fatherId", "motherId"] {
+            if let Some(par) = p.get(pf).and_then(Value::as_str)
+                && !par.is_empty()
+                && seen.insert(par.to_owned())
+            {
+                q.push_back(par.to_owned());
+            }
+        }
+        let mut total_above = 0usize;
+        let mut ready_above = 0usize;
+        while let Some(cur) = q.pop_front() {
+            let Some(cp) = by_id.get(&cur) else {
+                continue;
+            };
+            total_above += 1;
+            let cr = tier_rank(str_field(cp, "confidence"))
+                .min(tier_rank(str_field(cp, "linkConfidence")));
+            if cr >= want_rank {
+                ready_above += 1;
+            }
+            for pf in ["fatherId", "motherId"] {
+                if let Some(par) = cp.get(pf).and_then(Value::as_str)
+                    && !par.is_empty()
+                    && seen.insert(par.to_owned())
+                {
+                    q.push_back(par.to_owned());
+                }
+            }
+        }
+
+        let scans = p.get("documents").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+        rows.push((
+            ready_above,
+            total_above,
+            g,
+            json!({
+                "id": pid,
+                "name": str_field(p, "name"),
+                "gen": g,
+                "quadrant": str_field(p, "quadrant"),
+                "relation": str_field(p, "relationToArthur"),
+                "confidence": str_field(p, "confidence"),
+                "linkConfidence": str_field(p, "linkConfidence"),
+                "chainTier": effective_chain_tier(p),
+                "archivedScans": scans,
+                "primaryRecords": p.pointer("/evidenceSummary/primaryRecords"),
+                "deeperAncestorsAbove": total_above,
+                "alreadyReadyAbove": ready_above
+            }),
+        ));
+    }
+
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
+    let total_bottlenecks = rows.len();
+    json!({
+        "targetTier": target_tier,
+        "totalBottlenecks": total_bottlenecks,
+        "bottlenecks": rows.into_iter().take(limit).map(|(_, _, _, v)| v).collect::<Vec<_>>()
     })
 }
 
@@ -908,8 +1557,8 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
         "totalPeopleConnected": total,
         "bornThere": born_count,
         "diedThere": died_count,
-        "byPlace": place_rows.into_iter().take(15).map(|(pl, n)| json!({ "place": pl, "people": n })).collect::<Vec<_>>(),
-        "people": matched_people.into_iter().take(40).map(|(_, v)| v).collect::<Vec<_>>()
+        "byPlace": place_rows.into_iter().take(25).map(|(pl, n)| json!({ "place": pl, "people": n })).collect::<Vec<_>>(),
+        "people": matched_people.into_iter().take(100).map(|(_, v)| v).collect::<Vec<_>>()
     })
 }
 
@@ -938,6 +1587,15 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    let siblings: Vec<Value> = p
+        .get("siblingIds")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| name_ref(v.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
     let children: Vec<Value> = p
         .get("childIds")
         .and_then(Value::as_array)
@@ -956,10 +1614,12 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
             "quadrant": str_field(p, "quadrant"),
             "relation": str_field(p, "relationToArthur"),
             "isLiving": true,
+            "chainTier": "L",
             "privacyNote": "Living individual: dates and personal contact details are intentionally private.",
             "father": father,
             "mother": mother,
             "spouses": spouses,
+            "siblings": siblings,
             "children": children
         });
     }
@@ -969,11 +1629,12 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .take(12)
+                .take(50)
                 .map(|d| {
                     json!({
                         "archive": str_field(d, "archive"),
-                        "label": str_field(d, "label")
+                        "label": str_field(d, "label"),
+                        "note": str_field(d, "note")
                     })
                 })
                 .collect()
@@ -985,12 +1646,26 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .take(12)
+                .take(50)
                 .map(|s| str_field(s, "label").to_owned())
                 .filter(|s| !s.is_empty())
                 .collect()
         })
         .unwrap_or_default();
+
+    let bottleneck = p
+        .get("chainBottleneckId")
+        .and_then(Value::as_str)
+        .and_then(|bid| find_person(tree, bid))
+        .map(|bp| {
+            json!({
+                "id": str_field(bp, "id"),
+                "name": str_field(bp, "name"),
+                "gen": bp.get("gen"),
+                "confidence": str_field(bp, "confidence"),
+                "linkConfidence": str_field(bp, "linkConfidence")
+            })
+        });
 
     json!({
         "id": str_field(p, "id"),
@@ -1002,14 +1677,17 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
         "birth": event_summary(p.get("birth"), &places),
         "marriage": event_summary(p.get("marriage"), &places),
         "death": event_summary(p.get("death"), &places),
+        "waypoints": p.get("waypoints"),
         "confidence": str_field(p, "confidence"),
         "linkConfidence": str_field(p, "linkConfidence"),
-        "chainTier": str_field(p, "chainTier"),
+        "chainTier": effective_chain_tier(p),
+        "chainBottleneck": bottleneck,
         "evidenceSummary": p.get("evidenceSummary"),
         "bio": str_field(p, "bio"),
         "father": father,
         "mother": mother,
         "spouses": spouses,
+        "siblings": siblings,
         "children": children,
         "documents": docs,
         "sources": sources,
@@ -1031,9 +1709,11 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
     let mut living = 0usize;
     let mut max_gen = 0i64;
     let mut tiers: HashMap<&str, usize> = HashMap::new();
+    let mut chain_tiers: HashMap<&str, usize> = HashMap::new();
     let mut with_docs = 0usize;
     let mut total_doc_links = 0usize;
     let mut earliest: Option<(i64, String, String)> = None;
+    let mut earliest_s: Option<(i64, i64, String, String)> = None;
 
     for p in &people {
         if let Some(qf) = quad_filter
@@ -1049,11 +1729,12 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
         if is_l {
             living += 1;
         }
-        if let Some(g) = p.get("gen").and_then(Value::as_i64) {
-            max_gen = max_gen.max(g);
-        }
+        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+        max_gen = max_gen.max(g);
         let c = str_field(p, "confidence");
         *tiers.entry(c).or_insert(0) += 1;
+        let ct = effective_chain_tier(p);
+        *chain_tiers.entry(ct).or_insert(0) += 1;
         let dc = p
             .get("documents")
             .and_then(Value::as_array)
@@ -1064,14 +1745,23 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
             total_doc_links += dc;
         }
         if !is_l
-            && let Some(by) = p.pointer("/birth/year").and_then(Value::as_i64)
-            && earliest.as_ref().is_none_or(|e| by < e.0)
+            && let Some(by) = approx_birth_year(p)
         {
-            earliest = Some((
-                by,
-                str_field(p, "id").to_owned(),
-                str_field(p, "name").to_owned(),
-            ));
+            if earliest.as_ref().is_none_or(|e| by < e.0) {
+                earliest = Some((
+                    by,
+                    str_field(p, "id").to_owned(),
+                    str_field(p, "name").to_owned(),
+                ));
+            }
+            if ct == "S" && earliest_s.as_ref().is_none_or(|e| by < e.0) {
+                earliest_s = Some((
+                    by,
+                    g,
+                    str_field(p, "id").to_owned(),
+                    str_field(p, "name").to_owned(),
+                ));
+            }
         }
     }
 
@@ -1081,7 +1771,15 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
         "directAncestors": direct,
         "livingPeople": living,
         "maxGen": max_gen,
-        "confidenceTiers": {
+        "effectiveChainTiers": {
+            "L": chain_tiers.get("L").copied().unwrap_or(0),
+            "S": chain_tiers.get("S").copied().unwrap_or(0),
+            "A": chain_tiers.get("A").copied().unwrap_or(0),
+            "B": chain_tiers.get("B").copied().unwrap_or(0),
+            "C": chain_tiers.get("C").copied().unwrap_or(0),
+            "D": chain_tiers.get("D").copied().unwrap_or(0),
+        },
+        "individualConfidenceTiers": {
             "L": tiers.get("L").copied().unwrap_or(0),
             "S": tiers.get("S").copied().unwrap_or(0),
             "A": tiers.get("A").copied().unwrap_or(0),
@@ -1091,7 +1789,9 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
         },
         "peopleWithArchivedScans": with_docs,
         "archivedScanLinks": total_doc_links,
+        "uniqueDocuments": tree.pointer("/meta/uniqueDocuments"),
         "earliestBirth": earliest.map(|(y, id, name)| json!({ "year": y, "id": id, "name": name })),
+        "oldestContinuousS": earliest_s.map(|(y, g, id, name)| json!({ "year": y, "gen": g, "id": id, "name": name })),
         "quadrants": tree.get("quadrants")
     })
 }
@@ -1377,5 +2077,36 @@ mod tests {
         assert_eq!(r.person_name, "Kiyomi T. Joyce");
         assert!(dir.join("uploads").join(format!("submission_{}.json", r.id)).exists());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn trace_line_analyze_ancestry_and_bottlenecks_work() {
+        let tree = json!({
+            "meta": { "maxGen": 3, "uniqueDocuments": 5 },
+            "places": [{ "id": "uk", "name": "London", "country": "UK" }],
+            "people": [
+                { "id": "arthur_cleary", "name": "Arthur", "gen": 0, "quadrant": "root", "isDirect": true, "isLiving": true, "confidence": "L", "linkConfidence": "L", "chainTier": "L", "fatherId": "p1" },
+                { "id": "p1", "name": "Parent", "gen": 1, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "fatherId": "p2", "birth": { "year": 1950, "placeId": "uk" }, "documents": [{}, {}] },
+                { "id": "p2", "name": "Bottleneck", "gen": 2, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "A", "linkConfidence": "A", "chainTier": "A", "fatherId": "p3", "birth": { "year": 1920, "placeId": "uk" } },
+                { "id": "p3", "name": "Deep S", "gen": 3, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "A", "chainBottleneckId": "p2", "birth": { "year": 1880, "placeId": "uk" }, "documents": [{}, {}] }
+            ]
+        });
+
+        let line = tool_trace_line(&tree, &json!({ "person_id": "p3" }));
+        assert_eq!(line["connected"], true);
+        assert_eq!(line["continuousTier"], "A");
+        assert_eq!(line["isContinuousS"], false);
+        assert_eq!(line["bottlenecksBelowS"].as_array().unwrap().len(), 1);
+        assert_eq!(line["bottlenecksBelowS"][0]["id"], "p2");
+
+        let analysis = tool_analyze_ancestry(&tree, &json!({}));
+        assert_eq!(analysis["oldestContinuousS"]["id"], "p1");
+        assert_eq!(analysis["oldestAncestor"]["id"], "p3");
+        assert_eq!(analysis["topBottlenecks"][0]["id"], "p2");
+        assert_eq!(analysis["topBottlenecks"][0]["individuallySAncestorsCapped"], 1);
+
+        let bns = tool_find_bottlenecks(&tree, &json!({ "target_tier": "S" }));
+        assert_eq!(bns["bottlenecks"][0]["id"], "p2");
+        assert_eq!(bns["bottlenecks"][0]["alreadyReadyAbove"], 1);
     }
 }
