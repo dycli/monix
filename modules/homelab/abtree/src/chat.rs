@@ -14,7 +14,7 @@ use crate::store::{NewSubmission, Store};
 
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const MAX_TOOL_ROUNDS: usize = 6;
+const MAX_TOOL_ROUNDS: usize = 10;
 const MAX_HISTORY_MESSAGES: usize = 20;
 const MAX_USER_MSG_CHARS: usize = 4_000;
 const MAX_IMAGE_BASE64_BYTES: usize = 2_200_000;
@@ -390,6 +390,7 @@ Strict rules:
 - **Ground every fact in tools.** Never guess or invent dates, places, parents, or documents that aren't returned by `search_people`, `get_person`, `get_tree_overview`, or `get_open_questions`.
 - **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Kiyomi T. Joyce|q2-kiyomi-tachikawa-joyce]]`). The page turns those into clickable buttons that jump straight to that person.
 - **Confidence tiers (explain simply when asked):**
+  - **L (Living):** Living family member confirmed first-hand; dates and documents intentionally private.
   - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans.
   - **Tier A:** Proven by an original vital certificate, church register, or official record.
   - **Tier B:** Backed by a census or index, still waiting on the original certificate scan.
@@ -409,10 +410,20 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "query": { "type": "string", "description": "Search words (name, surname, town, country, year, or keyword)" },
                     "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "Optional branch filter" },
-                    "tier": { "type": "string", "enum": ["S", "A", "B", "C", "D"], "description": "Optional confidence tier filter" },
-                    "limit": { "type": "integer", "description": "Max results (default 10, max 20)" }
+                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Optional confidence tier filter" },
+                    "limit": { "type": "integer", "description": "Max results (default 15, max 40)" }
                 },
                 "required": ["query"]
+            }
+        },
+        {
+            "name": "count_by_origin",
+            "description": "Count and list every ancestor connected to a country, region, state, or town (checking birth, marriage, death, and life waypoints across the ENTIRE tree with exact counts). Use this for any 'how many Canadians/Italians/Irish/Sicilians/etc.' or 'who lived in X' question. Omit query to get counts for every country in the tree.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Optional country, region, state, or town (e.g. Canada, Sicily, Ireland, Missouri, Japan). Leave empty for all countries." }
+                }
             }
         },
         {
@@ -476,6 +487,7 @@ fn execute_tool(
 ) -> Value {
     match name {
         "search_people" => tool_search_people(tree, input),
+        "count_by_origin" => tool_count_by_origin(tree, input),
         "get_person" => tool_get_person(tree, input),
         "get_tree_overview" => tool_get_overview(tree, input),
         "get_open_questions" => tool_get_open_questions(tree, input),
@@ -616,7 +628,24 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                     .unwrap_or_default()
             };
 
-            let hay = format!("{name} {maiden} {rel} {b_place} {d_place} {b_yr} {bio}");
+            let wp_places = if is_living {
+                String::new()
+            } else {
+                p.get("waypoints")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|w| w.get("placeId").and_then(Value::as_str))
+                            .filter_map(|pid| places.get(pid))
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_default()
+                    .to_lowercase()
+            };
+
+            let hay = format!("{name} {maiden} {rel} {b_place} {d_place} {wp_places} {b_yr} {bio}");
             if !tokens.is_empty() && !tokens.iter().all(|t| hay.contains(t)) {
                 continue;
             }
@@ -685,6 +714,173 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         "totalMatches": total_matches,
         "shown": matches.len(),
         "matches": matches
+    })
+}
+
+fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
+    let raw_q = input
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+
+    fn norm_origin(raw: &str) -> &str {
+        match raw {
+            "canadian" | "canadians" => "canada",
+            "italian" | "italians" => "italy",
+            "sicilian" | "sicilians" => "sicily",
+            "calabrian" | "calabrians" => "calabria",
+            "german" | "germans" => "germany",
+            "irish" => "ireland",
+            "scottish" | "scots" => "scotland",
+            "english" => "england",
+            "japanese" => "japan",
+            "chinese" => "china",
+            "jamaican" | "jamaicans" => "jamaica",
+            "american" | "americans" => "usa",
+            other => other,
+        }
+    }
+
+    let mut place_info: HashMap<String, (String, String)> = HashMap::new();
+    if let Some(places) = tree.get("places").and_then(Value::as_array) {
+        for pl in places {
+            if let Some(id) = pl.get("id").and_then(Value::as_str) {
+                let name = str_field(pl, "name").to_owned();
+                let country = str_field(pl, "country").to_owned();
+                place_info.insert(id.to_owned(), (name, country));
+            }
+        }
+    }
+
+    let people = tree
+        .get("people")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    if raw_q.is_empty() {
+        let mut by_country: HashMap<String, usize> = HashMap::new();
+        for p in &people {
+            if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+                continue;
+            }
+            let mut seen_c: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
+                if let Some(pid) = p.pointer(ptr).and_then(Value::as_str)
+                    && let Some((_, c)) = place_info.get(pid)
+                    && !c.is_empty()
+                {
+                    seen_c.insert(c.clone());
+                }
+            }
+            if let Some(wps) = p.get("waypoints").and_then(Value::as_array) {
+                for w in wps {
+                    if let Some(pid) = w.get("placeId").and_then(Value::as_str)
+                        && let Some((_, c)) = place_info.get(pid)
+                        && !c.is_empty()
+                    {
+                        seen_c.insert(c.clone());
+                    }
+                }
+            }
+            for c in seen_c {
+                *by_country.entry(c).or_insert(0) += 1;
+            }
+        }
+        let mut rows: Vec<(String, usize)> = by_country.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1));
+        return json!({
+            "countries": rows.into_iter().map(|(c, n)| json!({ "country": c, "people": n })).collect::<Vec<_>>()
+        });
+    }
+
+    let tokens: Vec<&str> = raw_q
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(norm_origin)
+        .collect();
+
+    let place_matches = |pid: Option<&str>| -> Option<String> {
+        let pid = pid?;
+        let (name, country) = place_info.get(pid)?;
+        let hay = format!("{name} {country}").to_lowercase();
+        if tokens.iter().all(|t| hay.contains(t)) {
+            Some(name.clone())
+        } else {
+            None
+        }
+    };
+
+    let mut born_count = 0usize;
+    let mut died_count = 0usize;
+    let mut matched_people: Vec<(i64, Value)> = Vec::new();
+    let mut by_place: HashMap<String, usize> = HashMap::new();
+
+    for p in &people {
+        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let b_match = place_matches(p.pointer("/birth/placeId").and_then(Value::as_str));
+        let m_match = place_matches(p.pointer("/marriage/placeId").and_then(Value::as_str));
+        let d_match = place_matches(p.pointer("/death/placeId").and_then(Value::as_str));
+        let mut wp_match: Option<String> = None;
+        if let Some(wps) = p.get("waypoints").and_then(Value::as_array) {
+            for w in wps {
+                if let Some(m) = place_matches(w.get("placeId").and_then(Value::as_str)) {
+                    wp_match = Some(m);
+                    break;
+                }
+            }
+        }
+        if b_match.is_none() && m_match.is_none() && d_match.is_none() && wp_match.is_none() {
+            continue;
+        }
+        if b_match.is_some() {
+            born_count += 1;
+        }
+        if d_match.is_some() {
+            died_count += 1;
+        }
+        let best_place = b_match
+            .clone()
+            .or_else(|| d_match.clone())
+            .or_else(|| m_match.clone())
+            .or(wp_match)
+            .unwrap_or_default();
+        if !best_place.is_empty() {
+            *by_place.entry(best_place.clone()).or_insert(0) += 1;
+        }
+        let generation = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+        matched_people.push((
+            generation,
+            json!({
+                "id": str_field(p, "id"),
+                "name": str_field(p, "name"),
+                "gen": generation,
+                "quadrant": str_field(p, "quadrant"),
+                "relation": str_field(p, "relationToArthur"),
+                "bornThere": b_match.is_some(),
+                "diedThere": d_match.is_some(),
+                "place": best_place,
+                "confidence": str_field(p, "confidence")
+            }),
+        ));
+    }
+
+    matched_people.sort_by_key(|(g, _)| *g);
+    let total = matched_people.len();
+    let mut place_rows: Vec<(String, usize)> = by_place.into_iter().collect();
+    place_rows.sort_by(|a, b| b.1.cmp(&a.1));
+
+    json!({
+        "query": raw_q,
+        "totalPeopleConnected": total,
+        "bornThere": born_count,
+        "diedThere": died_count,
+        "byPlace": place_rows.into_iter().take(15).map(|(pl, n)| json!({ "place": pl, "people": n })).collect::<Vec<_>>(),
+        "people": matched_people.into_iter().take(40).map(|(_, v)| v).collect::<Vec<_>>()
     })
 }
 
@@ -857,6 +1053,7 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
         "livingPeople": living,
         "maxGen": max_gen,
         "confidenceTiers": {
+            "L": tiers.get("L").copied().unwrap_or(0),
             "S": tiers.get("S").copied().unwrap_or(0),
             "A": tiers.get("A").copied().unwrap_or(0),
             "B": tiers.get("B").copied().unwrap_or(0),
