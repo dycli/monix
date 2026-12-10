@@ -10,58 +10,73 @@
   flake.nixosModules.lab = self.nixosModules.abtree;
   flake.nixosModules.abtree =
     {
+      config,
       lib,
       pkgs,
       ...
     }:
     let
-      inherit (lib.lists) singleton;
+      inherit (lib.lists) optional singleton;
       inherit (lib.meta) getExe;
+      inherit (lib.options) mkOption;
+      inherit (lib) types;
       inherit (lib.ship) fences topology;
 
+      cfg = config.abtree;
       port = 8982;
       siteDir = "/var/lib/labs/arthur-tree";
       abtree = lib.ship.rustTool pkgs { src = ./abtree; };
     in
     {
-      shipProxy.routes.abtree = {
-        inherit port;
-        proxyExtra = ''
-          client_max_body_size 30m;
-        '';
+      options.abtree.anthropicKeyFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Host path to the Anthropic API key passed to abtree via systemd LoadCredential.";
       };
 
-      users.users.abtree = {
-        isSystemUser = true;
-        group = "abtree";
-        # /var/lib/labs is 2750 bridge:nginx; joining nginx grants read access to the atlas.
-        extraGroups = singleton "nginx";
-      };
-      users.groups.abtree.members = singleton topology.seat.user;
-
-      systemd.services.abtree = {
-        description = "Password-gated family tree gateway and contribution inbox";
-        wantedBy = singleton "multi-user.target";
-        after = singleton "network-online.target";
-        wants = singleton "network-online.target";
-        environment = {
-          ABTREE_LISTEN = "127.0.0.1:${toString port}";
-          ABTREE_STATE = "%S/abtree";
-          ABTREE_SITE_DIR = siteDir;
+      config = {
+        shipProxy.routes.abtree = {
+          inherit port;
+          proxyExtra = ''
+            client_max_body_size 30m;
+          '';
         };
-        serviceConfig = lib.ship.hardened.tenant // {
-          User = "abtree";
-          Group = "abtree";
-          StateDirectory = "abtree";
-          StateDirectoryMode = "0750";
-          ReadOnlyPaths = singleton siteDir;
-          ExecStart = getExe abtree;
-          Restart = "on-failure";
-          SocketBindDeny = "any";
-          SocketBindAllow = singleton "tcp:${toString port}";
-          # Nginx on loopback and Claude API over public HTTPS; LAN and tailnet stay shut.
-          IPAddressAllow = fences.loopback;
-          IPAddressDeny = fences.internetOnlyDeny;
+
+        users.users.abtree = {
+          isSystemUser = true;
+          group = "abtree";
+          # /var/lib/labs is 2750 bridge:nginx; joining nginx grants read access to the atlas.
+          extraGroups = singleton "nginx";
+        };
+        users.groups.abtree.members = singleton topology.seat.user;
+
+        systemd.services.abtree = {
+          description = "Password-gated family tree gateway and contribution inbox";
+          wantedBy = singleton "multi-user.target";
+          after = singleton "network-online.target";
+          wants = singleton "network-online.target";
+          environment = {
+            ABTREE_LISTEN = "127.0.0.1:${toString port}";
+            ABTREE_STATE = "%S/abtree";
+            ABTREE_SITE_DIR = siteDir;
+          };
+          serviceConfig = lib.ship.hardened.tenant // {
+            User = "abtree";
+            Group = "abtree";
+            StateDirectory = "abtree";
+            StateDirectoryMode = "0750";
+            ReadOnlyPaths = singleton siteDir;
+            LoadCredential = optional (
+              cfg.anthropicKeyFile != null
+            ) "anthropic-key:${cfg.anthropicKeyFile}";
+            ExecStart = getExe abtree;
+            Restart = "on-failure";
+            SocketBindDeny = "any";
+            SocketBindAllow = singleton "tcp:${toString port}";
+            # Nginx on loopback and Claude API over public HTTPS; LAN and tailnet stay shut.
+            IPAddressAllow = fences.loopback;
+            IPAddressDeny = fences.internetOnlyDeny;
+          };
         };
       };
     };

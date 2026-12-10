@@ -599,6 +599,8 @@
           subnet = "192.168.30.0/24";
         };
 
+        abtree.anthropicKeyFile = config.secrets.suki-claude-key.path;
+
         # Advertised tailnet exit node; "server" enables the forwarding
         # sysctls. Devices opt in per network from the client.
         services.tailscale.useRoutingFeatures = "server";

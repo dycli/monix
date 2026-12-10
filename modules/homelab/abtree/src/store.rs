@@ -451,9 +451,24 @@ impl Store {
     }
 
     pub fn get_ai_secret(&self) -> Result<(Option<String>, String)> {
+        let cred_file_key = || -> Option<String> {
+            let path = std::env::var("ABTREE_ANTHROPIC_KEY_FILE")
+                .ok()
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var("CREDENTIALS_DIRECTORY")
+                        .ok()
+                        .map(|d| PathBuf::from(d).join("anthropic-key"))
+                })?;
+            fs::read_to_string(path)
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        };
         let key = self
             .get_setting("anthropic_api_key")?
             .filter(|k| !k.trim().is_empty())
+            .or_else(cred_file_key)
             .or_else(|| {
                 std::env::var("ANTHROPIC_API_KEY")
                     .ok()
