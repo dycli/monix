@@ -242,6 +242,7 @@
             # which owns /var/lib/libri-gateway; served add-ons enforce --peer-uid.
             uid = 953;
             gid = 940;
+            desktopVncSocket = "/run/libri-desktop/vnc.sock";
           };
 
           a2a = {
@@ -319,6 +320,13 @@
             layout = {
               enable = true;
               environment.LIBRI_LAYOUT_STATE = "/var/lib/libri-core/layout";
+            };
+            desktop = {
+              enable = true;
+              environment = {
+                LIBRI_DESKTOP_STATE_DIR = "/var/lib/libri-core/desktop";
+                LIBRI_DESKTOP_OUTPUT = "HEADLESS-1";
+              };
             };
             ui.enable = true;
             a2a = {
