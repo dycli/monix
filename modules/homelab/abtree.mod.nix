@@ -71,9 +71,7 @@
             StateDirectoryMode = "0750";
             UMask = "0027";
             ReadOnlyPaths = singleton siteDir;
-            LoadCredential = optional (
-              cfg.anthropicKeyFile != null
-            ) "anthropic-key:${cfg.anthropicKeyFile}";
+            LoadCredential = optional (cfg.anthropicKeyFile != null) "anthropic-key:${cfg.anthropicKeyFile}";
             ExecStart = getExe abtree;
             Restart = "on-failure";
             SocketBindDeny = "any";
