@@ -83,6 +83,7 @@
         "layout"
         "ui"
         "computer"
+        "desktop"
       ];
 
       # Add-ons that also serve HTTP over a Unix socket to a gateway.
@@ -93,6 +94,7 @@
         "files"
         "speech"
         "layout"
+        "desktop"
       ];
 
       # The web view ships in the deployed build beside the gateway, so the two
@@ -526,6 +528,11 @@
                 default = null;
                 description = "Optional static numeric GID for the gateway group.";
               };
+              desktopVncSocket = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Optional Unix socket path of the desktop VNC/RFB server (`LIBRI_GATEWAY_DESKTOP_VNC_SOCKET`).";
+              };
             };
 
             a2a = {
@@ -930,6 +937,11 @@
                   ConditionPathExists = addonCredentials addonName;
                 };
                 environment = addonEnvironment addonName;
+                path = optionals (addonName == "desktop") [
+                  pkgs.sway
+                  pkgs.grim
+                  pkgs.wtype
+                ];
                 serviceConfig = lib.ship.hardened.tenant // {
                   User = assistant.user;
                   # The gateway's group reaches the 0660 socket; no one else does.
@@ -1322,6 +1334,9 @@
                   }
                   // optionalAttrs (gw.uiMode == "simple") {
                     LIBRI_GATEWAY_UI_MODE = "simple";
+                  }
+                  // optionalAttrs (gw.desktopVncSocket != null) {
+                    LIBRI_GATEWAY_DESKTOP_VNC_SOCKET = gw.desktopVncSocket;
                   };
                 serviceConfig = lib.ship.hardened.tenant // {
                   User = gw.user;
