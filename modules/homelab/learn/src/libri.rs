@@ -1,13 +1,14 @@
 //! Unix-socket HTTP/1.1 client to `libri-core` (`client.sock`) so `learn.su.is`
 //! renders and interacts with the exact same `Tutor` session as Libri desktop
-//! and mobile, including live SSE streaming.
+//! and mobile, including live NDJSON -> SSE streaming.
 
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use futures_util::TryStreamExt;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -171,20 +172,41 @@ impl LibriBridge {
 
     pub async fn history(&self, session_id: &str) -> Result<Value, String> {
         let encoded = encode_query(session_id);
-        let path = format!("/v1/events?session={encoded}&limit=160&deltas=false");
+        // Fetch the newest 160 events up to the current log head using `before`.
+        let head_cursor = match self
+            .request_json(Method::GET, &format!("/v1/sessions/{encoded}"), None, false)
+            .await
+        {
+            Ok((200..=299, raw)) => serde_json::from_str::<Value>(&raw)
+                .ok()
+                .and_then(|v| v["cursor"].as_str().map(str::to_string)),
+            _ => None,
+        };
+        let before = head_cursor
+            .as_deref()
+            .and_then(|c| c.parse::<u64>().ok())
+            .map(|n| format!("{:012}", n.saturating_add(1)))
+            .unwrap_or_else(|| "999999999999".into());
+
+        let path = format!(
+            "/v1/events?session={encoded}&before={}&limit=160&deltas=false",
+            encode_query(&before)
+        );
         let (status, raw) = self.request_json(Method::GET, &path, None, false).await?;
         if status >= 300 {
             return Err(format!("GET {path} -> {status}: {raw}"));
         }
         let mut events = Vec::new();
-        let mut cursor = String::new();
+        let mut cursor = head_cursor.unwrap_or_default();
         for line in raw.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
             if let Ok(ev) = serde_json::from_str::<Value>(trimmed) {
-                if let Some(c) = ev.get("cursor").and_then(|v| v.as_str()) {
+                if let Some(c) = ev.get("cursor").and_then(|v| v.as_str())
+                    && c > cursor.as_str()
+                {
                     cursor = c.to_string();
                 }
                 events.push(ev);
@@ -225,7 +247,9 @@ impl LibriBridge {
         Ok(serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "ok": true })))
     }
 
-    /// Streams `/v1/events` SSE directly from `libri-core` for the requested session.
+    /// Follows `/v1/events?follow=true` NDJSON from `libri-core` and reshapes
+    /// each line into standard Server-Sent Events (`id:` + `data:`) with
+    /// periodic keepalives for browser `EventSource`.
     pub async fn stream_events(&self, session_id: &str, since: Option<&str>) -> Response {
         let Some(token) = self.read_token() else {
             return (
@@ -256,7 +280,10 @@ impl LibriBridge {
             let _ = conn.await;
         });
 
-        let mut path = format!("/v1/events?session={}", encode_query(session_id));
+        let mut path = format!(
+            "/v1/events?session={}&follow=true",
+            encode_query(session_id)
+        );
         if let Some(c) = since
             && !c.trim().is_empty()
         {
@@ -269,7 +296,7 @@ impl LibriBridge {
             .uri(&path)
             .header(header::HOST, "localhost")
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .header(header::ACCEPT, "text/event-stream")
+            .header(header::ACCEPT, "application/x-ndjson")
             .body(Full::new(Bytes::new()))
         {
             Ok(r) => r,
@@ -291,22 +318,49 @@ impl LibriBridge {
             return (code, "libri-core refused event stream").into_response();
         }
 
-        let data_stream = resp
-            .into_body()
-            .into_data_stream()
-            .map_err(|e| std::io::Error::other(e.to_string()));
-        let mut out = Response::new(Body::from_stream(data_stream));
-        *out.status_mut() = StatusCode::OK;
-        out.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/event-stream; charset=utf-8"),
-        );
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(64);
+        let mut upstream = resp.into_body();
+        tokio::spawn(async move {
+            let mut buf = String::new();
+            while let Some(frame_res) = upstream.frame().await {
+                let Ok(frame) = frame_res else {
+                    break;
+                };
+                let Ok(chunk) = frame.into_data() else {
+                    continue;
+                };
+                buf.push_str(&String::from_utf8_lossy(&chunk));
+                while let Some(nl) = buf.find('\n') {
+                    let line = buf[..nl].trim().to_string();
+                    buf.drain(..=nl);
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let mut ev = Event::default().data(line.clone());
+                    if let Ok(parsed) = serde_json::from_str::<Value>(&line)
+                        && let Some(cursor) = parsed.get("cursor").and_then(|v| v.as_str())
+                    {
+                        ev = ev.id(cursor);
+                    }
+                    if tx.send(Ok(ev)).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+
+        let sse_stream = futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx));
+        let mut out = Sse::new(sse_stream)
+            .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+            .into_response();
         out.headers_mut().insert(
             header::CACHE_CONTROL,
-            HeaderValue::from_static("no-cache, no-transform"),
+            axum::http::HeaderValue::from_static("no-cache, no-transform"),
         );
-        out.headers_mut()
-            .insert("X-Accel-Buffering", HeaderValue::from_static("no"));
+        out.headers_mut().insert(
+            "X-Accel-Buffering",
+            axum::http::HeaderValue::from_static("no"),
+        );
         out
     }
 

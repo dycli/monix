@@ -941,6 +941,11 @@ function applyLibriEvent(ev) {
   if (!ev || typeof ev !== "object") return;
   if (ev.cursor) state.cursor = ev.cursor;
   const t = ev.type;
+  if (t === "session.updated" && ev.record) {
+    state.tutorBusy = ev.record.state === "running";
+    setTutorStatus(state.tutorBusy ? "Thinking…" : "Live", state.tutorBusy ? "busy" : "live");
+    return;
+  }
   if (t === "turn.started") {
     state.tutorBusy = true;
     setTutorStatus("Thinking…", "busy");
@@ -1025,6 +1030,9 @@ async function connectTutorSession(sessionId) {
     const url = `/api/tutor/events?session=${encodeURIComponent(sessionId)}${state.cursor ? "&since=" + encodeURIComponent(state.cursor) : ""}`;
     const es = new EventSource(url);
     state.tutorEs = es;
+    es.onopen = () => {
+      setTutorStatus(state.tutorBusy ? "Thinking…" : "Live", state.tutorBusy ? "busy" : "live");
+    };
     es.onmessage = e => {
       try { applyLibriEvent(JSON.parse(e.data)); } catch {}
     };
