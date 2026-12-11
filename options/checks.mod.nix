@@ -19,6 +19,13 @@
       # Check name → crate directory and the tools its tests shell out to.
       crates = {
         endgrain.path = "modules/web/endgrain";
+        learn = {
+          path = "modules/homelab/learn";
+          tools = [
+            pkgs.python3
+            pkgs.jdk21_headless
+          ];
+        };
         money.path = "modules/homelab/money";
         news.path = "modules/homelab/news";
       };

@@ -1,0 +1,651 @@
+//! Stateless Streamable HTTP MCP server at `/mcp` on `LEARN_MCP_LISTEN`.
+//! Mirrors Water's `news`/`money` MCP pattern so Tutor (and Bridge) can inspect
+//! live editor drafts and run output, focus items, push new labs/quizzes/rubrics,
+//! run tests, and track skill mastery and course progress on `learn.su.is`.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Json, Response};
+use serde_json::{Value, json};
+
+use crate::App;
+use crate::runner;
+use crate::store::{ItemFile, RubricCriterion, Store, TestCaseSpec, UpsertItemInput};
+
+const VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+
+pub async fn post(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
+        return Json(error(Value::Null, -32700, "parse error")).into_response();
+    };
+    match answer(&app, &msg).await {
+        Some(v) => Json(v).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+async fn answer(app: &Arc<App>, msg: &Value) -> Option<Value> {
+    let id = msg.get("id").cloned()?;
+    let method = msg["method"].as_str()?;
+    let params = &msg["params"];
+    let result = match method {
+        "initialize" => Ok(initialize(params)),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => Ok(call_tool(app, params).await),
+        _ => Err(format!("no method {method}")),
+    };
+    Some(match result {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err(m) => error(id, -32601, &m),
+    })
+}
+
+fn initialize(params: &Value) -> Value {
+    let asked = params["protocolVersion"].as_str().unwrap_or("");
+    let version = if VERSIONS.contains(&asked) {
+        asked
+    } else {
+        VERSIONS[VERSIONS.len() - 1]
+    };
+    json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": {} },
+        "serverInfo": { "name": "learn", "version": env!("CARGO_PKG_VERSION") }
+    })
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "learn_state",
+            "description": "Snapshot of learn.su.is: active track, course, item, live code drafts or quiz answer, latest compiler/test output with diffs, skill mastery map, and coach note. Call this first when coaching on learn.su.is.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "course": { "type": "string", "description": "Optional course code (e.g. D286) to inspect instead of the active one." },
+                    "item": { "type": "string", "description": "Optional item slug (e.g. lab04) to inspect." }
+                }
+            }
+        },
+        {
+            "name": "learn_list",
+            "description": "List tracks, courses (with status and credits), and items (with pass status) in learn.su.is.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "track": { "type": "string", "description": "Optional track slug (defaults to active track)." },
+                    "course": { "type": "string", "description": "Optional course code to include all items for." }
+                }
+            }
+        },
+        {
+            "name": "learn_focus",
+            "description": "Steer the learn.su.is workspace live: switch active track/course/item and/or set the Coach Note banner shown above the workbench.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "track": { "type": "string" },
+                    "course": { "type": "string" },
+                    "item": { "type": "string" },
+                    "coach_note": { "type": "string", "description": "Short live coaching direction banner (empty string clears it)." }
+                }
+            }
+        },
+        {
+            "name": "learn_upsert_item",
+            "description": "Create or update a study item (code lab, quiz drill, rubric checklist, or study note) in any course on learn.su.is, optionally focusing it immediately.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["course", "slug", "title", "kind", "prompt_md"],
+                "properties": {
+                    "track": { "type": "string" },
+                    "course": { "type": "string", "description": "Course code (e.g. D286, C959)." },
+                    "slug": { "type": "string", "description": "Unique slug within course (e.g. drill-scanner-1)." },
+                    "num": { "type": "string" },
+                    "short_label": { "type": "string" },
+                    "title": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["code", "quiz", "rubric", "note"] },
+                    "language": { "type": "string", "enum": ["java", "python", "bash"] },
+                    "skill": { "type": "string" },
+                    "prompt_md": { "type": "string" },
+                    "main_class": { "type": "string" },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "editable", "content"],
+                            "properties": {
+                                "name": { "type": "string" },
+                                "editable": { "type": "boolean" },
+                                "content": { "type": "string" }
+                            }
+                        }
+                    },
+                    "tests": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "input", "expected"],
+                            "properties": {
+                                "name": { "type": "string" },
+                                "input": { "type": "string" },
+                                "expected": { "type": "string" }
+                            }
+                        }
+                    },
+                    "rubric": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["id", "title"],
+                            "properties": {
+                                "id": { "type": "string" },
+                                "title": { "type": "string" },
+                                "detail": { "type": "string" },
+                                "done": { "type": "boolean" },
+                                "note": { "type": "string" }
+                            }
+                        }
+                    },
+                    "sort_order": { "type": "integer" },
+                    "focus": { "type": "boolean", "description": "Focus this item immediately on learn.su.is." },
+                    "coach_note": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "learn_run",
+            "description": "Compile and run tests (or custom stdin) for the active or named code item using the real OpenJDK 21 / Python / Bash runner, recording the result live to learn.su.is.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "course": { "type": "string" },
+                    "item": { "type": "string" },
+                    "mode": { "type": "string", "enum": ["test", "run"] },
+                    "stdin": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "learn_update_progress",
+            "description": "Update Socratic skill mastery (0-5 + note), mark an item passed/unpassed, or update a course's status (active|queued|completed).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "course": { "type": "string" },
+                    "course_status": { "type": "string", "enum": ["active", "queued", "completed"] },
+                    "item": { "type": "string" },
+                    "passed": { "type": "boolean" },
+                    "skills": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "level"],
+                            "properties": {
+                                "name": { "type": "string" },
+                                "level": { "type": "integer", "minimum": 0, "maximum": 5 },
+                                "note": { "type": "string" }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "name": "learn_upsert_course",
+            "description": "Create or update a learning track and/or course on learn.su.is so the platform can expand to any new topic beyond WGU.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["track_slug"],
+                "properties": {
+                    "track_slug": { "type": "string" },
+                    "track_title": { "type": "string" },
+                    "track_subtitle": { "type": "string" },
+                    "goal_text": { "type": "string" },
+                    "target_date": { "type": "string" },
+                    "progress_total": { "type": "integer" },
+                    "progress_unit": { "type": "string" },
+                    "course_code": { "type": "string" },
+                    "course_title": { "type": "string" },
+                    "course_kind": { "type": "string", "enum": ["coding", "oa", "pa", "math", "general"] },
+                    "credits": { "type": "integer" },
+                    "status": { "type": "string", "enum": ["active", "queued", "completed"] },
+                    "summary": { "type": "string" }
+                }
+            }
+        }
+    ])
+}
+
+async fn call_tool(app: &Arc<App>, params: &Value) -> Value {
+    let name = params["name"].as_str().unwrap_or("");
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+
+    let outcome: Result<Value, String> = match name {
+        "learn_state" => handle_state(app, &args).await,
+        "learn_list" => handle_list(app, &args).await,
+        "learn_focus" => handle_focus(app, &args).await,
+        "learn_upsert_item" => handle_upsert_item(app, &args).await,
+        "learn_run" => handle_run(app, &args).await,
+        "learn_update_progress" => handle_update_progress(app, &args).await,
+        "learn_upsert_course" => handle_upsert_course(app, &args).await,
+        _ => Err(format!("unknown tool: {name}")),
+    };
+
+    match outcome {
+        Ok(val) => json!({
+            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string()) }],
+            "isError": false
+        }),
+        Err(err) => json!({
+            "content": [{ "type": "text", "text": err }],
+            "isError": true
+        }),
+    }
+}
+
+async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let snap = store.snapshot()?;
+        let course_arg = args["course"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let item_arg = args["item"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let target_course = if let Some(code) = course_arg {
+            store.get_course_by_code(code)?
+        } else {
+            snap["active_course"]
+                .as_object()
+                .and_then(|o| o.get("code"))
+                .and_then(|v| v.as_str())
+                .and_then(|c| store.get_course_by_code(c).ok().flatten())
+        };
+
+        let target_item = if let Some(ref c) = target_course {
+            if let Some(slug) = item_arg {
+                store.get_item_by_slug(c.id, slug)?
+            } else {
+                let active_slug = store.get_kv("active_item")?.unwrap_or_default();
+                store.get_item_by_slug(c.id, &active_slug)?.or_else(|| {
+                    store
+                        .list_items(c.id)
+                        .ok()
+                        .and_then(|v| v.into_iter().next())
+                })
+            }
+        } else {
+            None
+        };
+
+        let (merged_files, latest_run) = if let Some(ref it) = target_item {
+            (Some(store.merged_files(it)?), store.latest_run(it.id)?)
+        } else {
+            (None, None)
+        };
+
+        let skills = if let Some(ref c) = target_course {
+            store.list_skills(c.id)?
+        } else {
+            Vec::new()
+        };
+
+        Ok(json!({
+            "active_track": snap["active_track"],
+            "course": target_course,
+            "item": target_item,
+            "current_files": merged_files,
+            "latest_run": latest_run,
+            "skills": skills,
+            "coach_note": snap["coach_note"],
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+async fn handle_list(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let tracks = store.list_tracks()?;
+        let track_slug = args["track"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| store.get_kv("active_track").ok().flatten())
+            .unwrap_or_else(|| "wgu-bscs".into());
+        let courses = if let Some(t) = store.get_track_by_slug(&track_slug)? {
+            store.list_courses(t.id)?
+        } else {
+            Vec::new()
+        };
+        let items = if let Some(code) = args["course"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(c) = store.get_course_by_code(code)? {
+                store
+                    .list_items(c.id)?
+                    .into_iter()
+                    .map(|it| {
+                        json!({
+                            "slug": it.slug,
+                            "num": it.num,
+                            "title": it.title,
+                            "kind": it.kind,
+                            "skill": it.skill,
+                            "passed": it.passed,
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(json!({
+            "tracks": tracks,
+            "courses": courses,
+            "items": items,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+async fn handle_focus(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        if let Some(track) = args["track"].as_str().filter(|s| !s.is_empty()) {
+            store.set_kv("active_track", track)?;
+        }
+        if let Some(course) = args["course"].as_str().filter(|s| !s.is_empty()) {
+            store.set_kv("active_course", course)?;
+        }
+        if let Some(item) = args["item"].as_str().filter(|s| !s.is_empty()) {
+            store.set_kv("active_item", item)?;
+        }
+        if let Some(note) = args["coach_note"].as_str() {
+            store.set_kv("coach_note", note)?;
+        }
+        Ok::<Value, String>(json!({
+            "ok": true,
+            "active_track": store.get_kv("active_track")?.unwrap_or_default(),
+            "active_course": store.get_kv("active_course")?.unwrap_or_default(),
+            "active_item": store.get_kv("active_item")?.unwrap_or_default(),
+            "coach_note": store.get_kv("coach_note")?.unwrap_or_default(),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("focus");
+    Ok(res)
+}
+
+async fn handle_upsert_item(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_code = args["course"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("course is required")?
+            .to_string();
+        let slug = args["slug"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("slug is required")?
+            .to_string();
+        let title = args["title"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("title is required")?
+            .to_string();
+        let kind = args["kind"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("kind is required")?
+            .to_string();
+        let prompt_md = args["prompt_md"].as_str().unwrap_or("").to_string();
+
+        let files: Option<Vec<ItemFile>> = args
+            .get("files")
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
+        let tests: Option<Vec<TestCaseSpec>> = args
+            .get("tests")
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
+        let rubric: Option<Vec<RubricCriterion>> = args
+            .get("rubric")
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
+
+        let item = store.upsert_item(&UpsertItemInput {
+            track_slug: args["track"].as_str().map(str::to_string),
+            course_code: course_code.clone(),
+            slug: slug.clone(),
+            num: args["num"].as_str().map(str::to_string),
+            short_label: args["short_label"].as_str().map(str::to_string),
+            title,
+            kind,
+            language: args["language"].as_str().map(str::to_string),
+            skill: args["skill"].as_str().map(str::to_string),
+            prompt_md,
+            main_class: args["main_class"].as_str().map(str::to_string),
+            files,
+            tests,
+            rubric,
+            meta: args.get("meta").cloned(),
+            sort_order: args["sort_order"].as_i64(),
+        })?;
+        store.mirror_item_files_to_disk(item.id)?;
+        if args["focus"].as_bool().unwrap_or(false) {
+            store.set_kv("active_course", &course_code)?;
+            store.set_kv("active_item", &slug)?;
+        }
+        if let Some(note) = args["coach_note"].as_str() {
+            store.set_kv("coach_note", note)?;
+        }
+        Ok::<Value, String>(json!({ "ok": true, "item": item }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("item");
+    Ok(res)
+}
+
+async fn handle_run(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let course_arg = args["course"].as_str().map(str::to_string);
+    let item_arg = args["item"].as_str().map(str::to_string);
+    let mode = args["mode"].as_str().unwrap_or("test").to_string();
+    let stdin = args["stdin"].as_str().unwrap_or("").to_string();
+
+    let (item, files) = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_code = course_arg
+            .filter(|s| !s.is_empty())
+            .or_else(|| store.get_kv("active_course").ok().flatten())
+            .unwrap_or_else(|| "D286".into());
+        let course = store
+            .get_course_by_code(&course_code)?
+            .ok_or_else(|| format!("course not found: {course_code}"))?;
+        let slug = item_arg
+            .filter(|s| !s.is_empty())
+            .or_else(|| store.get_kv("active_item").ok().flatten())
+            .unwrap_or_default();
+        let item = store
+            .get_item_by_slug(course.id, &slug)?
+            .ok_or_else(|| format!("item not found: {slug}"))?;
+        let files = store.merged_files(&item)?;
+        Ok::<_, String>((item, files))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let outcome = runner::execute(
+        &item.language,
+        &item.main_class,
+        &files,
+        &mode,
+        &stdin,
+        &item.tests,
+    )
+    .await;
+
+    let state_dir2 = app.state_dir.clone();
+    let item_id = item.id;
+    let outcome_clone = outcome.clone();
+    let record = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir2)?;
+        store.record_run(
+            item_id,
+            &outcome_clone.mode,
+            outcome_clone.ok,
+            outcome_clone.duration_ms,
+            &outcome_clone.summary,
+            &outcome_clone.output,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    app.notify_workspace("run");
+    Ok(json!({ "ok": record.ok, "run": record }))
+}
+
+async fn handle_update_progress(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_code = args["course"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| store.get_kv("active_course").ok().flatten())
+            .unwrap_or_else(|| "D286".into());
+        let course = store
+            .get_course_by_code(&course_code)?
+            .ok_or_else(|| format!("course not found: {course_code}"))?;
+
+        if let Some(status) = args["course_status"].as_str().filter(|s| !s.is_empty()) {
+            store.set_course_status(&course.code, status)?;
+        }
+        if let Some(passed) = args["passed"].as_bool() {
+            let slug = args["item"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| store.get_kv("active_item").ok().flatten())
+                .unwrap_or_default();
+            if let Some(item) = store.get_item_by_slug(course.id, &slug)? {
+                store.set_item_passed(item.id, passed)?;
+            }
+        }
+        if let Some(skills) = args["skills"].as_array() {
+            for (idx, s) in skills.iter().enumerate() {
+                if let (Some(name), Some(level)) = (s["name"].as_str(), s["level"].as_i64()) {
+                    let note = s["note"].as_str().unwrap_or("");
+                    store.upsert_skill(course.id, name, level, note, (idx + 1) as i64)?;
+                }
+            }
+        }
+        Ok::<Value, String>(json!({
+            "ok": true,
+            "course": store.get_course_by_code(&course.code)?,
+            "skills": store.list_skills(course.id)?,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("progress");
+    Ok(res)
+}
+
+async fn handle_upsert_course(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let track_slug = args["track_slug"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("track_slug is required")?;
+        let existing_track = store.get_track_by_slug(track_slug)?;
+        let track = store.upsert_track(
+            track_slug,
+            args["track_title"]
+                .as_str()
+                .or_else(|| existing_track.as_ref().map(|t| t.title.as_str()))
+                .unwrap_or(track_slug),
+            args["track_subtitle"]
+                .as_str()
+                .or_else(|| existing_track.as_ref().map(|t| t.subtitle.as_str()))
+                .unwrap_or(""),
+            args["goal_text"]
+                .as_str()
+                .or_else(|| existing_track.as_ref().map(|t| t.goal_text.as_str()))
+                .unwrap_or(""),
+            args["target_date"]
+                .as_str()
+                .or_else(|| existing_track.as_ref().map(|t| t.target_date.as_str()))
+                .unwrap_or(""),
+            existing_track.as_ref().map(|t| t.base_done).unwrap_or(0),
+            args["progress_total"]
+                .as_i64()
+                .or_else(|| existing_track.as_ref().map(|t| t.progress_total))
+                .unwrap_or(0),
+            args["progress_unit"]
+                .as_str()
+                .or_else(|| existing_track.as_ref().map(|t| t.progress_unit.as_str()))
+                .unwrap_or("items"),
+            existing_track.as_ref().map(|t| t.sort_order).unwrap_or(50),
+        )?;
+        let course = if let Some(code) = args["course_code"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+        {
+            Some(store.upsert_course(
+                track.id,
+                code,
+                args["course_title"].as_str().unwrap_or(code),
+                args["course_kind"].as_str().unwrap_or("general"),
+                args["credits"].as_i64().unwrap_or(0),
+                args["status"].as_str().unwrap_or("active"),
+                50,
+                args["summary"].as_str().unwrap_or(""),
+                "",
+            )?)
+        } else {
+            None
+        };
+        Ok::<Value, String>(json!({ "ok": true, "track": track, "course": course }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("course");
+    Ok(res)
+}
