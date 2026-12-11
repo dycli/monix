@@ -525,9 +525,18 @@ async fn api_tutor_history(State(app): State<Arc<App>>, Query(q): Query<TutorQue
     }
 }
 
-async fn api_tutor_events(State(app): State<Arc<App>>, Query(q): Query<TutorQuery>) -> Response {
+async fn api_tutor_events(
+    State(app): State<Arc<App>>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<TutorQuery>,
+) -> Response {
+    let last_id = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     app.libri
-        .stream_events(&q.session, q.since.as_deref())
+        .stream_events(&q.session, last_id.or(q.since.as_deref()))
         .await
 }
 
