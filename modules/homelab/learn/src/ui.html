@@ -830,6 +830,36 @@ function scheduleDraftSave(itemId, filename, content) {
   }, 350);
 }
 
+function editorIndentUnit() {
+  const lang = (state.snap?.active_item?.language || "java").toLowerCase();
+  if (lang === "python" || lang === "py") return "    ";
+  if (lang === "bash" || lang === "sh") return "  ";
+  return "   "; // matches zyBooks Java 3-space style
+}
+
+function editorCommentPrefix() {
+  const lang = (state.snap?.active_item?.language || "java").toLowerCase();
+  return (lang === "python" || lang === "py" || lang === "bash" || lang === "sh") ? "# " : "// ";
+}
+
+function replaceEditorRange(ed, start, end, text, selStart, selEnd) {
+  ed.focus();
+  ed.setSelectionRange(start, end);
+  let usedExec = false;
+  try {
+    usedExec = document.execCommand("insertText", false, text);
+  } catch {
+    usedExec = false;
+  }
+  if (!usedExec) {
+    ed.setRangeText(text, start, end, "end");
+    ed.dispatchEvent(new Event("input"));
+  }
+  const s = selStart !== undefined ? selStart : start + text.length;
+  const e = selEnd !== undefined ? selEnd : s;
+  ed.setSelectionRange(s, e);
+}
+
 function wireEditor() {
   const ed = document.getElementById("codeEditor");
   if (ed) {
@@ -846,27 +876,204 @@ function wireEditor() {
       scheduleDraftSave(item.id, state.activeFile, ed.value);
     });
     ed.addEventListener("keydown", e => {
-      if (e.key === "Tab" && !ed.readOnly) {
-        e.preventDefault();
-        const s = ed.selectionStart, end = ed.selectionEnd;
-        if (e.shiftKey) {
-          const lineStart = ed.value.lastIndexOf("\n", s - 1) + 1;
-          const prefix = ed.value.slice(lineStart, lineStart + 3);
-          const cut = prefix.startsWith("   ") ? 3 : (prefix.startsWith("  ") ? 2 : (prefix.startsWith(" ") ? 1 : 0));
-          if (cut > 0) {
-            ed.value = ed.value.slice(0, lineStart) + ed.value.slice(lineStart + cut);
-            ed.selectionStart = Math.max(lineStart, s - cut);
-            ed.selectionEnd = Math.max(lineStart, end - cut);
-            ed.dispatchEvent(new Event("input"));
-          }
-        } else {
-          ed.value = ed.value.slice(0, s) + "   " + ed.value.slice(end);
-          ed.selectionStart = ed.selectionEnd = s + 3;
-          ed.dispatchEvent(new Event("input"));
-        }
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         runActiveItem(e.shiftKey ? "run" : "test");
+        return;
+      }
+      if (ed.readOnly) return;
+
+      const unit = editorIndentUnit();
+      const unitLen = unit.length;
+      const val = ed.value;
+      const s = ed.selectionStart;
+      const end = ed.selectionEnd;
+
+      // Ctrl+/ or Cmd+/: toggle line comments across current line or selection
+      if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+        e.preventDefault();
+        const pref = editorCommentPrefix();
+        const prefTrim = pref.trim();
+        const blockStart = val.lastIndexOf("\n", s - 1) + 1;
+        const endProbe = end > s && val[end - 1] === "\n" ? end - 1 : end;
+        const nextNl = val.indexOf("\n", endProbe);
+        const blockEnd = nextNl === -1 ? val.length : nextNl;
+        const lines = val.slice(blockStart, blockEnd).split("\n");
+        const nonEmpty = lines.filter(l => l.trim().length > 0);
+        const allCommented = nonEmpty.length > 0 && nonEmpty.every(l => l.trimStart().startsWith(prefTrim));
+        const updated = lines.map(l => {
+          if (!l.trim()) return l;
+          const ws = l.match(/^[ \t]*/)[0];
+          const rest = l.slice(ws.length);
+          if (allCommented) {
+            if (rest.startsWith(pref)) return ws + rest.slice(pref.length);
+            if (rest.startsWith(prefTrim)) return ws + rest.slice(prefTrim.length);
+            return l;
+          }
+          return ws + pref + rest;
+        }).join("\n");
+        replaceEditorRange(ed, blockStart, blockEnd, updated, blockStart, blockStart + updated.length);
+        return;
+      }
+
+      // Smart Home: toggle between first non-whitespace char and column 0
+      if (e.key === "Home" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+        const nextNl = val.indexOf("\n", lineStart);
+        const line = val.slice(lineStart, nextNl === -1 ? val.length : nextNl);
+        const firstNonWs = lineStart + (line.match(/^[ \t]*/)[0].length);
+        const target = s === firstNonWs ? lineStart : firstNonWs;
+        e.preventDefault();
+        if (e.shiftKey) {
+          const anchor = ed.selectionDirection === "backward" ? end : s;
+          ed.setSelectionRange(Math.min(anchor, target), Math.max(anchor, target), target < anchor ? "backward" : "forward");
+        } else {
+          ed.setSelectionRange(target, target);
+        }
+        return;
+      }
+
+      // Tab / Shift+Tab: single-line indent or multi-line block indent/outdent
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const isMulti = s !== end && val.slice(s, end).includes("\n");
+        if (e.shiftKey || isMulti) {
+          const blockStart = val.lastIndexOf("\n", s - 1) + 1;
+          const endProbe = end > s && val[end - 1] === "\n" ? end - 1 : end;
+          const nextNl = val.indexOf("\n", endProbe);
+          const blockEnd = nextNl === -1 ? val.length : nextNl;
+          const lines = val.slice(blockStart, blockEnd).split("\n");
+          let firstDelta = 0;
+          let totalDelta = 0;
+          const nextLines = lines.map((line, idx) => {
+            if (e.shiftKey) {
+              let cut = 0;
+              if (line.startsWith("\t")) cut = 1;
+              else {
+                while (cut < unitLen && line[cut] === " ") cut++;
+              }
+              if (idx === 0) firstDelta = -cut;
+              totalDelta -= cut;
+              return line.slice(cut);
+            } else {
+              if (idx === 0) firstDelta = unitLen;
+              totalDelta += unitLen;
+              return unit + line;
+            }
+          });
+          const replaced = nextLines.join("\n");
+          if (s === end) {
+            const nextPos = Math.max(blockStart, s + firstDelta);
+            replaceEditorRange(ed, blockStart, blockEnd, replaced, nextPos, nextPos);
+          } else {
+            const newS = Math.max(blockStart, s + firstDelta);
+            const newE = Math.max(newS, end + totalDelta);
+            replaceEditorRange(ed, blockStart, blockEnd, replaced, newS, newE);
+          }
+        } else {
+          // Align to next soft tab stop on current line
+          const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+          const col = s - lineStart;
+          const rem = unitLen - (col % unitLen);
+          const spaces = " ".repeat(rem);
+          replaceEditorRange(ed, s, end, spaces, s + rem, s + rem);
+        }
+        return;
+      }
+
+      // Enter: preserve indentation, indent after { / ( / [ / :, and split {|}
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+        const before = val.slice(lineStart, s);
+        const after = val.slice(end);
+        const indent = before.match(/^[ \t]*/)[0];
+        const trimmedBefore = before.trimEnd();
+        const opensBlock = /[\{\(\[:]$/.test(trimmedBefore);
+        const closesImmediately =
+          (trimmedBefore.endsWith("{") && after.startsWith("}")) ||
+          (trimmedBefore.endsWith("(") && after.startsWith(")")) ||
+          (trimmedBefore.endsWith("[") && after.startsWith("]"));
+
+        if (closesImmediately) {
+          const inner = indent + unit;
+          const insert = "\n" + inner + "\n" + indent;
+          const caret = s + 1 + inner.length;
+          replaceEditorRange(ed, s, end, insert, caret, caret);
+        } else {
+          const nextIndent = opensBlock ? indent + unit : indent;
+          const insert = "\n" + nextIndent;
+          const caret = s + insert.length;
+          replaceEditorRange(ed, s, end, insert, caret, caret);
+        }
+        return;
+      }
+
+      // Smart Backspace: delete empty pair or whole soft-tab stop in leading whitespace
+      if (e.key === "Backspace" && s === end && s > 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const prevCh = val[s - 1];
+        const nextCh = val[s] || "";
+        const pairs = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
+        if (pairs[prevCh] === nextCh) {
+          e.preventDefault();
+          replaceEditorRange(ed, s - 1, s + 1, "", s - 1, s - 1);
+          return;
+        }
+        const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+        const before = val.slice(lineStart, s);
+        if (before.length > 0 && /^ +$/.test(before)) {
+          const rem = before.length % unitLen || unitLen;
+          const cut = Math.min(rem, before.length);
+          if (cut > 1) {
+            e.preventDefault();
+            replaceEditorRange(ed, s - cut, s, "", s - cut, s - cut);
+            return;
+          }
+        }
+      }
+
+      // Auto-dedent closing } when typed on an indent-only line
+      if (e.key === "}" && s === end && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (val[s] === "}") {
+          e.preventDefault();
+          ed.setSelectionRange(s + 1, s + 1);
+          return;
+        }
+        const lineStart = val.lastIndexOf("\n", s - 1) + 1;
+        const before = val.slice(lineStart, s);
+        if (/^ +$/.test(before) && before.length >= unitLen) {
+          e.preventDefault();
+          const newIndent = before.slice(0, before.length - unitLen);
+          replaceEditorRange(ed, lineStart, s, newIndent + "}", lineStart + newIndent.length + 1, lineStart + newIndent.length + 1);
+          return;
+        }
+      }
+
+      // Skip over closing delimiters if already next to cursor
+      if ((e.key === ")" || e.key === "]" || e.key === '"' || e.key === "'") && s === end && val[s] === e.key && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        ed.setSelectionRange(s + 1, s + 1);
+        return;
+      }
+
+      // Auto-close brackets & quotes (or wrap selected text)
+      const autoPairs = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
+      if (autoPairs[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const close = autoPairs[e.key];
+        const nextCh = val[end] || "";
+        if (s !== end) {
+          e.preventDefault();
+          const selected = val.slice(s, end);
+          replaceEditorRange(ed, s, end, e.key + selected + close, s + 1, end + 1);
+          return;
+        }
+        if (nextCh === "" || /[\s\)\]\},;:]/.test(nextCh)) {
+          // Don't auto-pair apostrophe right after a word character
+          if (e.key === "'" && s > 0 && /\w/.test(val[s - 1])) return;
+          e.preventDefault();
+          replaceEditorRange(ed, s, end, e.key + close, s + 1, s + 1);
+          return;
+        }
       }
     });
   }
@@ -953,7 +1160,11 @@ function applyLibriEvent(ev) {
   }
   if (t === "turn.completed" || t === "turn.failed" || t === "turn.interrupted") {
     state.tutorBusy = false;
+    for (const it of state.itemsById.values()) {
+      if (it.kind === "tool_call") it.status = "completed";
+    }
     setTutorStatus("Live", "live");
+    renderTutorMessages();
     return;
   }
   if (t === "item.started" || t === "item.completed") {
