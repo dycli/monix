@@ -15,14 +15,16 @@
     let
       inherit (lib.attrsets) removeAttrs;
       inherit (lib.lists) singleton;
-      inherit (lib.meta) getExe;
+      inherit (lib.meta) getExe getExe';
       inherit (lib.options) mkOption;
+      inherit (lib.strings) escapeShellArg;
       inherit (lib) types;
       inherit (lib.ship) fences topology;
 
       cfg = config.learn;
       port = 8994;
       learn = lib.ship.rustTool pkgs { src = ./learn; };
+      core = "${topology.seat.libriBuild}/bin/libri-core";
     in
     {
       options.learn = {
@@ -55,14 +57,52 @@
         };
         users.groups.learn.members = singleton topology.seat.user;
 
+        systemd.services.learn-bootstrap = {
+          description = "Mint Libri core credential for learn.su.is";
+          wantedBy = singleton "multi-user.target";
+          after = singleton "libri-core.service";
+          before = singleton "learn.service";
+          unitConfig = {
+            ConditionFileIsExecutable = core;
+            ConditionPathExists = "!${cfg.tokenFile}";
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            set -euo pipefail
+            run_core() {
+              ${getExe' pkgs.util-linux "runuser"} -u ${escapeShellArg topology.seat.user} -- \
+                ${core} --runtime-dir /run/libri-core --data-dir /var/lib/libri-core "$@"
+            }
+            if [ -s ${escapeShellArg cfg.tokenFile} ]; then
+              exit 0
+            fi
+            ${getExe' pkgs.coreutils "install"} -d -m 0750 -o learn -g learn /var/lib/learn
+            run_core credential revoke learn >/dev/null 2>&1 || true
+            token=$(run_core --json credential add learn --scope read,operate --reach all | ${getExe pkgs.jq} -er .token)
+            tmp=$(${getExe' pkgs.coreutils "mktemp"} /var/lib/learn/.libri.token.XXXXXX)
+            umask 077
+            printf '%s\n' "$token" > "$tmp"
+            ${getExe' pkgs.coreutils "chown"} learn:learn "$tmp"
+            ${getExe' pkgs.coreutils "chmod"} 0600 "$tmp"
+            ${getExe' pkgs.coreutils "mv"} -f "$tmp" ${escapeShellArg cfg.tokenFile}
+          '';
+        };
+
         systemd.services.learn = {
           description = "Personal learning studio and sandboxed code runner";
           wantedBy = singleton "multi-user.target";
           after = [
             "network-online.target"
             "libri-core.service"
+            "learn-bootstrap.service"
           ];
-          wants = singleton "network-online.target";
+          wants = [
+            "network-online.target"
+            "learn-bootstrap.service"
+          ];
           path = [
             pkgs.jdk21_headless
             pkgs.python3

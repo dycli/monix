@@ -1498,9 +1498,6 @@
                 before =
                   optionals gw.enable (singleton "${gatewayUnit}.service")
                   ++ optionals a2aServe (singleton "${prefix}-addon-a2a.service")
-                  ++ optionals (assistant.core.includeSeatMcp && config.systemd.services ? learn) (
-                    singleton "learn.service"
-                  )
                   ++ singleton "${prefix}-ready.service"
                   ++ optionals (assistant.hippo2Unit != null) (singleton assistant.hippo2Unit);
                 unitConfig.ConditionFileIsExecutable = core;
@@ -1562,9 +1559,6 @@
                   ''}
                   ${optionalString (bs.hippo2TokenFile != null) ''
                     mint_token hippo2 read all ${escapeShellArg bs.hippo2TokenFile} ${escapeShellArg bs.hippo2Owner}
-                  ''}
-                  ${optionalString (assistant.core.includeSeatMcp && config.systemd.services ? learn) ''
-                    mint_token learn read,operate all ${escapeShellArg config.learn.tokenFile} learn:learn
                   ''}
                   ${optionalString (ms != null) ''
                     sessions=$(run_core --json session list)
