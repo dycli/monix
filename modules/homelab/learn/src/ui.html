@@ -1009,16 +1009,8 @@ function wireEditor() {
         return;
       }
 
-      // Smart Backspace: delete empty pair or whole soft-tab stop in leading whitespace
+      // Smart Backspace: delete whole soft-tab stop in leading whitespace
       if (e.key === "Backspace" && s === end && s > 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const prevCh = val[s - 1];
-        const nextCh = val[s] || "";
-        const pairs = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
-        if (pairs[prevCh] === nextCh) {
-          e.preventDefault();
-          replaceEditorRange(ed, s - 1, s + 1, "", s - 1, s - 1);
-          return;
-        }
         const lineStart = val.lastIndexOf("\n", s - 1) + 1;
         const before = val.slice(lineStart, s);
         if (before.length > 0 && /^ +$/.test(before)) {
@@ -1034,44 +1026,12 @@ function wireEditor() {
 
       // Auto-dedent closing } when typed on an indent-only line
       if (e.key === "}" && s === end && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (val[s] === "}") {
-          e.preventDefault();
-          ed.setSelectionRange(s + 1, s + 1);
-          return;
-        }
         const lineStart = val.lastIndexOf("\n", s - 1) + 1;
         const before = val.slice(lineStart, s);
         if (/^ +$/.test(before) && before.length >= unitLen) {
           e.preventDefault();
           const newIndent = before.slice(0, before.length - unitLen);
           replaceEditorRange(ed, lineStart, s, newIndent + "}", lineStart + newIndent.length + 1, lineStart + newIndent.length + 1);
-          return;
-        }
-      }
-
-      // Skip over closing delimiters if already next to cursor
-      if ((e.key === ")" || e.key === "]" || e.key === '"' || e.key === "'") && s === end && val[s] === e.key && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        ed.setSelectionRange(s + 1, s + 1);
-        return;
-      }
-
-      // Auto-close brackets & quotes (or wrap selected text)
-      const autoPairs = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
-      if (autoPairs[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const close = autoPairs[e.key];
-        const nextCh = val[end] || "";
-        if (s !== end) {
-          e.preventDefault();
-          const selected = val.slice(s, end);
-          replaceEditorRange(ed, s, end, e.key + selected + close, s + 1, end + 1);
-          return;
-        }
-        if (nextCh === "" || /[\s\)\]\},;:]/.test(nextCh)) {
-          // Don't auto-pair apostrophe right after a word character
-          if (e.key === "'" && s > 0 && /\w/.test(val[s - 1])) return;
-          e.preventDefault();
-          replaceEditorRange(ed, s, end, e.key + close, s + 1, s + 1);
           return;
         }
       }
@@ -1278,6 +1238,29 @@ async function initTutor() {
   }
 }
 
+async function flushPendingDraft() {
+  if (!state.saveTimer) return;
+  clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  const item = state.snap?.active_item;
+  if (!item) return;
+  const ed = document.getElementById("codeEditor");
+  const qi = document.getElementById("quizInput");
+  if (ed && state.activeFile && !ed.readOnly) {
+    await api(`/api/items/${item.id}/draft`, {
+      method: "PUT",
+      body: JSON.stringify({ filename: state.activeFile, content: ed.value }),
+    }).catch(() => {});
+    setSavePill("Saved ✓", "ok");
+  } else if (qi) {
+    await api(`/api/items/${item.id}/draft`, {
+      method: "PUT",
+      body: JSON.stringify({ filename: "answer.md", content: qi.value }),
+    }).catch(() => {});
+    setSavePill("Saved ✓", "ok");
+  }
+}
+
 async function sendTutorMessage(text) {
   const clean = (text || "").trim();
   if (!clean || !state.sessionId) return;
@@ -1288,6 +1271,7 @@ async function sendTutorMessage(text) {
   state.tutorBusy = true;
   setTutorStatus("Thinking…", "busy");
   try {
+    await flushPendingDraft();
     await api("/api/tutor/send", {
       method: "POST",
       body: JSON.stringify({
