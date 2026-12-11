@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>learn.su.is</title>
+<style>
+:root {
+  --bg: #f6f3ec;
+  --surface: #fbf9f4;
+  --surface-2: #efeae0;
+  --fg: #211d18;
+  --dim: #6f665b;
+  --line: #dcd4c6;
+  --code-bg: #15171c;
+  --code-gutter: #101216;
+  --code-fg: #e8ecf2;
+  --code-dim: #667085;
+  --accent: #2d66a8;
+  --accent-bg: rgba(45, 102, 168, 0.11);
+  --green: #237a4b;
+  --green-bg: rgba(35, 122, 75, 0.13);
+  --amber: #b36b14;
+  --amber-bg: rgba(179, 107, 20, 0.13);
+  --red: #c43d2c;
+  --red-bg: rgba(196, 61, 44, 0.12);
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r: 10px;
+}
+:root[data-theme="dark"] {
+  --bg: #111317;
+  --surface: #181b21;
+  --surface-2: #1f232b;
+  --fg: #e8ecf3;
+  --dim: #929cad;
+  --line: #2a303c;
+  --code-bg: #0c0e12;
+  --code-gutter: #090b0e;
+  --code-fg: #e8ecf3;
+  --code-dim: #556070;
+  --accent: #5e9ff5;
+  --accent-bg: rgba(94, 159, 245, 0.14);
+  --green: #46bd7d;
+  --green-bg: rgba(70, 189, 125, 0.14);
+  --amber: #e2a447;
+  --amber-bg: rgba(226, 164, 71, 0.14);
+  --red: #f0675c;
+  --red-bg: rgba(240, 103, 92, 0.14);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--fg);
+  font: 14px/1.5 var(--sans);
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+
+/* Shell layout */
+.shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.topbar {
+  height: 48px; flex: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.top-left, .top-mid, .top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand {
+  font-weight: 800; font-size: 14.5px; letter-spacing: -0.02em;
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.sel {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px;
+  padding: 4px 8px; font-size: 12.5px; font-weight: 550; max-width: 220px;
+  cursor: pointer; outline: none;
+}
+.sel:hover { border-color: var(--dim); }
+.goal-pill {
+  font-size: 11.5px; color: var(--dim); padding: 3px 9px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap;
+}
+.nav-tabs { display: flex; gap: 3px; background: var(--surface-2); padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+.nav-tab {
+  border: 0; background: transparent; color: var(--dim);
+  padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+}
+.nav-tab.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+.icon-btn {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--fg);
+  border-radius: 7px; padding: 4px 9px; font-size: 12px; font-weight: 600;
+  cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+  white-space: nowrap;
+}
+.icon-btn:hover { border-color: var(--dim); }
+.icon-btn.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+
+.mobile-pane-bar {
+  display: none; flex: none;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+  padding: 6px 12px; gap: 6px;
+}
+
+/* Main split */
+.main { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.work-pane {
+  flex: 1; min-width: 0; overflow-y: auto;
+  padding: 14px 18px 40px;
+}
+.work-inner { max-width: 980px; margin: 0 auto; }
+.splitter {
+  width: 5px; flex: none; cursor: col-resize;
+  background: transparent; border-left: 1px solid var(--line);
+  transition: background 0.15s;
+}
+.splitter:hover, .splitter.dragging { background: var(--accent-bg); border-left-color: var(--accent); }
+.tutor-pane {
+  width: 410px; min-width: 300px; max-width: 62vw; flex: none;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface);
+}
+.shell.focus-mode .splitter,
+.shell.focus-mode .tutor-pane { display: none; }
+
+/* Workbench cards */
+.coach {
+  border-left: 3px solid var(--accent); background: var(--accent-bg);
+  border-radius: 0 8px 8px 0; padding: 9px 12px; margin-bottom: 12px;
+  font-size: 13.5px;
+}
+.coach-hd {
+  font-size: 10.5px; font-weight: 750; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--accent); margin-bottom: 2px;
+}
+.item-strip {
+  display: flex; gap: 5px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px;
+  scrollbar-width: thin;
+}
+.ibtn {
+  flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.ibtn:hover { border-color: var(--dim); }
+.ibtn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ibtn.passed { border-color: rgba(70,189,125,0.45); }
+.ibtn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.ibtn.passed .dot { background: var(--green); }
+.ibtn.on .dot { background: #fff; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r); padding: 14px 16px; margin-bottom: 12px;
+}
+.card-hd {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 8px;
+}
+.title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card h2 { margin: 0; font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.badge {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  padding: 2px 7px; border-radius: 6px; background: var(--accent-bg); color: var(--accent);
+}
+.badge.pass { background: var(--green-bg); color: var(--green); }
+.badge.warn { background: var(--amber-bg); color: var(--amber); }
+.badge.fail { background: var(--red-bg); color: var(--red); }
+
+.prompt { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; margin: 0; }
+.io-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px;
+}
+.io-box {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.io-box .k {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--dim); font-weight: 700; margin-bottom: 4px;
+}
+.io-box pre { margin: 0; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+
+/* Code editor with line gutter */
+.file-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap; margin-bottom: -1px; position: relative; z-index: 1;
+}
+.file-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.ftab {
+  border: 1px solid var(--line); border-bottom: 0;
+  background: var(--surface-2); color: var(--dim);
+  border-radius: 8px 8px 0 0; padding: 6px 11px;
+  font: 12px/1 var(--mono); cursor: pointer;
+}
+.ftab.on { background: var(--code-bg); color: var(--code-fg); border-color: var(--code-bg); font-weight: 600; }
+.ftab .ro { font-size: 10px; opacity: 0.65; margin-left: 5px; font-family: var(--sans); }
+.save-pill { font-size: 11.5px; color: var(--dim); padding-bottom: 4px; }
+.save-pill.ok { color: var(--green); }
+.save-pill.busy { color: var(--amber); }
+
+.editor-shell {
+  display: flex; border: 1px solid var(--line); border-radius: 0 var(--r) var(--r) var(--r);
+  background: var(--code-bg); overflow: hidden; height: 330px; min-height: 200px; resize: vertical;
+}
+.gutter {
+  width: 44px; flex: none; padding: 12px 8px 12px 0;
+  background: var(--code-gutter); color: var(--code-dim);
+  border-right: 1px solid rgba(255,255,255,0.06);
+  font: 13px/1.55 var(--mono); text-align: right; user-select: none;
+  overflow: hidden; white-space: pre;
+}
+textarea.code {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: none; resize: none;
+  padding: 12px 14px; background: var(--code-bg); color: var(--code-fg);
+  font: 13px/1.55 var(--mono); tab-size: 3; white-space: pre; overflow: auto;
+}
+textarea.code[readonly] { opacity: 0.82; }
+
+.actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-top: 10px;
+}
+.btn-grp { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.btn {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--fg);
+  border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.btn:hover { border-color: var(--dim); }
+.btn.good { background: var(--green); color: #fff; border-color: var(--green); }
+.btn.good:hover { filter: brightness(1.07); }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.subtle { background: transparent; color: var(--dim); }
+.btn:disabled { opacity: 0.55; cursor: wait; }
+.kbd {
+  font: 10.5px/1 var(--mono); opacity: 0.8; padding: 2px 5px;
+  border-radius: 4px; background: rgba(0,0,0,0.22);
+}
+
+details.stdin-drawer { margin-top: 10px; }
+details.stdin-drawer summary {
+  cursor: pointer; font-size: 12px; font-weight: 600; color: var(--dim); user-select: none;
+}
+.stdin-box {
+  width: 100%; margin-top: 6px; min-height: 64px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--fg); font: 12.5px/1.45 var(--mono); resize: vertical;
+}
+
+/* Output & whitespace diff */
+.out-panel {
+  margin-top: 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); overflow: hidden;
+}
+.out-hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 11px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700;
+}
+.out-hd.pass { background: var(--green-bg); color: var(--green); }
+.out-hd.fail { background: var(--red-bg); color: var(--red); }
+.out-body { padding: 10px 12px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.case { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+.case:last-child { margin-bottom: 0; }
+.case-hd {
+  padding: 6px 10px; font-size: 12px; font-weight: 650;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.case.ok .case-hd { background: var(--green-bg); color: var(--green); }
+.case.bad .case-hd { background: var(--red-bg); color: var(--red); }
+.case-body { padding: 9px 10px; background: var(--surface); font: 12px/1.5 var(--mono); }
+.diff-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.diff-col { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+.diff-col .dk { font: 700 10.5px var(--sans); text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin-bottom: 4px; }
+.diff-col pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.ws-mark { color: var(--amber); opacity: 0.85; }
+
+/* Quiz & Rubric */
+.quiz-box {
+  width: 100%; min-height: 150px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--fg); font: 13.5px/1.55 var(--sans); resize: vertical;
+}
+.rubric-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.rubric-row:last-child { border-bottom: 0; }
+.rubric-row input[type=checkbox] { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--green); cursor: pointer; }
+
+/* Skills & Roadmap */
+.skill-row {
+  display: grid; grid-template-columns: 230px 1fr 48px 150px; gap: 10px;
+  align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.skill-row:last-child { border-bottom: 0; }
+.bar-track { height: 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+.bar-fill.done { background: var(--green); }
+
+.road-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 8px; border-bottom: 1px solid var(--line);
+}
+.road-row:last-child { border-bottom: 0; }
+.road-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.road-left input { width: 16px; height: 16px; accent-color: var(--green); cursor: pointer; }
+.road-row.done .rtitle { text-decoration: line-through; color: var(--dim); }
+.rcode { font: 700 12.5px var(--mono); width: 48px; flex: none; cursor: pointer; color: var(--accent); }
+.rmeta { font-size: 12px; color: var(--dim); flex: none; }
+
+/* Tutor pane */
+.tutor-hd {
+  flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.tutor-title { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13.5px; }
+.t-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.t-dot.live { background: var(--green); }
+.t-dot.busy { background: var(--amber); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.tutor-msgs {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.msg {
+  max-width: 96%; border-radius: 10px; padding: 9px 11px;
+  font-size: 13.5px; line-height: 1.5; word-break: break-word;
+}
+.msg.user {
+  align-self: flex-end; background: var(--accent-bg);
+  border: 1px solid rgba(94, 159, 245, 0.28);
+}
+.msg.agent {
+  align-self: flex-start; background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.msg.tool {
+  align-self: flex-start; font-size: 11.5px; color: var(--dim);
+  padding: 4px 8px; background: transparent; border: 1px dashed var(--line);
+}
+.msg pre {
+  margin: 6px 0; padding: 8px 10px; border-radius: 7px;
+  background: var(--code-bg); color: var(--code-fg);
+  font: 12px/1.45 var(--mono); overflow-x: auto;
+}
+.msg code {
+  font: 12px/1.3 var(--mono); background: rgba(127,127,127,0.16);
+  padding: 1px 4px; border-radius: 4px;
+}
+.msg pre code { background: transparent; padding: 0; }
+.msg p { margin: 0 0 6px; }
+.msg p:last-child { margin-bottom: 0; }
+.msg ul { margin: 4px 0 6px 18px; padding: 0; }
+
+.quick-chips {
+  flex: none; padding: 6px 12px 0; display: flex; gap: 5px; flex-wrap: wrap;
+}
+.chip {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--dim);
+  border-radius: 999px; padding: 3px 9px; font-size: 11.5px; font-weight: 550; cursor: pointer;
+}
+.chip:hover { color: var(--fg); border-color: var(--dim); }
+
+.composer {
+  flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--line);
+}
+.comp-box {
+  display: flex; gap: 6px; align-items: flex-end;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px;
+}
+.comp-box:focus-within { border-color: var(--accent); }
+.comp-in {
+  flex: 1; border: 0; outline: none; background: transparent;
+  resize: none; max-height: 140px; min-height: 22px;
+  font: 13.5px/1.4 var(--sans);
+}
+.comp-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 5px; font-size: 11px; color: var(--dim);
+}
+.comp-foot label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+@media (max-width: 960px) {
+  .goal-pill { display: none; }
+  .mobile-pane-bar { display: flex; }
+  .splitter { display: none; }
+  .tutor-pane { width: 100%; max-width: none; }
+  .shell[data-mobile-pane="work"] .tutor-pane { display: none; }
+  .shell[data-mobile-pane="tutor"] .work-pane { display: none; }
+  .io-grid, .diff-grid { grid-template-columns: 1fr; }
+  .skill-row { grid-template-columns: 1fr 56px; }
+}
+</style>
+</head>
+<body>
+<div class="shell" id="shell" data-mobile-pane="work">
+  <header class="topbar">
+    <div class="top-left">
+      <span class="brand"><span class="brand-dot"></span>learn.su.is</span>
+      <select class="sel" id="trackSel" title="Learning track"></select>
+      <select class="sel" id="courseSel" title="Course"></select>
+      <span class="goal-pill" id="goalPill"></span>
+    </div>
+    <div class="top-mid">
+      <div class="nav-tabs" id="viewTabs">
+        <button class="nav-tab on" data-view="work">Workbench</button>
+        <button class="nav-tab" data-view="skills">Skills</button>
+        <button class="nav-tab" data-view="roadmap">Roadmap</button>
+      </div>
+    </div>
+    <div class="top-right">
+      <button class="icon-btn" id="focusBtn" title="Hide/show Tutor pane">Focus</button>
+      <button class="icon-btn" id="themeBtn" title="Toggle theme">☀</button>
+      <a class="icon-btn" href="https://si.su.is" target="_blank" rel="noopener">Libri ↗</a>
+    </div>
+  </header>
+
+  <div class="mobile-pane-bar">
+    <button class="nav-tab on" data-mpane="work" style="flex:1">Workbench</button>
+    <button class="nav-tab" data-mpane="tutor" style="flex:1">Tutor Chat</button>
+  </div>
+
+  <div class="main">
+    <main class="work-pane" id="workPane">
+      <div class="work-inner" id="workInner">Loading workspace…</div>
+    </main>
+
+    <div class="splitter" id="splitter" title="Drag to resize Tutor pane"></div>
+
+    <aside class="tutor-pane" id="tutorPane">
+      <div class="tutor-hd">
+        <div class="tutor-title">
+          <span class="t-dot" id="tutorDot"></span>
+          <span>Tutor</span>
+          <span id="tutorStateLabel" style="font-size:11.5px;font-weight:500;color:var(--dim)">Connecting…</span>
+        </div>
+        <select class="sel" id="sessionSel" style="max-width:165px" title="Libri session"></select>
+      </div>
+      <div class="tutor-msgs" id="tutorMsgs"></div>
+      <div class="quick-chips" id="quickChips">
+        <button class="chip" data-quick="Check my current code and test output.">Check my code</button>
+        <button class="chip" data-quick="Give me one small Socratic hint without giving away the answer.">Hint</button>
+        <button class="chip" data-quick="Explain why my latest test failed.">Explain error</button>
+        <button class="chip" data-quick="Ready for the next lab or a follow-up drill.">Next drill</button>
+      </div>
+      <div class="composer">
+        <div class="comp-box">
+          <textarea class="comp-in" id="chatInput" rows="1" placeholder="Message Tutor (synced live with Libri)…"></textarea>
+          <button class="btn primary" id="sendBtn" style="padding:5px 11px">Send</button>
+          <button class="btn" id="stopBtn" style="display:none;padding:5px 10px">Stop</button>
+        </div>
+        <div class="comp-foot">
+          <label><input type="checkbox" id="ctxChk" checked /> Share active lab pointer</label>
+          <span>Synced with Libri</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const state = {
+  snap: null,
+  view: "work",
+  activeFile: null,
+  customStdin: "",
+  running: false,
+  saveStatus: "Saved",
+  saveTimer: null,
+  focusMode: false,
+  // Tutor state
+  tutorConnected: false,
+  tutorSessions: [],
+  sessionId: null,
+  cursor: "",
+  tutorBusy: false,
+  itemsById: new Map(),
+  itemOrder: [],
+  tutorEs: null,
+  workEs: null,
+};
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function visibleWs(s) {
+  return esc(s)
+    .replace(/ /g, '<span class="ws-mark">·</span>')
+    .replace(/\t/g, '<span class="ws-mark">→</span>')
+    .replace(/\n/g, '<span class="ws-mark">↵</span>\n');
+}
+
+function renderMd(raw) {
+  if (!raw) return "";
+  const blocks = [];
+  let text = String(raw).replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = blocks.length;
+    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    return `@@CODE_${idx}@@`;
+  });
+  text = esc(text);
+  text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  text = text.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  text = text.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+  const lines = text.split("\n");
+  let out = "", inUl = false;
+  for (const ln of lines) {
+    const m = ln.match(/^\s*[-*]\s+(.*)$/);
+    if (m) {
+      if (!inUl) { out += "<ul>"; inUl = true; }
+      out += `<li>${m[1]}</li>`;
+    } else {
+      if (inUl) { out += "</ul>"; inUl = false; }
+      if (ln.trim() === "") out += "";
+      else out += `<p>${ln}</p>`;
+    }
+  }
+  if (inUl) out += "</ul>";
+  return out.replace(/@@CODE_(\d+)@@/g, (_, i) => blocks[Number(i)] || "");
+}
+
+function stripContextPrefix(text) {
+  return String(text || "").replace(/^\[learn\.su\.is [^\]]+\]\n?/, "");
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts || {}));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+/* ---------- Workspace loading & rendering ---------- */
+async function loadWorkspace(preserveEditorFocus = false) {
+  const snap = await api("/api/workspace");
+  const prevItemId = state.snap?.active_item?.id;
+  state.snap = snap;
+  if (snap.active_item?.id !== prevItemId) {
+    state.activeFile = null;
+    state.customStdin = "";
+  }
+  renderHeader();
+  if (!preserveEditorFocus || document.activeElement?.id !== "codeEditor") {
+    renderWorkPane();
+  } else {
+    // Still refresh output panel / header badges without clobbering cursor.
+    const out = document.getElementById("outputMount");
+    if (out) out.innerHTML = renderOutputPanel(snap.latest_run);
+  }
+}
+
+function renderHeader() {
+  const snap = state.snap;
+  if (!snap) return;
+  const trackSel = document.getElementById("trackSel");
+  trackSel.innerHTML = (snap.tracks || []).map(t =>
+    `<option value="${esc(t.slug)}" ${t.slug === snap.active_track?.slug ? "selected" : ""}>${esc(t.title)}</option>`
+  ).join("");
+
+  const courseSel = document.getElementById("courseSel");
+  courseSel.innerHTML = (snap.courses || []).map(c => {
+    const mark = c.status === "completed" ? "✓ " : (c.status === "active" ? "● " : "");
+    return `<option value="${esc(c.code)}" ${c.code === snap.active_course?.code ? "selected" : ""}>${mark}${esc(c.code)} · ${esc(c.title)}</option>`;
+  }).join("");
+
+  const t = snap.active_track;
+  const done = (t?.base_done || 0) + (snap.completed_credits || 0);
+  const total = t?.progress_total || 0;
+  const pill = document.getElementById("goalPill");
+  if (total > 0) {
+    pill.textContent = `${done}/${total} ${t.progress_unit}${t.target_date ? " · " + t.target_date : ""}`;
+    pill.style.display = "";
+  } else if (t?.goal_text) {
+    pill.textContent = t.goal_text;
+    pill.style.display = "";
+  } else {
+    pill.style.display = "none";
+  }
+
+  document.querySelectorAll("#viewTabs .nav-tab").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
+}
+
+function getFileContent(item, file) {
+  if (!file.editable) return file.content;
+  const d = state.snap?.active_drafts || {};
+  return typeof d[file.name] === "string" ? d[file.name] : file.content;
+}
+
+function collectEditableFiles(item) {
+  const map = {};
+  for (const f of (item.files || [])) {
+    if (f.editable) map[f.name] = getFileContent(item, f);
+  }
+  return map;
+}
+
+function renderWorkPane() {
+  const el = document.getElementById("workInner");
+  const snap = state.snap;
+  if (!snap) { el.innerHTML = "Loading…"; return; }
+  if (state.view === "skills") { el.innerHTML = renderSkillsView(snap); return; }
+  if (state.view === "roadmap") { el.innerHTML = renderRoadmapView(snap); return; }
+
+  const course = snap.active_course;
+  const items = snap.items || [];
+  const item = snap.active_item;
+  let html = "";
+
+  if (snap.coach_note) {
+    html += `<div class="coach"><div class="coach-hd">Tutor · Live Direction</div><div>${renderMd(snap.coach_note)}</div></div>`;
+  }
+
+  if (items.length) {
+    html += `<div class="item-strip">` + items.map(it => {
+      const on = it.id === item?.id ? "on" : "";
+      const passed = it.passed ? "passed" : "";
+      return `<button class="ibtn ${on} ${passed}" data-item="${esc(it.slug)}"><span class="dot"></span>${esc(it.short_label || it.num || it.slug)}</button>`;
+    }).join("") + `</div>`;
+  }
+
+  if (!item) {
+    html += `<div class="card">
+      <div class="card-hd"><h2>${esc(course ? course.code + " — " + course.title : "No Course Selected")}</h2></div>
+      <p class="prompt">${esc(course?.summary || "No study items in this course yet. Ask Tutor in the right pane to generate practice labs, drills, or a rubric checklist here.")}</p>
+      <div class="actions"><button class="btn primary" data-quick="Build starter drills and a skill map for ${esc(course?.code || "this course")} in learn.su.is using learn_upsert_item.">Ask Tutor to scaffold ${esc(course?.code || "course")}</button></div>
+    </div>`;
+    el.innerHTML = html;
+    return;
+  }
+
+  html += `<div class="card">
+    <div class="card-hd">
+      <div class="title-row">
+        <span class="badge">${esc(course?.code || "")}</span>
+        <h2>${esc(item.title)}</h2>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        ${item.skill ? `<span class="badge warn">${esc(item.skill)}</span>` : ""}
+        ${item.passed ? `<span class="badge pass">PASSED ✓</span>` : ""}
+      </div>
+    </div>
+    <div class="prompt">${esc(item.prompt_md)}</div>`;
+
+  if (item.kind === "code" && item.tests && item.tests.length) {
+    const t0 = item.tests[0];
+    html += `<div class="io-grid">
+      <div class="io-box"><div class="k">Sample Input</div><pre>${esc(t0.input || "(none)")}</pre></div>
+      <div class="io-box"><div class="k">Expected Output</div><pre>${esc(t0.expected)}</pre></div>
+    </div>`;
+  }
+  html += `</div>`;
+
+  if (item.kind === "code") {
+    const files = item.files || [];
+    if (!state.activeFile || !files.some(f => f.name === state.activeFile)) {
+      state.activeFile = (files.find(f => f.editable) || files[0] || {}).name || null;
+    }
+    const cur = files.find(f => f.name === state.activeFile) || files[0];
+    const content = cur ? getFileContent(item, cur) : "";
+    const lineCount = Math.max(1, content.split("\n").length);
+    const gutterText = Array.from({ length: lineCount }, (_, i) => i + 1).join("\n");
+
+    html += `<div class="card">
+      <div class="file-bar">
+        <div class="file-tabs">
+          ${files.map(f => `<button class="ftab ${f.name === state.activeFile ? "on" : ""}" data-file="${esc(f.name)}">${esc(f.name)}${f.editable ? "" : '<span class="ro">read-only</span>'}</button>`).join("")}
+        </div>
+        <span class="save-pill ${state.saveStatus === "Saved ✓" ? "ok" : (state.saveStatus === "Saving…" ? "busy" : "")}" id="savePill">${esc(state.saveStatus)}</span>
+      </div>
+      <div class="editor-shell">
+        <div class="gutter" id="codeGutter">${gutterText}</div>
+        <textarea class="code" id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" ${cur && !cur.editable ? "readonly" : ""}>${esc(content)}</textarea>
+      </div>
+      <div class="actions">
+        <div class="btn-grp">
+          <button class="btn good" id="testBtn" ${state.running ? "disabled" : ""}>▶ Run Tests <span class="kbd">Ctrl+↵</span></button>
+          <button class="btn primary" id="runBtn" ${state.running ? "disabled" : ""}>▶ Run Custom</button>
+          <button class="btn" id="askTutorBtn">Ask Tutor</button>
+        </div>
+        <div class="btn-grp">
+          <button class="btn subtle" id="resetBtn">Reset Template</button>
+        </div>
+      </div>
+      <details class="stdin-drawer" ${state.customStdin ? "open" : ""}>
+        <summary>Custom stdin input</summary>
+        <textarea class="stdin-box" id="stdinBox" placeholder="Optional stdin lines for Run Custom…">${esc(state.customStdin || (item.tests?.[0]?.input || ""))}</textarea>
+      </details>
+      <div id="outputMount">${renderOutputPanel(snap.latest_run)}</div>
+    </div>`;
+  } else if (item.kind === "quiz") {
+    const ans = (snap.active_drafts && snap.active_drafts["answer.md"]) || "";
+    html += `<div class="card">
+      <div class="card-hd"><h2>Your Answer / Scratchpad</h2><span class="save-pill" id="savePill">${esc(state.saveStatus)}</span></div>
+      <textarea class="quiz-box" id="quizInput" placeholder="Write your answer or step-by-step reasoning here…">${esc(ans)}</textarea>
+      <div class="actions">
+        <button class="btn primary" id="submitQuizBtn">Send Answer to Tutor</button>
+      </div>
+    </div>`;
+  } else if (item.kind === "rubric") {
+    const rows = item.rubric || [];
+    html += `<div class="card">
+      <div class="card-hd"><h2>Rubric Checklist</h2><span class="badge pass">${rows.filter(r => r.done).length}/${rows.length} complete</span></div>
+      ${rows.map((r, i) => `<div class="rubric-row">
+        <input type="checkbox" data-rubric="${i}" ${r.done ? "checked" : ""} />
+        <div style="flex:1">
+          <div><strong>${esc(r.title)}</strong></div>
+          ${r.detail ? `<div style="font-size:12.5px;color:var(--dim)">${esc(r.detail)}</div>` : ""}
+        </div>
+      </div>`).join("") || `<p style="color:var(--dim)">No rubric criteria yet.</p>`}
+    </div>`;
+  }
+
+  el.innerHTML = html;
+  wireEditor();
+}
+
+function renderOutputPanel(run) {
+  if (!run) return "";
+  const out = run.output || {};
+  const hdClass = run.ok ? "pass" : "fail";
+  const label = run.mode === "test"
+    ? (run.ok ? `ALL TESTS PASSED ✓ · ${run.summary}` : `TESTS FAILED · ${run.summary}`)
+    : (run.ok ? `RUN OUTPUT · ${run.summary}` : `ERROR · ${run.summary}`);
+  let body = "";
+  if (Array.isArray(out.cases) && out.cases.length) {
+    body = out.cases.map(c => `<div class="case ${c.ok ? "ok" : "bad"}">
+      <div class="case-hd"><span>${esc(c.name)}</span><span>${c.ok ? "PASS ✓" : (c.timed_out ? "TIMEOUT" : "FAIL ✗")}</span></div>
+      <div class="case-body">
+        ${c.ok
+          ? `<pre style="margin:0">${esc(c.actual || "(empty)")}</pre>`
+          : `<div style="margin-bottom:6px;color:var(--dim)">Input: <code>${esc(JSON.stringify(c.input || ""))}</code></div>
+             <div class="diff-grid">
+               <div class="diff-col"><div class="dk">Expected (· space, ↵ newline)</div><pre>${visibleWs(c.expected || "")}</pre></div>
+               <div class="diff-col"><div class="dk">Your Output</div><pre>${visibleWs(c.actual || "")}</pre></div>
+             </div>
+             ${c.stderr ? `<div style="margin-top:6px;color:var(--red)">stderr:\n${esc(c.stderr)}</div>` : ""}`
+        }
+      </div>
+    </div>`).join("");
+  } else {
+    body = esc(out.output || "(no output)");
+  }
+  return `<div class="out-panel">
+    <div class="out-hd ${hdClass}">
+      <span>${esc(label)}</span>
+      <span style="font-weight:500;opacity:0.85">${run.duration_ms || 0} ms</span>
+    </div>
+    <div class="out-body">${body}</div>
+  </div>`;
+}
+
+function renderSkillsView(snap) {
+  const skills = snap.skills || [];
+  const course = snap.active_course;
+  const avg = skills.length ? Math.round((skills.reduce((a, s) => a + (s.level || 0), 0) / (skills.length * 5)) * 100) : 0;
+  return `<div class="card">
+    <div class="card-hd">
+      <h2>${esc(course?.code || "")} — Skill Mastery Map</h2>
+      <span class="badge ${avg >= 80 ? "pass" : ""}">${avg}% · target 4/5</span>
+    </div>
+    ${skills.map(s => {
+      const pct = Math.min(100, Math.max(0, Math.round(((s.level || 0) / 5) * 100)));
+      return `<div class="skill-row">
+        <div><strong>${esc(s.name)}</strong></div>
+        <div class="bar-track"><div class="bar-fill ${s.level >= 4 ? "done" : ""}" style="width:${pct}%"></div></div>
+        <div style="font-family:var(--mono);font-size:12.5px;text-align:right">${s.level || 0}/5</div>
+        <div style="font-size:12px;color:var(--dim)">${esc(s.note || "")}</div>
+      </div>`;
+    }).join("") || `<p style="color:var(--dim)">No skills tracked for this course yet.</p>`}
+    <p style="font-size:12px;color:var(--dim);margin-top:10px">0 unaware · 1 heard of it · 2 follow along · 3 with help · 4 independent (OA-ready) · 5 edge cases</p>
+  </div>`;
+}
+
+function renderRoadmapView(snap) {
+  const courses = snap.courses || [];
+  const t = snap.active_track;
+  const doneCount = courses.filter(c => c.status === "completed").length;
+  const doneCUs = (t?.base_done || 0) + (snap.completed_credits || 0);
+  return `<div class="card">
+    <div class="card-hd">
+      <h2>${esc(t?.title || "Roadmap")} — Execution Order</h2>
+      <span class="badge pass">${doneCount}/${courses.length} done · ${doneCUs}/${t?.progress_total || 0} ${esc(t?.progress_unit || "")}</span>
+    </div>
+    ${courses.map((c, idx) => `<div class="road-row ${c.status === "completed" ? "done" : ""}">
+      <div class="road-left">
+        <input type="checkbox" data-course-done="${esc(c.code)}" ${c.status === "completed" ? "checked" : ""} />
+        <span style="color:var(--dim);font-size:12px;width:22px">${idx + 1}.</span>
+        <span class="rcode" data-open-course="${esc(c.code)}">${esc(c.code)}</span>
+        <div style="min-width:0">
+          <div class="rtitle" style="font-weight:600">${esc(c.title)}</div>
+          ${c.summary ? `<div style="font-size:12px;color:var(--dim)">${esc(c.summary)}</div>` : ""}
+        </div>
+      </div>
+      <span class="rmeta">${c.credits} CU · ${esc(c.kind.toUpperCase())}</span>
+    </div>`).join("")}
+  </div>`;
+}
+
+function updateGutter(ed) {
+  const g = document.getElementById("codeGutter");
+  if (!g || !ed) return;
+  const lines = Math.max(1, ed.value.split("\n").length);
+  g.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+  g.scrollTop = ed.scrollTop;
+}
+
+function setSavePill(txt, cls) {
+  state.saveStatus = txt;
+  const el = document.getElementById("savePill");
+  if (!el) return;
+  el.textContent = txt;
+  el.className = "save-pill " + (cls || "");
+}
+
+function scheduleDraftSave(itemId, filename, content) {
+  setSavePill("Saving…", "busy");
+  if (state.saveTimer) clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(async () => {
+    try {
+      await api(`/api/items/${itemId}/draft`, {
+        method: "PUT",
+        body: JSON.stringify({ filename, content }),
+      });
+      setSavePill("Saved ✓", "ok");
+    } catch {
+      setSavePill("Save failed", "");
+    }
+  }, 350);
+}
+
+function wireEditor() {
+  const ed = document.getElementById("codeEditor");
+  if (ed) {
+    ed.addEventListener("scroll", () => {
+      const g = document.getElementById("codeGutter");
+      if (g) g.scrollTop = ed.scrollTop;
+    });
+    ed.addEventListener("input", () => {
+      const item = state.snap?.active_item;
+      if (!item || !state.activeFile) return;
+      state.snap.active_drafts = state.snap.active_drafts || {};
+      state.snap.active_drafts[state.activeFile] = ed.value;
+      updateGutter(ed);
+      scheduleDraftSave(item.id, state.activeFile, ed.value);
+    });
+    ed.addEventListener("keydown", e => {
+      if (e.key === "Tab" && !ed.readOnly) {
+        e.preventDefault();
+        const s = ed.selectionStart, end = ed.selectionEnd;
+        if (e.shiftKey) {
+          const lineStart = ed.value.lastIndexOf("\n", s - 1) + 1;
+          const prefix = ed.value.slice(lineStart, lineStart + 3);
+          const cut = prefix.startsWith("   ") ? 3 : (prefix.startsWith("  ") ? 2 : (prefix.startsWith(" ") ? 1 : 0));
+          if (cut > 0) {
+            ed.value = ed.value.slice(0, lineStart) + ed.value.slice(lineStart + cut);
+            ed.selectionStart = Math.max(lineStart, s - cut);
+            ed.selectionEnd = Math.max(lineStart, end - cut);
+            ed.dispatchEvent(new Event("input"));
+          }
+        } else {
+          ed.value = ed.value.slice(0, s) + "   " + ed.value.slice(end);
+          ed.selectionStart = ed.selectionEnd = s + 3;
+          ed.dispatchEvent(new Event("input"));
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        runActiveItem(e.shiftKey ? "run" : "test");
+      }
+    });
+  }
+  const sb = document.getElementById("stdinBox");
+  if (sb) {
+    sb.addEventListener("input", () => { state.customStdin = sb.value; });
+  }
+  const qi = document.getElementById("quizInput");
+  if (qi) {
+    qi.addEventListener("input", () => {
+      const item = state.snap?.active_item;
+      if (!item) return;
+      state.snap.active_drafts = state.snap.active_drafts || {};
+      state.snap.active_drafts["answer.md"] = qi.value;
+      scheduleDraftSave(item.id, "answer.md", qi.value);
+    });
+  }
+}
+
+async function runActiveItem(mode) {
+  const item = state.snap?.active_item;
+  if (!item || state.running) return;
+  state.running = true;
+  const tb = document.getElementById("testBtn");
+  const rb = document.getElementById("runBtn");
+  if (tb) tb.disabled = true;
+  if (rb) rb.disabled = true;
+  const mount = document.getElementById("outputMount");
+  if (mount) {
+    mount.innerHTML = `<div class="out-panel"><div class="out-hd"><span>Running ${esc(item.language)}…</span></div><div class="out-body">Compiling and executing…</div></div>`;
+  }
+  try {
+    const stdin = document.getElementById("stdinBox")?.value ?? state.customStdin ?? "";
+    const res = await api(`/api/items/${item.id}/run`, {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        stdin,
+        files: collectEditableFiles(item),
+      }),
+    });
+    state.snap.latest_run = res.run;
+    if (res.passed) {
+      item.passed = true;
+      const listMatch = (state.snap.items || []).find(i => i.id === item.id);
+      if (listMatch) listMatch.passed = true;
+    }
+    setSavePill("Saved ✓", "ok");
+    if (mount) mount.innerHTML = renderOutputPanel(res.run);
+    if (res.passed) renderWorkPane();
+  } catch (err) {
+    if (mount) {
+      mount.innerHTML = `<div class="out-panel"><div class="out-hd fail"><span>RUNNER ERROR</span></div><div class="out-body">${esc(err.message)}</div></div>`;
+    }
+  } finally {
+    state.running = false;
+    const tb2 = document.getElementById("testBtn");
+    const rb2 = document.getElementById("runBtn");
+    if (tb2) tb2.disabled = false;
+    if (rb2) rb2.disabled = false;
+  }
+}
+
+/* ---------- Live Libri Tutor sync ---------- */
+function setTutorStatus(label, cls) {
+  document.getElementById("tutorStateLabel").textContent = label;
+  document.getElementById("tutorDot").className = "t-dot " + (cls || "");
+  document.getElementById("stopBtn").style.display = state.tutorBusy ? "" : "none";
+}
+
+function applyLibriEvent(ev) {
+  if (!ev || typeof ev !== "object") return;
+  if (ev.cursor) state.cursor = ev.cursor;
+  const t = ev.type;
+  if (t === "turn.started") {
+    state.tutorBusy = true;
+    setTutorStatus("Thinking…", "busy");
+    return;
+  }
+  if (t === "turn.completed" || t === "turn.failed" || t === "turn.interrupted") {
+    state.tutorBusy = false;
+    setTutorStatus("Live", "live");
+    return;
+  }
+  if (t === "item.started" || t === "item.completed") {
+    const it = ev.item;
+    if (!it || !it.id) return;
+    if (it.kind === "reasoning") return;
+    const prev = state.itemsById.get(it.id);
+    if (!prev) state.itemOrder.push(it.id);
+    state.itemsById.set(it.id, {
+      id: it.id,
+      kind: it.kind,
+      role: it.role || "agent",
+      text: typeof it.text === "string" ? it.text : (prev?.text || ""),
+      name: it.name || prev?.name || "",
+      status: it.status || (t === "item.completed" ? "completed" : "started"),
+    });
+    renderTutorMessages();
+    return;
+  }
+  if (t === "item.delta") {
+    const id = ev.item_id;
+    if (!id || ev.field !== "text") return;
+    const cur = state.itemsById.get(id);
+    if (cur && cur.kind === "message") {
+      cur.text = (cur.text || "") + (ev.text || "");
+      renderTutorMessages();
+    }
+  }
+}
+
+function renderTutorMessages() {
+  const box = document.getElementById("tutorMsgs");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  if (!state.tutorConnected) {
+    box.innerHTML = `<div class="msg agent">Libri Tutor bridge is initializing. Once <code>/var/lib/learn/libri.token</code> is active, your live Tutor conversation will stream here automatically.</div>`;
+    return;
+  }
+  const rows = [];
+  for (const id of state.itemOrder) {
+    const it = state.itemsById.get(id);
+    if (!it) continue;
+    if (it.kind === "message") {
+      const clean = it.role === "user" ? stripContextPrefix(it.text) : it.text;
+      if (!clean.trim()) continue;
+      rows.push(`<div class="msg ${it.role === "user" ? "user" : "agent"}">${renderMd(clean)}</div>`);
+    } else if (it.kind === "tool_call" && it.status !== "completed") {
+      rows.push(`<div class="msg tool">Running ${esc(it.name || "tool")}…</div>`);
+    }
+  }
+  box.innerHTML = rows.length
+    ? rows.join("")
+    : `<div class="msg agent">Connected to Tutor. Write code on the left, hit <strong>Ctrl+Enter</strong> to run real tests, and ask anything here.</div>`;
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function connectTutorSession(sessionId) {
+  if (state.tutorEs) { state.tutorEs.close(); state.tutorEs = null; }
+  state.sessionId = sessionId;
+  state.itemsById.clear();
+  state.itemOrder = [];
+  state.cursor = "";
+  setTutorStatus("Loading…", "busy");
+  try {
+    const hist = await api(`/api/tutor/history?session=${encodeURIComponent(sessionId)}`);
+    state.cursor = hist.cursor || "";
+    for (const ev of (hist.events || [])) applyLibriEvent(ev);
+    const activeSess = state.tutorSessions.find(s => s.id === sessionId);
+    state.tutorBusy = activeSess?.state === "running";
+    setTutorStatus(state.tutorBusy ? "Thinking…" : "Live", state.tutorBusy ? "busy" : "live");
+    renderTutorMessages();
+    const box = document.getElementById("tutorMsgs");
+    box.scrollTop = box.scrollHeight;
+
+    const url = `/api/tutor/events?session=${encodeURIComponent(sessionId)}${state.cursor ? "&since=" + encodeURIComponent(state.cursor) : ""}`;
+    const es = new EventSource(url);
+    state.tutorEs = es;
+    es.onmessage = e => {
+      try { applyLibriEvent(JSON.parse(e.data)); } catch {}
+    };
+    es.onerror = () => {
+      setTutorStatus("Reconnecting…", "busy");
+    };
+  } catch (err) {
+    setTutorStatus("Offline", "");
+    renderTutorMessages();
+  }
+}
+
+async function initTutor() {
+  try {
+    const data = await api("/api/tutor/sessions");
+    state.tutorConnected = Boolean(data.connected);
+    state.tutorSessions = data.sessions || [];
+    const sel = document.getElementById("sessionSel");
+    sel.innerHTML = state.tutorSessions.map(s =>
+      `<option value="${esc(s.id)}" ${s.id === data.selected ? "selected" : ""}>${esc(s.title)}</option>`
+    ).join("");
+    if (data.connected && data.selected) {
+      await connectTutorSession(data.selected);
+    } else {
+      setTutorStatus("Unlinked", "");
+      renderTutorMessages();
+    }
+  } catch {
+    state.tutorConnected = false;
+    setTutorStatus("Offline", "");
+    renderTutorMessages();
+  }
+}
+
+async function sendTutorMessage(text) {
+  const clean = (text || "").trim();
+  if (!clean || !state.sessionId) return;
+  const includeContext = document.getElementById("ctxChk").checked;
+  const inp = document.getElementById("chatInput");
+  inp.value = "";
+  inp.style.height = "auto";
+  state.tutorBusy = true;
+  setTutorStatus("Thinking…", "busy");
+  try {
+    await api("/api/tutor/send", {
+      method: "POST",
+      body: JSON.stringify({
+        session: state.sessionId,
+        text: clean,
+        include_context: includeContext,
+      }),
+    });
+  } catch (err) {
+    state.tutorBusy = false;
+    setTutorStatus("Send failed", "");
+    const box = document.getElementById("tutorMsgs");
+    box.insertAdjacentHTML("beforeend", `<div class="msg tool">Send error: ${esc(err.message)}</div>`);
+  }
+}
+
+/* ---------- Events & Controls ---------- */
+function connectWorkspaceEvents() {
+  if (state.workEs) state.workEs.close();
+  const es = new EventSource("/api/events");
+  state.workEs = es;
+  es.addEventListener("workspace", () => {
+    loadWorkspace(true).catch(() => {});
+  });
+}
+
+document.getElementById("trackSel").addEventListener("change", async e => {
+  await api("/api/focus", { method: "POST", body: JSON.stringify({ track: e.target.value }) });
+  await loadWorkspace();
+});
+document.getElementById("courseSel").addEventListener("change", async e => {
+  await api("/api/focus", { method: "POST", body: JSON.stringify({ course: e.target.value }) });
+  state.view = "work";
+  await loadWorkspace();
+});
+document.getElementById("sessionSel").addEventListener("change", async e => {
+  const sid = e.target.value;
+  await api("/api/focus", { method: "POST", body: JSON.stringify({ tutor_session_id: sid }) }).catch(() => {});
+  await connectTutorSession(sid);
+});
+
+document.addEventListener("click", async e => {
+  const vt = e.target.closest("[data-view]");
+  if (vt) { state.view = vt.dataset.view; renderHeader(); renderWorkPane(); return; }
+
+  const mp = e.target.closest("[data-mpane]");
+  if (mp) {
+    document.getElementById("shell").dataset.mobilePane = mp.dataset.mpane;
+    document.querySelectorAll("[data-mpane]").forEach(b => b.classList.toggle("on", b === mp));
+    return;
+  }
+
+  const itBtn = e.target.closest("[data-item]");
+  if (itBtn) {
+    await api("/api/focus", { method: "POST", body: JSON.stringify({ item: itBtn.dataset.item }) });
+    await loadWorkspace();
+    return;
+  }
+
+  const fBtn = e.target.closest("[data-file]");
+  if (fBtn) { state.activeFile = fBtn.dataset.file; renderWorkPane(); return; }
+
+  const openCourse = e.target.closest("[data-open-course]");
+  if (openCourse) {
+    await api("/api/focus", { method: "POST", body: JSON.stringify({ course: openCourse.dataset.openCourse }) });
+    state.view = "work";
+    await loadWorkspace();
+    return;
+  }
+
+  const quick = e.target.closest("[data-quick]");
+  if (quick) {
+    if (window.innerWidth <= 960) {
+      document.getElementById("shell").dataset.mobilePane = "tutor";
+      document.querySelectorAll("[data-mpane]").forEach(b => b.classList.toggle("on", b.dataset.mpane === "tutor"));
+    }
+    sendTutorMessage(quick.dataset.quick);
+    return;
+  }
+
+  if (e.target.closest("#testBtn")) { runActiveItem("test"); return; }
+  if (e.target.closest("#runBtn")) { runActiveItem("run"); return; }
+  if (e.target.closest("#askTutorBtn")) {
+    const run = state.snap?.latest_run;
+    const prompt = run && !run.ok
+      ? `My latest ${run.mode} run failed (${run.summary}). Take a look at my code and give me a targeted hint.`
+      : `Take a look at my current code and tell me how it looks or what to tighten up.`;
+    sendTutorMessage(prompt);
+    return;
+  }
+  if (e.target.closest("#submitQuizBtn")) {
+    sendTutorMessage("I updated my quiz scratchpad answer on learn.su.is — check my reasoning and grade me.");
+    return;
+  }
+  if (e.target.closest("#resetBtn")) {
+    const item = state.snap?.active_item;
+    if (!item || !state.activeFile) return;
+    state.snap = await api(`/api/items/${item.id}/reset`, {
+      method: "POST",
+      body: JSON.stringify({ filename: state.activeFile }),
+    });
+    renderWorkPane();
+    return;
+  }
+  if (e.target.closest("#focusBtn")) {
+    state.focusMode = !state.focusMode;
+    document.getElementById("shell").classList.toggle("focus-mode", state.focusMode);
+    document.getElementById("focusBtn").classList.toggle("on", state.focusMode);
+    return;
+  }
+  if (e.target.closest("#themeBtn")) {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    return;
+  }
+  if (e.target.closest("#sendBtn")) {
+    sendTutorMessage(document.getElementById("chatInput").value);
+    return;
+  }
+  if (e.target.closest("#stopBtn") && state.sessionId) {
+    await api("/api/tutor/interrupt", { method: "POST", body: JSON.stringify({ session: state.sessionId }) }).catch(() => {});
+    return;
+  }
+});
+
+document.addEventListener("change", async e => {
+  if (e.target.dataset?.courseDone) {
+    const code = e.target.dataset.courseDone;
+    const status = e.target.checked ? "completed" : "active";
+    state.snap = await api(`/api/courses/${encodeURIComponent(code)}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ status }),
+    });
+    renderHeader();
+    renderWorkPane();
+    return;
+  }
+  if (e.target.dataset?.rubric !== undefined) {
+    const item = state.snap?.active_item;
+    if (!item) return;
+    const idx = Number(e.target.dataset.rubric);
+    const rubric = (item.rubric || []).map((r, i) => i === idx ? Object.assign({}, r, { done: e.target.checked }) : r);
+    state.snap = await api(`/api/items/${item.id}/rubric`, {
+      method: "PUT",
+      body: JSON.stringify({ rubric }),
+    });
+    renderWorkPane();
+  }
+});
+
+const chatInput = document.getElementById("chatInput");
+chatInput.addEventListener("input", () => {
+  chatInput.style.height = "auto";
+  chatInput.style.height = Math.min(140, chatInput.scrollHeight) + "px";
+});
+chatInput.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendTutorMessage(chatInput.value);
+  }
+});
+
+// Resizable splitter
+const splitter = document.getElementById("splitter");
+const tutorPane = document.getElementById("tutorPane");
+let dragging = false;
+splitter.addEventListener("mousedown", () => { dragging = true; splitter.classList.add("dragging"); });
+window.addEventListener("mousemove", e => {
+  if (!dragging) return;
+  const w = Math.max(300, Math.min(window.innerWidth * 0.62, window.innerWidth - e.clientX));
+  tutorPane.style.width = w + "px";
+});
+window.addEventListener("mouseup", () => { if (dragging) { dragging = false; splitter.classList.remove("dragging"); } });
+
+function applyTheme(t) {
+  const mode = t === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = mode;
+  document.getElementById("themeBtn").textContent = mode === "dark" ? "☀" : "☾";
+  try { localStorage.setItem("learn.theme", mode); } catch {}
+}
+
+(async () => {
+  try { applyTheme(localStorage.getItem("learn.theme") || "dark"); } catch { applyTheme("dark"); }
+  await loadWorkspace();
+  connectWorkspaceEvents();
+  await initTutor();
+})();
+</script>
+</body>
+</html>
