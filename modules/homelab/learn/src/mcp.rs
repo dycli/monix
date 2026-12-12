@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::runner;
-use crate::store::{ItemFile, RubricCriterion, Store, TestCaseSpec, UpsertItemInput};
+use crate::store::{
+    ItemFile, RubricCriterion, Store, TestCaseSpec, UpsertCardInput, UpsertItemInput,
+};
 
 const VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
 
@@ -69,7 +71,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "learn_state",
-            "description": "Snapshot of learn.su.is: active track, course, item, live code drafts or quiz answer, latest compiler/test output with diffs, skill mastery map, and coach note. Call this first when coaching on learn.su.is.",
+            "description": "Snapshot of learn.su.is: active track, course, item, live code drafts or quiz answer, latest compiler/test output with diffs, skill mastery map, FSRS-6 review summary (due cards, retention, per-skill retrievability, leeches, and active flashcard + user recall attempt), and coach note. Call this first when coaching on learn.su.is.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -227,6 +229,72 @@ fn tools() -> Value {
                     "course_target_date": { "type": "string", "description": "Per-course target date YYYY-MM-DD (empty string clears)." }
                 }
             }
+        },
+        {
+            "name": "learn_upsert_cards",
+            "description": "Create or update one or more FSRS-6 active-recall flashcards (recall, cloze with {{c1::answer::hint}}, code_predict, or feynman) for a course. Updates preserve existing spaced-repetition scheduling state. Use this whenever a mistake, misconception, or exam trap should become permanent memory.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["course", "cards"],
+                "properties": {
+                    "course": { "type": "string", "description": "Course code (e.g. D286, C959)." },
+                    "cards": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["front_md", "back_md"],
+                            "properties": {
+                                "slug": { "type": "string", "description": "Stable slug within course (optional; auto-generated if omitted)." },
+                                "skill": { "type": "string", "description": "Skill name matching the course skill map." },
+                                "card_kind": { "type": "string", "enum": ["recall", "cloze", "code_predict", "feynman"] },
+                                "front_md": { "type": "string" },
+                                "back_md": { "type": "string" },
+                                "hint_md": { "type": "string" },
+                                "tags": { "type": "array", "items": { "type": "string" } },
+                                "source_item_slug": { "type": "string" }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "name": "learn_list_cards",
+            "description": "List FSRS-6 flashcards and memory analytics (due queue, leeches, low-retrievability cards, or full deck) for a course or across all courses.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "course": { "type": "string", "description": "Optional course code; omit or pass 'all' for cross-course interleaved queue." },
+                    "filter": { "type": "string", "enum": ["due", "all", "leeches", "new", "cram"] },
+                    "skill": { "type": "string" },
+                    "limit": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "learn_review_card",
+            "description": "Record an FSRS-6 review grade (1=Again, 2=Hard, 3=Good, 4=Easy) for a flashcard after evaluating the student's recall or Feynman explanation.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["card_id", "rating"],
+                "properties": {
+                    "card_id": { "type": "integer" },
+                    "rating": { "type": "integer", "minimum": 1, "maximum": 4 },
+                    "user_answer": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "learn_delete_card",
+            "description": "Delete a flashcard permanently, or suspend/unsuspend it from FSRS review queues.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["card_id"],
+                "properties": {
+                    "card_id": { "type": "integer" },
+                    "suspend": { "type": "boolean", "description": "If set, toggles suspension instead of deleting." }
+                }
+            }
         }
     ])
 }
@@ -246,6 +314,10 @@ async fn call_tool(app: &Arc<App>, params: &Value) -> Value {
         "learn_run" => handle_run(app, &args).await,
         "learn_update_progress" => handle_update_progress(app, &args).await,
         "learn_upsert_course" => handle_upsert_course(app, &args).await,
+        "learn_upsert_cards" => handle_upsert_cards(app, &args).await,
+        "learn_list_cards" => handle_list_cards(app, &args).await,
+        "learn_review_card" => handle_review_card(app, &args).await,
+        "learn_delete_card" => handle_delete_card(app, &args).await,
         _ => Err(format!("unknown tool: {name}")),
     };
 
@@ -313,6 +385,7 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
         } else {
             Vec::new()
         };
+        let review_summary = store.review_analytics(target_course.as_ref().map(|c| c.id))?;
 
         Ok(json!({
             "active_track": snap["active_track"],
@@ -321,6 +394,10 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
             "current_files": merged_files,
             "latest_run": latest_run,
             "skills": skills,
+            "review_summary": review_summary,
+            "all_due_count": snap["all_due_count"],
+            "active_card": snap["active_card"],
+            "active_card_draft": snap["active_card_draft"],
             "coach_note": snap["coach_note"],
         }))
     })
@@ -682,5 +759,139 @@ async fn handle_upsert_course(app: &Arc<App>, args: &Value) -> Result<Value, Str
     .await
     .map_err(|e| e.to_string())??;
     app.notify_workspace("course");
+    Ok(res)
+}
+
+async fn handle_upsert_cards(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_code = args["course"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("course is required")?
+            .to_string();
+        let arr = args["cards"].as_array().ok_or("cards array is required")?;
+        if arr.is_empty() {
+            return Err("cards array must not be empty".into());
+        }
+        let mut saved = Vec::with_capacity(arr.len());
+        for c in arr {
+            let front_md = c["front_md"]
+                .as_str()
+                .ok_or("each card requires front_md")?
+                .to_string();
+            let back_md = c["back_md"]
+                .as_str()
+                .ok_or("each card requires back_md")?
+                .to_string();
+            let tags: Option<Vec<String>> = c.get("tags").and_then(|v| {
+                v.as_array().map(|xs| {
+                    xs.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+            });
+            let card = store.upsert_card(&UpsertCardInput {
+                course_code: course_code.clone(),
+                slug: c["slug"].as_str().map(str::to_string),
+                skill: c["skill"].as_str().map(str::to_string),
+                card_kind: c["card_kind"].as_str().map(str::to_string),
+                front_md,
+                back_md,
+                hint_md: c["hint_md"].as_str().map(str::to_string),
+                tags,
+                source_item_slug: c["source_item_slug"].as_str().map(str::to_string),
+            })?;
+            saved.push(card);
+        }
+        let cid = saved.first().map(|c| c.course_id);
+        let summary = store.review_analytics(cid)?;
+        Ok::<Value, String>(json!({
+            "ok": true,
+            "count": saved.len(),
+            "cards": saved,
+            "summary": summary,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("cards");
+    Ok(res)
+}
+
+async fn handle_list_cards(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_arg = args["course"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let course_id = match course_arg {
+            None | Some("all") => None,
+            Some(code) => Some(
+                store
+                    .get_course_by_code(code)?
+                    .ok_or_else(|| format!("course not found: {code}"))?
+                    .id,
+            ),
+        };
+        let filter = args["filter"].as_str().unwrap_or("due");
+        let skill = args["skill"].as_str();
+        let limit = args["limit"].as_u64().unwrap_or(50) as usize;
+        let cards = store.list_cards(course_id, filter, skill, limit)?;
+        let summary = store.review_analytics(course_id)?;
+        Ok::<Value, String>(json!({
+            "count": cards.len(),
+            "cards": cards,
+            "summary": summary,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+async fn handle_review_card(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let card_id = args["card_id"].as_i64().ok_or("card_id is required")?;
+        let rating = args["rating"].as_i64().ok_or("rating (1..4) is required")?;
+        let user_answer = args["user_answer"].as_str().unwrap_or("");
+        let result = store.review_card(card_id, rating, 0, user_answer)?;
+        let summary = store.review_analytics(Some(result.card.course_id))?;
+        Ok::<Value, String>(json!({
+            "ok": true,
+            "result": result,
+            "summary": summary,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("review");
+    Ok(res)
+}
+
+async fn handle_delete_card(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let card_id = args["card_id"].as_i64().ok_or("card_id is required")?;
+        if let Some(suspend) = args["suspend"].as_bool() {
+            let card = store.set_card_suspended(card_id, suspend)?;
+            Ok::<Value, String>(json!({ "ok": true, "card": card }))
+        } else {
+            let deleted = store.delete_card(card_id)?;
+            Ok::<Value, String>(json!({ "ok": deleted, "deleted_id": card_id }))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("cards");
     Ok(res)
 }
