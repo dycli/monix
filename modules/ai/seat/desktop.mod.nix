@@ -177,7 +177,7 @@ in
           serviceConfig = {
             # The seat's own runtime directory is readable only by the seat.
             User = seat.user;
-            ExecStart = "${lib.meta.getExe' pkgs.systemd "systemd-socket-proxyd"} /run/user/${toString seat.uid}/${vncSocket}";
+            ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd /run/user/${toString seat.uid}/${vncSocket}";
             PrivateNetwork = true;
             NoNewPrivileges = true;
             ProtectSystem = "strict";
@@ -191,7 +191,7 @@ in
           after = singleton "seat-vnc-gateway.socket";
           serviceConfig = {
             User = seat.user;
-            ExecStart = "${lib.meta.getExe' pkgs.systemd "systemd-socket-proxyd"} /run/user/${toString seat.uid}/${vncSocket}";
+            ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd /run/user/${toString seat.uid}/${vncSocket}";
             PrivateNetwork = true;
             NoNewPrivileges = true;
             ProtectSystem = "strict";
