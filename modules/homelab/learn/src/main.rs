@@ -3,6 +3,7 @@
 //! and zyBooks-style test diffs, live Libri Tutor session sync, and a loopback
 //! MCP door for Tutor workspace agency.
 
+mod fsrs;
 mod libri;
 mod mcp;
 mod runner;
@@ -21,14 +22,14 @@ use axum::extract::{Path as RoutePath, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Json, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use futures_util::stream::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use crate::libri::LibriBridge;
-use crate::store::{RubricCriterion, Store, UpsertItemInput};
+use crate::store::{RubricCriterion, Store, UpsertCardInput, UpsertItemInput};
 
 const UI_HTML: &str = include_str!("ui.html");
 
@@ -61,6 +62,7 @@ async fn main() {
     {
         let store = Store::open(&state_dir).expect("open learn sqlite");
         seed::seed_if_empty(&store).expect("seed learn curriculum");
+        seed::seed_cards_if_empty(&store).expect("seed d286 starter deck");
     }
 
     let (updates_tx, _) = broadcast::channel(64);
@@ -82,7 +84,17 @@ async fn main() {
         .route("/api/items/{id}/run", post(api_run_item))
         .route("/api/items/{id}/rubric", put(api_save_rubric))
         .route("/api/courses/{code}/status", put(api_course_status))
-        .route("/api/courses/{code}/target-date", put(api_course_target_date))
+        .route(
+            "/api/courses/{code}/target-date",
+            put(api_course_target_date),
+        )
+        .route("/api/cards", get(api_list_cards).post(api_upsert_card))
+        .route("/api/cards/undo", post(api_undo_review))
+        .route("/api/cards/focus", post(api_focus_card))
+        .route("/api/cards/{id}", delete(api_delete_card))
+        .route("/api/cards/{id}/suspend", put(api_suspend_card))
+        .route("/api/cards/{id}/review", post(api_review_card))
+        .route("/api/settings/retention", put(api_set_retention))
         .route("/api/tutor/sessions", get(api_tutor_sessions))
         .route("/api/tutor/history", get(api_tutor_history))
         .route("/api/tutor/events", get(api_tutor_events))
@@ -578,6 +590,7 @@ struct TutorSendReq {
     text: String,
     #[serde(default = "default_true")]
     include_context: bool,
+    view: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -595,15 +608,30 @@ async fn api_tutor_send(State(app): State<Arc<App>>, Json(req): Json<TutorSendRe
     }
     let payload_text = if req.include_context {
         let state_dir = app.state_dir.clone();
+        let view = req.view.clone().unwrap_or_default();
         let ctx_line = tokio::task::spawn_blocking(move || {
             let store = Store::open(&state_dir).ok()?;
             let course = store.get_kv("active_course").ok().flatten().unwrap_or_default();
             let item = store.get_kv("active_item").ok().flatten().unwrap_or_default();
+            let card_id = store
+                .get_kv("active_card_id")
+                .ok()
+                .flatten()
+                .and_then(|s| s.parse::<i64>().ok());
+            if view == "review"
+                && let Some(cid) = card_id
+                && let Ok(Some(card)) = store.get_card(cid)
+            {
+                return Some(format!(
+                    "[learn.su.is · Review · {}/{} (card #{}) — call learn_state to inspect card & draft answer]\n",
+                    card.course_code, card.slug, card.id
+                ));
+            }
             if course.is_empty() && item.is_empty() {
                 None
             } else {
                 Some(format!(
-                    "[learn.su.is · {course}/{item} — call learn_state to read live code & test results]\n"
+                    "[learn.su.is · {course}/{item} — call learn_state to read live code, review queue & test results]\n"
                 ))
             }
         })
@@ -634,6 +662,295 @@ async fn api_tutor_interrupt(
     match app.libri.interrupt(&req.session).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+/* ---------- Spaced Repetition (FSRS-6) HTTP API ---------- */
+
+#[derive(Deserialize)]
+struct ListCardsQuery {
+    scope: Option<String>,
+    course: Option<String>,
+    filter: Option<String>,
+    skill: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn api_list_cards(State(app): State<Arc<App>>, Query(q): Query<ListCardsQuery>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let scope = q.scope.as_deref().unwrap_or("course");
+        let course_id = if scope == "all" {
+            None
+        } else {
+            let code = q
+                .course
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| store.get_kv("active_course").ok().flatten())
+                .unwrap_or_else(|| "D286".into());
+            store.get_course_by_code(&code)?.map(|c| c.id)
+        };
+        let filter = q.filter.as_deref().unwrap_or("due");
+        let limit = q.limit.unwrap_or(0);
+        let cards = store.list_cards(course_id, filter, q.skill.as_deref(), limit)?;
+        let summary = store.review_analytics(course_id)?;
+        let active_track = store
+            .get_kv("active_track")?
+            .and_then(|s| store.get_track_by_slug(&s).ok().flatten());
+        let all_due_count = store.count_due_cards_for_track(active_track.as_ref().map(|t| t.id))?;
+        Ok::<Value, String>(json!({
+            "cards": cards,
+            "summary": summary,
+            "all_due_count": all_due_count,
+        }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_upsert_card(
+    State(app): State<Arc<App>>,
+    Json(req): Json<UpsertCardInput>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let card = store.upsert_card(&req)?;
+        let summary = store.review_analytics(Some(card.course_id))?;
+        Ok::<Value, String>(json!({ "ok": true, "card": card, "summary": summary }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("cards");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_delete_card(
+    State(app): State<Arc<App>>,
+    RoutePath(card_id): RoutePath<i64>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let deleted = store.delete_card(card_id)?;
+        Ok::<Value, String>(json!({ "ok": deleted }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("cards");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SuspendCardReq {
+    suspended: bool,
+}
+
+async fn api_suspend_card(
+    State(app): State<Arc<App>>,
+    RoutePath(card_id): RoutePath<i64>,
+    Json(req): Json<SuspendCardReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let card = store.set_card_suspended(card_id, req.suspended)?;
+        Ok::<Value, String>(json!({ "ok": true, "card": card }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("cards");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ReviewCardReq {
+    rating: i64,
+    #[serde(default)]
+    response_ms: i64,
+    #[serde(default)]
+    user_answer: String,
+}
+
+async fn api_review_card(
+    State(app): State<Arc<App>>,
+    RoutePath(card_id): RoutePath<i64>,
+    Json(req): Json<ReviewCardReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let result = store.review_card(card_id, req.rating, req.response_ms, &req.user_answer)?;
+        let summary = store.review_analytics(Some(result.card.course_id))?;
+        let active_track = store
+            .get_kv("active_track")?
+            .and_then(|s| store.get_track_by_slug(&s).ok().flatten());
+        let all_due_count = store.count_due_cards_for_track(active_track.as_ref().map(|t| t.id))?;
+        Ok::<Value, String>(json!({
+            "ok": true,
+            "result": result,
+            "summary": summary,
+            "all_due_count": all_due_count,
+        }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("review");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct UndoReviewReq {
+    course_code: Option<String>,
+}
+
+async fn api_undo_review(State(app): State<Arc<App>>, Json(req): Json<UndoReviewReq>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let cid = if let Some(code) = req
+            .course_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            store.get_course_by_code(code)?.map(|c| c.id)
+        } else {
+            None
+        };
+        let restored = store.undo_last_review(cid)?;
+        let summary = store.review_analytics(cid)?;
+        let active_track = store
+            .get_kv("active_track")?
+            .and_then(|s| store.get_track_by_slug(&s).ok().flatten());
+        let all_due_count = store.count_due_cards_for_track(active_track.as_ref().map(|t| t.id))?;
+        Ok::<Value, String>(json!({
+            "ok": restored.is_some(),
+            "restored_card": restored,
+            "summary": summary,
+            "all_due_count": all_due_count,
+        }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("review");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct FocusCardReq {
+    card_id: Option<i64>,
+    draft: Option<String>,
+}
+
+async fn api_focus_card(State(app): State<Arc<App>>, Json(req): Json<FocusCardReq>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        if let Some(cid) = req.card_id {
+            store.set_kv("active_card_id", &cid.to_string())?;
+        }
+        if let Some(draft) = req.draft {
+            store.set_kv("active_card_draft", &draft)?;
+        }
+        Ok::<Value, String>(json!({ "ok": true }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SetRetentionReq {
+    desired_retention: f64,
+}
+
+async fn api_set_retention(
+    State(app): State<Arc<App>>,
+    Json(req): Json<SetRetentionReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let val = store.set_desired_retention(req.desired_retention)?;
+        Ok::<Value, String>(json!({ "ok": true, "desired_retention": val }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("settings");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
     }
 }
 
@@ -775,6 +1092,41 @@ mod tests {
         assert!(store.set_course_target_date("D286", "not-a-date").is_err());
         let cleared = store.set_course_target_date("D286", "").unwrap();
         assert_eq!(cleared.target_date, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fsrs_cards_seed_review_interleave_and_undo() {
+        let dir = std::env::temp_dir().join(format!("learn-cards-{}", uuid::Uuid::new_v4()));
+        let store = Store::open(&dir).unwrap();
+        seed::seed_if_empty(&store).unwrap();
+        seed::seed_cards_if_empty(&store).unwrap();
+        // Second seed call must be idempotent.
+        seed::seed_cards_if_empty(&store).unwrap();
+
+        let d286 = store.get_course_by_code("D286").unwrap().unwrap();
+        let due = store.list_cards(Some(d286.id), "due", None, 0).unwrap();
+        assert_eq!(due.len(), 24);
+        // First 6 cards must be interleaved across distinct skills.
+        let mut first_skills = std::collections::HashSet::new();
+        for c in due.iter().take(6) {
+            first_skills.insert(c.skill.clone());
+        }
+        assert_eq!(first_skills.len(), 6, "expected 6 interleaved skills");
+
+        let card0 = &due[0];
+        let res = store.review_card(card0.id, 3, 4200, "test recall").unwrap();
+        assert_eq!(res.card.state, "review");
+        assert_eq!(res.card.reps, 1);
+        assert!(res.card.stability > 2.0);
+        assert!(!res.card.is_due);
+
+        let restored = store.undo_last_review(Some(d286.id)).unwrap().unwrap();
+        assert_eq!(restored.id, card0.id);
+        assert_eq!(restored.state, "new");
+        assert_eq!(restored.reps, 0);
+        assert!(restored.is_due);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

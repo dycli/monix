@@ -2,14 +2,16 @@
 //! Socratic skill maps, and live workspace state, with disk mirroring of
 //! editable code files under `<state>/workspaces/`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::fsrs::{self, MemoryState, Rating, RatingPreview};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
@@ -133,6 +135,54 @@ pub struct UpsertItemInput {
     pub sort_order: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertCardInput {
+    pub course_code: String,
+    pub slug: Option<String>,
+    pub skill: Option<String>,
+    pub card_kind: Option<String>,
+    pub front_md: String,
+    pub back_md: String,
+    pub hint_md: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub source_item_slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CardView {
+    pub id: i64,
+    pub course_id: i64,
+    pub course_code: String,
+    pub slug: String,
+    pub skill: String,
+    pub card_kind: String,
+    pub front_md: String,
+    pub back_md: String,
+    pub hint_md: String,
+    pub tags: Vec<String>,
+    pub source_item_slug: String,
+    pub suspended: bool,
+    pub state: String,
+    pub stability: f64,
+    pub difficulty: f64,
+    pub reps: i64,
+    pub lapses: i64,
+    pub due_at: String,
+    pub last_review_at: Option<String>,
+    pub retrievability: Option<f64>,
+    pub is_due: bool,
+    pub is_leech: bool,
+    pub previews: Vec<RatingPreview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewResult {
+    pub review_id: i64,
+    pub card: CardView,
+    pub interval_label: String,
+    pub scheduled_days: f64,
+}
+
 pub struct Store {
     conn: Connection,
     workspaces_dir: PathBuf,
@@ -244,7 +294,53 @@ impl Store {
                 CREATE TABLE IF NOT EXISTS kv (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
-                );",
+                );
+                CREATE TABLE IF NOT EXISTS cards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    slug TEXT NOT NULL,
+                    skill TEXT NOT NULL DEFAULT '',
+                    card_kind TEXT NOT NULL DEFAULT 'recall',
+                    front_md TEXT NOT NULL,
+                    back_md TEXT NOT NULL,
+                    hint_md TEXT NOT NULL DEFAULT '',
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    source_item_slug TEXT NOT NULL DEFAULT '',
+                    suspended INTEGER NOT NULL DEFAULT 0,
+                    state TEXT NOT NULL DEFAULT 'new',
+                    stability REAL NOT NULL DEFAULT 0.0,
+                    difficulty REAL NOT NULL DEFAULT 0.0,
+                    reps INTEGER NOT NULL DEFAULT 0,
+                    lapses INTEGER NOT NULL DEFAULT 0,
+                    due_at TEXT NOT NULL,
+                    last_review_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(course_id, slug)
+                );
+                CREATE INDEX IF NOT EXISTS idx_cards_course_due
+                    ON cards(course_id, suspended, due_at);
+                CREATE TABLE IF NOT EXISTS card_reviews (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+                    rating INTEGER NOT NULL,
+                    elapsed_days REAL NOT NULL DEFAULT 0.0,
+                    scheduled_days REAL NOT NULL DEFAULT 0.0,
+                    response_ms INTEGER NOT NULL DEFAULT 0,
+                    user_answer TEXT NOT NULL DEFAULT '',
+                    prev_state TEXT NOT NULL,
+                    prev_stability REAL NOT NULL,
+                    prev_difficulty REAL NOT NULL,
+                    prev_reps INTEGER NOT NULL,
+                    prev_lapses INTEGER NOT NULL,
+                    prev_due_at TEXT NOT NULL,
+                    prev_last_review_at TEXT,
+                    reviewed_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_card_reviews_card
+                    ON card_reviews(card_id, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_card_reviews_time
+                    ON card_reviews(reviewed_at DESC);",
             )
             .map_err(|e| format!("migrate: {e}"))?;
 
@@ -1012,6 +1108,14 @@ impl Store {
             .map(|c| c.credits)
             .sum();
 
+        let review_summary = self.review_analytics(active_course.as_ref().map(|c| c.id))?;
+        let all_due_count = self.count_due_cards_for_track(active_track.as_ref().map(|t| t.id))?;
+        let active_card = self
+            .get_kv("active_card_id")?
+            .and_then(|s| s.parse::<i64>().ok())
+            .and_then(|id| self.get_card(id).ok().flatten());
+        let active_card_draft = self.get_kv("active_card_draft")?.unwrap_or_default();
+
         Ok(json!({
             "tracks": tracks,
             "active_track": active_track,
@@ -1023,10 +1127,817 @@ impl Store {
             "active_drafts": active_drafts,
             "latest_run": latest_run,
             "skills": skills,
+            "review_summary": review_summary,
+            "all_due_count": all_due_count,
+            "active_card": active_card,
+            "active_card_draft": active_card_draft,
             "coach_note": self.get_kv("coach_note")?.unwrap_or_default(),
             "tutor_session_id": self.get_kv("tutor_session_id")?.unwrap_or_default(),
         }))
     }
+
+    /* ---------- Spaced Repetition (FSRS-6) Flashcards ---------- */
+
+    pub fn cards_empty_for_course(&self, course_id: i64) -> Result<bool, String> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM cards WHERE course_id = ?1",
+                [course_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("count cards: {e}"))?;
+        Ok(count == 0)
+    }
+
+    pub fn desired_retention(&self) -> f64 {
+        self.get_kv("desired_retention")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<f64>().ok())
+            .map(|v| v.clamp(0.75, 0.97))
+            .unwrap_or(fsrs::DEFAULT_DESIRED_RETENTION)
+    }
+
+    pub fn set_desired_retention(&self, val: f64) -> Result<f64, String> {
+        let clamped = val.clamp(0.75, 0.97);
+        self.set_kv("desired_retention", &format!("{clamped:.2}"))?;
+        Ok(clamped)
+    }
+
+    fn card_from_row(
+        r: &rusqlite::Row<'_>,
+        now: DateTime<Utc>,
+        retention: f64,
+    ) -> rusqlite::Result<CardView> {
+        let tags_raw: String = r.get(8)?;
+        let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+        let state: String = r.get(11)?;
+        let stability: f64 = r.get(12)?;
+        let difficulty: f64 = r.get(13)?;
+        let reps: i64 = r.get(14)?;
+        let lapses: i64 = r.get(15)?;
+        let due_at: String = r.get(16)?;
+        let last_review_at: Option<String> = r.get(17)?;
+        let suspended = r.get::<_, i64>(10)? != 0;
+
+        let last_dt = last_review_at
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc));
+        let due_dt = DateTime::parse_from_rfc3339(&due_at)
+            .map(|d| d.with_timezone(&Utc))
+            .unwrap_or(now);
+
+        let mem = MemoryState {
+            state: state.clone(),
+            stability,
+            difficulty,
+            reps,
+            lapses,
+            last_review_at: last_dt,
+        };
+        let retrievability =
+            fsrs::current_retrievability(&mem, now).map(|v| (v * 1000.0).round() / 1000.0);
+        let is_due = !suspended && (state == "new" || due_dt <= now);
+        let is_leech = lapses >= 4;
+        let previews = fsrs::preview_all(&mem, now, retention);
+
+        Ok(CardView {
+            id: r.get(0)?,
+            course_id: r.get(1)?,
+            course_code: r.get(2)?,
+            slug: r.get(3)?,
+            skill: r.get(4)?,
+            card_kind: r.get(5)?,
+            front_md: r.get(6)?,
+            back_md: r.get(7)?,
+            hint_md: r.get(18)?,
+            tags,
+            source_item_slug: r.get(9)?,
+            suspended,
+            state,
+            stability,
+            difficulty,
+            reps,
+            lapses,
+            due_at,
+            last_review_at,
+            retrievability,
+            is_due,
+            is_leech,
+            previews,
+        })
+    }
+
+    pub fn get_card(&self, card_id: i64) -> Result<Option<CardView>, String> {
+        let now = Utc::now();
+        let retention = self.desired_retention();
+        self.conn
+            .query_row(
+                "SELECT cd.id, cd.course_id, c.code, cd.slug, cd.skill, cd.card_kind,
+                        cd.front_md, cd.back_md, cd.tags_json, cd.source_item_slug,
+                        cd.suspended, cd.state, cd.stability, cd.difficulty, cd.reps,
+                        cd.lapses, cd.due_at, cd.last_review_at, cd.hint_md
+                 FROM cards cd
+                 JOIN courses c ON c.id = cd.course_id
+                 WHERE cd.id = ?1",
+                [card_id],
+                |r| Self::card_from_row(r, now, retention),
+            )
+            .optional()
+            .map_err(|e| format!("get_card: {e}"))
+    }
+
+    pub fn get_card_by_slug(&self, course_id: i64, slug: &str) -> Result<Option<CardView>, String> {
+        let now = Utc::now();
+        let retention = self.desired_retention();
+        self.conn
+            .query_row(
+                "SELECT cd.id, cd.course_id, c.code, cd.slug, cd.skill, cd.card_kind,
+                        cd.front_md, cd.back_md, cd.tags_json, cd.source_item_slug,
+                        cd.suspended, cd.state, cd.stability, cd.difficulty, cd.reps,
+                        cd.lapses, cd.due_at, cd.last_review_at, cd.hint_md
+                 FROM cards cd
+                 JOIN courses c ON c.id = cd.course_id
+                 WHERE cd.course_id = ?1 AND lower(cd.slug) = lower(?2)",
+                params![course_id, slug],
+                |r| Self::card_from_row(r, now, retention),
+            )
+            .optional()
+            .map_err(|e| format!("get_card_by_slug: {e}"))
+    }
+
+    pub fn upsert_card(&self, input: &UpsertCardInput) -> Result<CardView, String> {
+        let course = self
+            .get_course_by_code(&input.course_code)?
+            .ok_or_else(|| format!("course not found: {}", input.course_code))?;
+        let front = input.front_md.trim();
+        let back = input.back_md.trim();
+        if front.is_empty() || back.is_empty() {
+            return Err("front_md and back_md are required".into());
+        }
+        let kind = match input
+            .card_kind
+            .as_deref()
+            .unwrap_or("recall")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "recall" => "recall",
+            "cloze" => "cloze",
+            "code_predict" | "code" => "code_predict",
+            "feynman" => "feynman",
+            other => {
+                return Err(format!(
+                    "invalid card_kind '{other}' (expected recall|cloze|code_predict|feynman)"
+                ));
+            }
+        };
+        let slug = input
+            .slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(sanitize_segment)
+            .unwrap_or_else(|| {
+                let short = uuid::Uuid::new_v4().simple().to_string();
+                format!("card-{}", &short[..8])
+            });
+        let skill = input.skill.as_deref().unwrap_or("").trim();
+        let hint = input.hint_md.as_deref().unwrap_or("").trim();
+        let source_item = input.source_item_slug.as_deref().unwrap_or("").trim();
+        let tags_json = serde_json::to_string(&input.tags.clone().unwrap_or_default())
+            .unwrap_or_else(|_| "[]".into());
+        let now = Utc::now().to_rfc3339();
+
+        self.conn
+            .execute(
+                "INSERT INTO cards(
+                    course_id, slug, skill, card_kind, front_md, back_md, hint_md,
+                    tags_json, source_item_slug, due_at, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT(course_id, slug) DO UPDATE SET
+                    skill = excluded.skill,
+                    card_kind = excluded.card_kind,
+                    front_md = excluded.front_md,
+                    back_md = excluded.back_md,
+                    hint_md = excluded.hint_md,
+                    tags_json = excluded.tags_json,
+                    source_item_slug = excluded.source_item_slug,
+                    updated_at = excluded.updated_at",
+                params![
+                    course.id,
+                    slug,
+                    skill,
+                    kind,
+                    front,
+                    back,
+                    hint,
+                    tags_json,
+                    source_item,
+                    now,
+                    now,
+                    now
+                ],
+            )
+            .map_err(|e| format!("upsert_card: {e}"))?;
+
+        self.get_card_by_slug(course.id, &slug)?
+            .ok_or_else(|| "card missing after upsert".into())
+    }
+
+    pub fn delete_card(&self, card_id: i64) -> Result<bool, String> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM cards WHERE id = ?1", [card_id])
+            .map_err(|e| format!("delete_card: {e}"))?;
+        Ok(changed > 0)
+    }
+
+    pub fn set_card_suspended(&self, card_id: i64, suspended: bool) -> Result<CardView, String> {
+        let now = Utc::now().to_rfc3339();
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE cards SET suspended = ?1, updated_at = ?2 WHERE id = ?3",
+                params![if suspended { 1 } else { 0 }, now, card_id],
+            )
+            .map_err(|e| format!("set_card_suspended: {e}"))?;
+        if changed == 0 {
+            return Err(format!("card not found: {card_id}"));
+        }
+        self.get_card(card_id)?
+            .ok_or_else(|| format!("card missing: {card_id}"))
+    }
+
+    pub fn review_card(
+        &self,
+        card_id: i64,
+        rating_num: i64,
+        response_ms: i64,
+        user_answer: &str,
+    ) -> Result<ReviewResult, String> {
+        let rating = Rating::from_i64(rating_num)?;
+        let card = self
+            .get_card(card_id)?
+            .ok_or_else(|| format!("card not found: {card_id}"))?;
+        let now = Utc::now();
+        let retention = self.desired_retention();
+        let last_dt = card
+            .last_review_at
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc));
+
+        let mem = MemoryState {
+            state: card.state.clone(),
+            stability: card.stability,
+            difficulty: card.difficulty,
+            reps: card.reps,
+            lapses: card.lapses,
+            last_review_at: last_dt,
+        };
+        let out = fsrs::schedule(&mem, rating, now, retention);
+        let now_str = now.to_rfc3339();
+        let due_str = out.due_at.to_rfc3339();
+
+        self.conn
+            .execute(
+                "UPDATE cards SET
+                    state = ?1, stability = ?2, difficulty = ?3,
+                    reps = ?4, lapses = ?5, due_at = ?6,
+                    last_review_at = ?7, updated_at = ?8
+                 WHERE id = ?9",
+                params![
+                    out.state,
+                    out.stability,
+                    out.difficulty,
+                    out.reps,
+                    out.lapses,
+                    due_str,
+                    now_str,
+                    now_str,
+                    card_id
+                ],
+            )
+            .map_err(|e| format!("update card schedule: {e}"))?;
+
+        self.conn
+            .execute(
+                "INSERT INTO card_reviews(
+                    card_id, rating, elapsed_days, scheduled_days, response_ms, user_answer,
+                    prev_state, prev_stability, prev_difficulty, prev_reps, prev_lapses,
+                    prev_due_at, prev_last_review_at, reviewed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    card_id,
+                    rating_num,
+                    out.elapsed_days,
+                    out.scheduled_days,
+                    response_ms.max(0),
+                    user_answer,
+                    card.state,
+                    card.stability,
+                    card.difficulty,
+                    card.reps,
+                    card.lapses,
+                    card.due_at,
+                    card.last_review_at,
+                    now_str
+                ],
+            )
+            .map_err(|e| format!("insert card_review: {e}"))?;
+        let review_id = self.conn.last_insert_rowid();
+
+        let updated = self
+            .get_card(card_id)?
+            .ok_or_else(|| "card missing after review".to_string())?;
+
+        Ok(ReviewResult {
+            review_id,
+            card: updated,
+            interval_label: out.interval_label,
+            scheduled_days: out.scheduled_days,
+        })
+    }
+
+    pub fn undo_last_review(&self, course_id: Option<i64>) -> Result<Option<CardView>, String> {
+        struct UndoSnapshot {
+            rev_id: i64,
+            card_id: i64,
+            state: String,
+            stability: f64,
+            difficulty: f64,
+            reps: i64,
+            lapses: i64,
+            due_at: String,
+            last_rev: Option<String>,
+        }
+
+        let parse_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<UndoSnapshot> {
+            Ok(UndoSnapshot {
+                rev_id: r.get(0)?,
+                card_id: r.get(1)?,
+                state: r.get(2)?,
+                stability: r.get(3)?,
+                difficulty: r.get(4)?,
+                reps: r.get(5)?,
+                lapses: r.get(6)?,
+                due_at: r.get(7)?,
+                last_rev: r.get(8)?,
+            })
+        };
+
+        let row: Option<UndoSnapshot> = if let Some(cid) = course_id {
+            self.conn
+                .query_row(
+                    "SELECT r.id, r.card_id, r.prev_state, r.prev_stability, r.prev_difficulty,
+                            r.prev_reps, r.prev_lapses, r.prev_due_at, r.prev_last_review_at
+                     FROM card_reviews r
+                     JOIN cards cd ON cd.id = r.card_id
+                     WHERE cd.course_id = ?1
+                     ORDER BY r.id DESC LIMIT 1",
+                    [cid],
+                    parse_row,
+                )
+                .optional()
+                .map_err(|e| format!("find last review: {e}"))?
+        } else {
+            self.conn
+                .query_row(
+                    "SELECT id, card_id, prev_state, prev_stability, prev_difficulty,
+                            prev_reps, prev_lapses, prev_due_at, prev_last_review_at
+                     FROM card_reviews ORDER BY id DESC LIMIT 1",
+                    [],
+                    parse_row,
+                )
+                .optional()
+                .map_err(|e| format!("find last review: {e}"))?
+        };
+
+        let Some(snap) = row else {
+            return Ok(None);
+        };
+
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "UPDATE cards SET
+                    state = ?1, stability = ?2, difficulty = ?3,
+                    reps = ?4, lapses = ?5, due_at = ?6,
+                    last_review_at = ?7, updated_at = ?8
+                 WHERE id = ?9",
+                params![
+                    snap.state,
+                    snap.stability,
+                    snap.difficulty,
+                    snap.reps,
+                    snap.lapses,
+                    snap.due_at,
+                    snap.last_rev,
+                    now,
+                    snap.card_id
+                ],
+            )
+            .map_err(|e| format!("restore card on undo: {e}"))?;
+        self.conn
+            .execute("DELETE FROM card_reviews WHERE id = ?1", [snap.rev_id])
+            .map_err(|e| format!("delete review on undo: {e}"))?;
+
+        self.get_card(snap.card_id)
+    }
+
+    /// List cards with optional scope (`course_id`), filter (`due` | `all` | `leeches` | `new` | `cram`),
+    /// and optional `skill`. For `due` and `cram`, cards are interleaved across skills by urgency.
+    pub fn list_cards(
+        &self,
+        course_id: Option<i64>,
+        filter: &str,
+        skill: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<CardView>, String> {
+        let now = Utc::now();
+        let retention = self.desired_retention();
+        let mut cards = if let Some(cid) = course_id {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT cd.id, cd.course_id, c.code, cd.slug, cd.skill, cd.card_kind,
+                            cd.front_md, cd.back_md, cd.tags_json, cd.source_item_slug,
+                            cd.suspended, cd.state, cd.stability, cd.difficulty, cd.reps,
+                            cd.lapses, cd.due_at, cd.last_review_at, cd.hint_md
+                     FROM cards cd
+                     JOIN courses c ON c.id = cd.course_id
+                     WHERE cd.course_id = ?1
+                     ORDER BY cd.id ASC",
+                )
+                .map_err(|e| format!("prepare list_cards: {e}"))?;
+            let rows = stmt
+                .query_map([cid], |r| Self::card_from_row(r, now, retention))
+                .map_err(|e| format!("query list_cards: {e}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("collect list_cards: {e}"))?
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT cd.id, cd.course_id, c.code, cd.slug, cd.skill, cd.card_kind,
+                            cd.front_md, cd.back_md, cd.tags_json, cd.source_item_slug,
+                            cd.suspended, cd.state, cd.stability, cd.difficulty, cd.reps,
+                            cd.lapses, cd.due_at, cd.last_review_at, cd.hint_md
+                     FROM cards cd
+                     JOIN courses c ON c.id = cd.course_id
+                     ORDER BY cd.id ASC",
+                )
+                .map_err(|e| format!("prepare list_cards all: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| Self::card_from_row(r, now, retention))
+                .map_err(|e| format!("query list_cards all: {e}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("collect list_cards all: {e}"))?
+        };
+
+        if let Some(sk) = skill.map(str::trim).filter(|s| !s.is_empty()) {
+            cards.retain(|c| c.skill.eq_ignore_ascii_case(sk));
+        }
+
+        match filter {
+            "due" => {
+                cards.retain(|c| c.is_due);
+                cards = interleave_queue(cards);
+            }
+            "leeches" | "weak" => {
+                cards.retain(|c| {
+                    !c.suspended
+                        && (c.is_leech
+                            || c.lapses >= 2
+                            || c.retrievability.map(|r| r < 0.82).unwrap_or(false))
+                });
+                cards.sort_by(|a, b| {
+                    b.lapses.cmp(&a.lapses).then_with(|| {
+                        a.retrievability
+                            .unwrap_or(1.0)
+                            .total_cmp(&b.retrievability.unwrap_or(1.0))
+                    })
+                });
+            }
+            "new" => {
+                cards.retain(|c| !c.suspended && c.state == "new");
+            }
+            "cram" => {
+                cards.retain(|c| !c.suspended);
+                cards = interleave_queue(cards);
+            }
+            _ => {}
+        }
+
+        if limit > 0 && cards.len() > limit {
+            cards.truncate(limit);
+        }
+        Ok(cards)
+    }
+
+    pub fn count_due_cards_for_track(&self, track_id: Option<i64>) -> Result<i64, String> {
+        let now = Utc::now().to_rfc3339();
+        let count: i64 = if let Some(tid) = track_id {
+            self.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM cards cd
+                     JOIN courses c ON c.id = cd.course_id
+                     WHERE c.track_id = ?1 AND cd.suspended = 0
+                       AND (cd.state = 'new' OR cd.due_at <= ?2)",
+                    params![tid, now],
+                    |r| r.get(0),
+                )
+                .map_err(|e| format!("count due track: {e}"))?
+        } else {
+            self.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM cards
+                     WHERE suspended = 0 AND (state = 'new' OR due_at <= ?1)",
+                    [now],
+                    |r| r.get(0),
+                )
+                .map_err(|e| format!("count due all: {e}"))?
+        };
+        Ok(count)
+    }
+
+    pub fn review_analytics(&self, course_id: Option<i64>) -> Result<Value, String> {
+        let now = Utc::now();
+        let retention = self.desired_retention();
+        let cards = self.list_cards(course_id, "all", None, 0)?;
+
+        let mut due_now = 0_i64;
+        let mut new_count = 0_i64;
+        let mut learning_count = 0_i64;
+        let mut review_count = 0_i64;
+        let mut mastered_count = 0_i64;
+        let mut leech_count = 0_i64;
+        let mut active_cards = 0_i64;
+
+        let today = now.date_naive();
+        let mut forecast = vec![0_i64; 14];
+
+        // Per-skill memory health aggregation.
+        #[derive(Default)]
+        struct SkillAgg {
+            total: i64,
+            due: i64,
+            leeches: i64,
+            ret_sum: f64,
+            ret_n: i64,
+            stab_sum: f64,
+            stab_n: i64,
+        }
+        let mut by_skill: BTreeMap<String, SkillAgg> = BTreeMap::new();
+
+        for c in &cards {
+            if c.suspended {
+                continue;
+            }
+            active_cards += 1;
+            if c.is_due {
+                due_now += 1;
+            }
+            match c.state.as_str() {
+                "new" => new_count += 1,
+                "learning" | "relearning" => learning_count += 1,
+                _ => {
+                    review_count += 1;
+                    if c.stability >= 14.0 {
+                        mastered_count += 1;
+                    }
+                }
+            }
+            if c.is_leech {
+                leech_count += 1;
+            }
+
+            // Forecast bucket for non-new due dates.
+            if c.state != "new"
+                && let Ok(dt) = DateTime::parse_from_rfc3339(&c.due_at)
+            {
+                let diff = (dt.with_timezone(&Utc).date_naive() - today).num_days();
+                if diff <= 0 {
+                    forecast[0] += 1;
+                } else if (diff as usize) < forecast.len() {
+                    forecast[diff as usize] += 1;
+                }
+            }
+
+            let sk = if c.skill.is_empty() {
+                "General".to_string()
+            } else {
+                c.skill.clone()
+            };
+            let agg = by_skill.entry(sk).or_default();
+            agg.total += 1;
+            if c.is_due {
+                agg.due += 1;
+            }
+            if c.is_leech {
+                agg.leeches += 1;
+            }
+            if let Some(r) = c.retrievability {
+                agg.ret_sum += r;
+                agg.ret_n += 1;
+            }
+            if c.stability > 0.0 {
+                agg.stab_sum += c.stability;
+                agg.stab_n += 1;
+            }
+        }
+
+        let today_start = format!("{}T00:00:00+00:00", today.format("%Y-%m-%d"));
+        let week_start = (now - ChronoDuration::days(7)).to_rfc3339();
+
+        let (reviewed_today, reviews_7d, passed_7d, avg_ms_7d, can_undo) =
+            if let Some(cid) = course_id {
+                let rev_today: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM card_reviews r
+                     JOIN cards cd ON cd.id = r.card_id
+                     WHERE cd.course_id = ?1 AND r.reviewed_at >= ?2",
+                        params![cid, today_start],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                let (r7, p7, avg_ms): (i64, i64, f64) = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*),
+                            COALESCE(SUM(CASE WHEN r.rating >= 2 THEN 1 ELSE 0 END), 0),
+                            COALESCE(AVG(NULLIF(r.response_ms, 0)), 0.0)
+                     FROM card_reviews r
+                     JOIN cards cd ON cd.id = r.card_id
+                     WHERE cd.course_id = ?1 AND r.reviewed_at >= ?2",
+                        params![cid, week_start],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .unwrap_or((0, 0, 0.0));
+                let has_rev: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM card_reviews r
+                     JOIN cards cd ON cd.id = r.card_id
+                     WHERE cd.course_id = ?1",
+                        [cid],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                (rev_today, r7, p7, avg_ms.round() as i64, has_rev > 0)
+            } else {
+                let rev_today: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM card_reviews WHERE reviewed_at >= ?1",
+                        [&today_start],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                let (r7, p7, avg_ms): (i64, i64, f64) = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*),
+                            COALESCE(SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END), 0),
+                            COALESCE(AVG(NULLIF(response_ms, 0)), 0.0)
+                     FROM card_reviews WHERE reviewed_at >= ?1",
+                        [&week_start],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .unwrap_or((0, 0, 0.0));
+                let has_rev: i64 = self
+                    .conn
+                    .query_row("SELECT COUNT(*) FROM card_reviews", [], |r| r.get(0))
+                    .unwrap_or(0);
+                (rev_today, r7, p7, avg_ms.round() as i64, has_rev > 0)
+            };
+
+        let retention_7d = if reviews_7d > 0 {
+            Some(((passed_7d as f64 / reviews_7d as f64) * 1000.0).round() / 10.0)
+        } else {
+            None
+        };
+
+        let skill_health: Vec<Value> = by_skill
+            .into_iter()
+            .map(|(skill, a)| {
+                let avg_ret = if a.ret_n > 0 {
+                    Some(((a.ret_sum / a.ret_n as f64) * 1000.0).round() / 10.0)
+                } else {
+                    None
+                };
+                let avg_stab = if a.stab_n > 0 {
+                    ((a.stab_sum / a.stab_n as f64) * 10.0).round() / 10.0
+                } else {
+                    0.0
+                };
+                json!({
+                    "skill": skill,
+                    "total_cards": a.total,
+                    "due_cards": a.due,
+                    "leeches": a.leeches,
+                    "avg_retrievability_pct": avg_ret,
+                    "avg_stability_days": avg_stab,
+                })
+            })
+            .collect();
+
+        let forecast_14d: Vec<Value> = forecast
+            .into_iter()
+            .enumerate()
+            .map(|(i, count)| {
+                let d = today + ChronoDuration::days(i as i64);
+                let label = if i == 0 {
+                    "Today".to_string()
+                } else if i == 1 {
+                    "Tmrw".to_string()
+                } else {
+                    d.format("%b %-d").to_string()
+                };
+                json!({ "day_offset": i, "label": label, "count": count })
+            })
+            .collect();
+
+        Ok(json!({
+            "total_cards": active_cards,
+            "due_now": due_now,
+            "new_count": new_count,
+            "learning_count": learning_count,
+            "review_count": review_count,
+            "mastered_count": mastered_count,
+            "leech_count": leech_count,
+            "reviewed_today": reviewed_today,
+            "reviews_7d": reviews_7d,
+            "retention_7d_pct": retention_7d,
+            "avg_response_ms_7d": avg_ms_7d,
+            "desired_retention": retention,
+            "can_undo": can_undo,
+            "forecast_14d": forecast_14d,
+            "skill_health": skill_health,
+        }))
+    }
+}
+
+/// Interleave cards across skills (Math Academy / Bjork desirable-difficulty interleaving):
+/// learning/relearning cards first, then overdue reviews ordered by lowest retrievability,
+/// then unseen new cards, round-robined across skills so consecutive cards test different concepts.
+fn interleave_queue(cards: Vec<CardView>) -> Vec<CardView> {
+    let mut learning = Vec::new();
+    let mut reviews = Vec::new();
+    let mut fresh = Vec::new();
+
+    for c in cards {
+        match c.state.as_str() {
+            "learning" | "relearning" => learning.push(c),
+            "new" => fresh.push(c),
+            _ => reviews.push(c),
+        }
+    }
+
+    learning.sort_by(|a, b| a.due_at.cmp(&b.due_at));
+    reviews.sort_by(|a, b| {
+        a.retrievability
+            .unwrap_or(0.0)
+            .total_cmp(&b.retrievability.unwrap_or(0.0))
+            .then_with(|| a.due_at.cmp(&b.due_at))
+    });
+
+    fn round_robin_by_skill(list: Vec<CardView>) -> Vec<CardView> {
+        let mut buckets: BTreeMap<String, VecDeque<CardView>> = BTreeMap::new();
+        for c in list {
+            let key = if c.skill.is_empty() {
+                "General".to_string()
+            } else {
+                c.skill.clone()
+            };
+            buckets.entry(key).or_default().push_back(c);
+        }
+        let mut out = Vec::new();
+        loop {
+            let mut pushed = false;
+            for q in buckets.values_mut() {
+                if let Some(item) = q.pop_front() {
+                    out.push(item);
+                    pushed = true;
+                }
+            }
+            if !pushed {
+                break;
+            }
+        }
+        out
+    }
+
+    let mut result = Vec::new();
+    result.extend(round_robin_by_skill(learning));
+    result.extend(round_robin_by_skill(reviews));
+    result.extend(round_robin_by_skill(fresh));
+    result
 }
 
 fn validate_target_date(raw: &str) -> Result<String, String> {

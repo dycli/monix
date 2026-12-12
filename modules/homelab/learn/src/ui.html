@@ -85,9 +85,14 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .nav-tab {
   border: 0; background: transparent; color: var(--dim);
   padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
-  cursor: pointer;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
 }
 .nav-tab.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+.tab-badge {
+  font: 700 10.5px/1 var(--mono); padding: 2px 5px; border-radius: 999px;
+  background: var(--accent-bg); color: var(--accent);
+}
+.nav-tab.on .tab-badge { background: var(--accent); color: #fff; }
 .icon-btn {
   border: 1px solid var(--line); background: var(--surface-2); color: var(--fg);
   border-radius: 7px; padding: 4px 9px; font-size: 12px; font-weight: 600;
@@ -291,13 +296,135 @@ details.stdin-drawer summary {
 
 /* Skills & Roadmap */
 .skill-row {
-  display: grid; grid-template-columns: 230px 1fr 48px 150px; gap: 10px;
+  display: grid; grid-template-columns: 205px 1fr 44px 130px 145px 86px; gap: 10px;
   align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line);
 }
 .skill-row:last-child { border-bottom: 0; }
 .bar-track { height: 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
 .bar-fill.done { background: var(--green); }
+
+/* Review & FSRS Flashcards */
+.stat-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px;
+}
+.stat-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 10px 12px;
+}
+.stat-k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
+.stat-v { font: 750 20px/1.25 var(--mono); margin-top: 2px; }
+.stat-sub { font-size: 11.5px; color: var(--dim); margin-top: 2px; }
+
+.rev-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 12px;
+}
+.pill-grp { display: flex; flex-wrap: wrap; gap: 4px; background: var(--surface); padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+.pill-btn {
+  border: 0; background: transparent; color: var(--dim);
+  padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.pill-btn:hover { color: var(--fg); }
+.pill-btn.on { background: var(--accent-bg); color: var(--accent); }
+
+.fc-stage {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 18px 20px; margin-bottom: 12px;
+}
+.fc-meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line);
+}
+.fc-front {
+  font-size: 15px; line-height: 1.6;
+}
+.fc-front pre, .fc-back pre {
+  margin: 8px 0; padding: 10px 12px; border-radius: 8px;
+  background: var(--code-bg); color: var(--code-fg);
+  font: 12.5px/1.5 var(--mono); overflow-x: auto;
+}
+.fc-front code, .fc-back code {
+  font: 12.5px/1.35 var(--mono); background: rgba(127,127,127,0.16);
+  padding: 1px 5px; border-radius: 4px;
+}
+.fc-front pre code, .fc-back pre code { background: transparent; padding: 0; }
+.cloze-blank {
+  display: inline-block; padding: 1px 8px; border-radius: 5px;
+  background: var(--accent-bg); color: var(--accent); border: 1px dashed var(--accent);
+  font: 700 13px/1.35 var(--mono);
+}
+.cloze-shown {
+  display: inline-block; padding: 1px 7px; border-radius: 5px;
+  background: var(--green-bg); color: var(--green); border: 1px solid var(--green);
+  font: 700 13px/1.35 var(--mono);
+}
+.fc-hint {
+  margin-top: 10px; padding: 8px 11px; border-radius: 8px;
+  background: var(--amber-bg); color: var(--amber); font-size: 13px;
+}
+.fc-recall-in {
+  width: 100%; margin-top: 12px; min-height: 68px; padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--fg); font: 13px/1.5 var(--mono); resize: vertical;
+}
+.fc-recall-in:focus { outline: none; border-color: var(--accent); }
+.fc-back {
+  margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line);
+  font-size: 14px; line-height: 1.6;
+}
+.fc-back-hd {
+  font-size: 10.5px; font-weight: 750; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--green); margin-bottom: 6px;
+}
+.rate-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px;
+}
+.rate-btn {
+  border: 1px solid var(--line); background: var(--surface-2); border-radius: 9px;
+  padding: 9px 10px; cursor: pointer; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  transition: transform 0.08s, border-color 0.12s;
+}
+.rate-btn:hover { transform: translateY(-1px); border-color: var(--dim); }
+.rate-btn .rl { font-weight: 700; font-size: 13px; }
+.rate-btn .ri { font: 600 11.5px var(--mono); opacity: 0.85; }
+.rate-btn.r1 { border-color: rgba(240,103,92,0.45); background: var(--red-bg); color: var(--red); }
+.rate-btn.r2 { border-color: rgba(226,164,71,0.45); background: var(--amber-bg); color: var(--amber); }
+.rate-btn.r3 { border-color: rgba(70,189,125,0.45); background: var(--green-bg); color: var(--green); }
+.rate-btn.r4 { border-color: rgba(94,159,245,0.45); background: var(--accent-bg); color: var(--accent); }
+
+.forecast-bars {
+  display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px;
+  align-items: end; height: 74px; padding-top: 10px;
+}
+.fbar-col { display: flex; flex-direction: column; align-items: center; gap: 3px; height: 100%; justify-content: flex-end; }
+.fbar { width: 100%; min-height: 3px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: 0.85; }
+.fbar.zero { background: var(--line); opacity: 0.4; }
+.fbar-n { font: 600 10px var(--mono); color: var(--dim); }
+.fbar-d { font-size: 9.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+.deck-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px 130px 115px; gap: 10px;
+  align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line);
+}
+.deck-row:last-child { border-bottom: 0; }
+.deck-row.susp { opacity: 0.55; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.field label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); }
+.field input, .field select, .field textarea {
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  border-radius: 8px; padding: 7px 10px; font-size: 13px;
+}
+.field textarea { min-height: 82px; font-family: var(--mono); font-size: 12.5px; resize: vertical; }
+
+.exam-row {
+  border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; margin-bottom: 10px;
+  background: var(--bg);
+}
+.exam-row.ok { border-color: rgba(70,189,125,0.5); }
+.exam-row.miss { border-color: rgba(240,103,92,0.5); }
 
 .road-head {
   display: grid; grid-template-columns: minmax(0, 1fr) 155px 104px; gap: 12px;
@@ -418,8 +545,11 @@ details.stdin-drawer summary {
   .tutor-pane { width: 100%; max-width: none; }
   .shell[data-mobile-pane="work"] .tutor-pane { display: none; }
   .shell[data-mobile-pane="tutor"] .work-pane { display: none; }
-  .io-grid, .diff-grid { grid-template-columns: 1fr; }
+  .io-grid, .diff-grid, .form-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rate-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-row { grid-template-columns: 1fr 56px; }
+  .deck-row { grid-template-columns: 1fr; gap: 6px; }
   .road-head { display: none; }
   .road-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .rmeta { text-align: left; padding-left: 26px; }
@@ -439,6 +569,7 @@ details.stdin-drawer summary {
     <div class="top-mid">
       <div class="nav-tabs" id="viewTabs">
         <button class="nav-tab on" data-view="work">Workbench</button>
+        <button class="nav-tab" data-view="review">Review <span class="tab-badge" id="dueBadge" style="display:none">0</span></button>
         <button class="nav-tab" data-view="skills">Skills</button>
         <button class="nav-tab" data-view="roadmap">Roadmap</button>
       </div>
@@ -503,6 +634,25 @@ const state = {
   saveStatus: "Saved",
   saveTimer: null,
   focusMode: false,
+  // FSRS Review & Exam Drill state
+  review: {
+    scope: "course",   // "course" | "all"
+    mode: "due",       // "due" | "leeches" | "cram" | "exam" | "manage"
+    skill: "",
+    cards: [],
+    summary: null,
+    revealed: false,
+    showHint: false,
+    recallText: "",
+    cardShownAt: Date.now(),
+    search: "",
+    editorOpen: false,
+    editCard: null,    // null for new card, or CardView for edit
+    busy: false,
+    lastToast: "",
+    // Timed Exam Drill state
+    exam: null,        // { cards, idx, answers, grades, startedAt, finishedAt, timerId }
+  },
   // Tutor state
   tutorConnected: false,
   tutorSessions: [],
@@ -553,6 +703,21 @@ function renderMd(raw) {
   return out.replace(/@@CODE_(\d+)@@/g, (_, i) => blocks[Number(i)] || "");
 }
 
+function renderClozeMd(raw, revealed) {
+  if (!raw) return "";
+  const clozes = [];
+  const replaced = String(raw).replace(/\{\{c\d+::([^:}]+)(?:::([^}]+))?\}\}/g, (_, ans, hint) => {
+    const idx = clozes.length;
+    if (revealed) {
+      clozes.push(`<span class="cloze-shown">${esc(ans)}</span>`);
+    } else {
+      clozes.push(`<span class="cloze-blank">[${esc(hint || "…")}]</span>`);
+    }
+    return `@@CLOZE_${idx}@@`;
+  });
+  return renderMd(replaced).replace(/@@CLOZE_(\d+)@@/g, (_, i) => clozes[Number(i)] || "");
+}
+
 function stripContextPrefix(text) {
   return String(text || "").replace(/^\[learn\.su\.is [^\]]+\]\n?/, "");
 }
@@ -574,12 +739,39 @@ async function loadWorkspace(preserveEditorFocus = false) {
     state.customStdin = "";
   }
   renderHeader();
-  if (!preserveEditorFocus || document.activeElement?.id !== "codeEditor") {
+  renderQuickChips();
+  if (state.view === "review") {
+    if (!preserveEditorFocus) {
+      await loadReviewQueue(true);
+    } else {
+      renderHeader();
+    }
+  } else if (!preserveEditorFocus || document.activeElement?.id !== "codeEditor") {
     renderWorkPane();
   } else {
     // Still refresh output panel / header badges without clobbering cursor.
     const out = document.getElementById("outputMount");
     if (out) out.innerHTML = renderOutputPanel(snap.latest_run);
+  }
+}
+
+function renderQuickChips() {
+  const el = document.getElementById("quickChips");
+  if (!el) return;
+  if (state.view === "review") {
+    el.innerHTML = `
+      <button class="chip" data-quick="Grade my recall attempt on the active flashcard in learn.su.is and tell me what I missed.">Grade my recall</button>
+      <button class="chip" data-quick="Explain the active flashcard in learn.su.is deeper with a concrete edge case.">Explain deeper</button>
+      <button class="chip" data-quick="Look at my skill map and leech/weak flashcards in learn_state, then create 5 targeted high-yield flashcards using learn_upsert_cards.">Generate 5 cards</button>
+      <button class="chip" data-quick="Quiz me Socratic-style on my weakest skill or leech cards from learn_state.">Drill weak spots</button>
+    `;
+  } else {
+    el.innerHTML = `
+      <button class="chip" data-quick="Check my current code and test output.">Check my code</button>
+      <button class="chip" data-quick="Give me one small Socratic hint without giving away the answer.">Hint</button>
+      <button class="chip" data-quick="Explain why my latest test failed.">Explain error</button>
+      <button class="chip" data-quick="Ready for the next lab or a follow-up drill.">Next drill</button>
+    `;
   }
 }
 
@@ -611,6 +803,19 @@ function renderHeader() {
     pill.style.display = "none";
   }
 
+  const dueCount = state.review.scope === "all"
+    ? (snap.all_due_count ?? snap.review_summary?.due_now ?? 0)
+    : (snap.review_summary?.due_now ?? 0);
+  const badge = document.getElementById("dueBadge");
+  if (badge) {
+    if (dueCount > 0) {
+      badge.textContent = String(dueCount);
+      badge.style.display = "";
+    } else {
+      badge.style.display = "none";
+    }
+  }
+
   document.querySelectorAll("#viewTabs .nav-tab").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
 }
 
@@ -632,6 +837,11 @@ function renderWorkPane() {
   const el = document.getElementById("workInner");
   const snap = state.snap;
   if (!snap) { el.innerHTML = "Loading…"; return; }
+  if (state.view === "review") {
+    el.innerHTML = renderReviewView(snap);
+    wireReviewControls();
+    return;
+  }
   if (state.view === "skills") { el.innerHTML = renderSkillsView(snap); return; }
   if (state.view === "roadmap") { el.innerHTML = renderRoadmapView(snap); return; }
 
@@ -710,6 +920,7 @@ function renderWorkPane() {
           <button class="btn good" id="testBtn" ${state.running ? "disabled" : ""}>▶ Run Tests <span class="kbd">Ctrl+↵</span></button>
           <button class="btn primary" id="runBtn" ${state.running ? "disabled" : ""}>▶ Run Custom</button>
           <button class="btn" id="askTutorBtn">Ask Tutor</button>
+          <button class="btn" id="makeCardFromLabBtn" title="Capture a mistake or pattern from this lab as an FSRS flashcard">+ Card</button>
         </div>
         <div class="btn-grp">
           <button class="btn subtle" id="resetBtn">Reset Template</button>
@@ -785,24 +996,604 @@ function renderOutputPanel(run) {
 
 function renderSkillsView(snap) {
   const skills = snap.skills || [];
+  const items = snap.items || [];
   const course = snap.active_course;
-  const avg = skills.length ? Math.round((skills.reduce((a, s) => a + (s.level || 0), 0) / (skills.length * 5)) * 100) : 0;
-  return `<div class="card">
+  const rev = snap.review_summary || {};
+  const healthBySkill = new Map((rev.skill_health || []).map(h => [String(h.skill || "").toLowerCase(), h]));
+  const avgSkill = skills.length ? Math.round((skills.reduce((a, s) => a + (s.level || 0), 0) / (skills.length * 5)) * 100) : 0;
+  const readySkills = skills.filter(s => (s.level || 0) >= 4).length;
+  const passedItems = items.filter(i => i.passed).length;
+  const retPct = rev.retention_7d_pct != null ? `${rev.retention_7d_pct}%` : "—";
+
+  return `<div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-k">Skill Mastery</div>
+      <div class="stat-v">${readySkills}/${skills.length}</div>
+      <div class="stat-sub">${avgSkill}% avg · target 4/5</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">Labs Passed</div>
+      <div class="stat-v">${passedItems}/${items.length}</div>
+      <div class="stat-sub">${items.length ? Math.round((passedItems / items.length) * 100) : 0}% complete</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">Memory Retention (7d)</div>
+      <div class="stat-v">${retPct}</div>
+      <div class="stat-sub">Target ${Math.round((rev.desired_retention || 0.9) * 100)}% FSRS-6</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">Due / Leeches</div>
+      <div class="stat-v">${rev.due_now || 0}${rev.leech_count ? ` · <span style="color:var(--red)">${rev.leech_count}⚠</span>` : ""}</div>
+      <div class="stat-sub">${rev.mastered_count || 0}/${rev.total_cards || 0} stable ≥14d</div>
+    </div>
+  </div>
+  <div class="card">
     <div class="card-hd">
-      <h2>${esc(course?.code || "")} — Skill Mastery Map</h2>
-      <span class="badge ${avg >= 80 ? "pass" : ""}">${avg}% · target 4/5</span>
+      <h2>${esc(course?.code || "")} — Skill Mastery &amp; Memory Health</h2>
+      <span class="badge ${avgSkill >= 80 ? "pass" : ""}">${avgSkill}% mastery · target 4/5</span>
     </div>
     ${skills.map(s => {
       const pct = Math.min(100, Math.max(0, Math.round(((s.level || 0) / 5) * 100)));
+      const h = healthBySkill.get(String(s.name || "").toLowerCase());
+      const memText = h
+        ? (h.avg_retrievability_pct != null
+            ? `R ${Math.round(h.avg_retrievability_pct)}% · ${h.due_cards} due`
+            : `${h.total_cards} cards · ${h.due_cards} new`)
+        : "No cards";
+      const memCls = h && h.leeches > 0 ? "fail" : (h && h.avg_retrievability_pct != null && h.avg_retrievability_pct < 82 ? "warn" : (h && h.due_cards === 0 && h.total_cards > 0 ? "pass" : ""));
       return `<div class="skill-row">
         <div><strong>${esc(s.name)}</strong></div>
         <div class="bar-track"><div class="bar-fill ${s.level >= 4 ? "done" : ""}" style="width:${pct}%"></div></div>
         <div style="font-family:var(--mono);font-size:12.5px;text-align:right">${s.level || 0}/5</div>
+        <div><span class="badge ${memCls}" style="text-transform:none">${esc(memText)}${h && h.leeches > 0 ? ` · ${h.leeches}⚠` : ""}</span></div>
         <div style="font-size:12px;color:var(--dim)">${esc(s.note || "")}</div>
+        <div style="text-align:right"><button class="btn" style="padding:4px 8px;font-size:11.5px" data-drill-skill="${esc(s.name)}">Drill</button></div>
       </div>`;
     }).join("") || `<p style="color:var(--dim)">No skills tracked for this course yet.</p>`}
-    <p style="font-size:12px;color:var(--dim);margin-top:10px">0 unaware · 1 heard of it · 2 follow along · 3 with help · 4 independent (OA-ready) · 5 edge cases</p>
+    <p style="font-size:12px;color:var(--dim);margin-top:10px">0 unaware · 1 heard of it · 2 follow along · 3 with help · 4 independent (OA-ready) · 5 edge cases · R = live FSRS-6 recall probability</p>
   </div>`;
+}
+
+/* ---------- FSRS-6 Review, Exam Drill & Deck Manager ---------- */
+
+async function loadReviewQueue(keepDraft = false) {
+  const r = state.review;
+  const courseCode = state.snap?.active_course?.code || "D286";
+  const filter = (r.mode === "manage" || r.mode === "exam") ? "all" : r.mode;
+  const qs = new URLSearchParams({
+    scope: r.scope,
+    course: courseCode,
+    filter,
+  });
+  if (r.skill) qs.set("skill", r.skill);
+  const data = await api(`/api/cards?${qs.toString()}`);
+  const prevTopId = r.cards[0]?.id;
+  r.cards = data.cards || [];
+  r.summary = data.summary || state.snap?.review_summary || {};
+  if (state.snap) {
+    if (r.scope === "course") state.snap.review_summary = r.summary;
+    state.snap.all_due_count = data.all_due_count ?? state.snap.all_due_count;
+  }
+  if (!keepDraft || r.cards[0]?.id !== prevTopId) {
+    r.revealed = false;
+    r.showHint = false;
+    r.recallText = "";
+    r.cardShownAt = Date.now();
+  }
+  syncActiveCardPointer();
+  renderHeader();
+  if (state.view === "review") renderWorkPane();
+}
+
+function syncActiveCardPointer() {
+  const card = state.review.mode === "exam" && state.review.exam
+    ? state.review.exam.cards[state.review.exam.idx]
+    : state.review.cards[0];
+  if (!card) return;
+  api("/api/cards/focus", {
+    method: "POST",
+    body: JSON.stringify({ card_id: card.id, draft: state.review.recallText || "" }),
+  }).catch(() => {});
+}
+
+function kindLabel(k) {
+  if (k === "code_predict") return "CODE PREDICT";
+  if (k === "cloze") return "CLOZE";
+  if (k === "feynman") return "FEYNMAN EXPLAIN";
+  return "ACTIVE RECALL";
+}
+
+function recallPlaceholder(k) {
+  if (k === "code_predict") return "Predict the exact output or spot the bug before revealing… (Ctrl+Enter to reveal)";
+  if (k === "cloze") return "Type the missing blank(s) before revealing… (Ctrl+Enter to reveal)";
+  if (k === "feynman") return "Explain the mechanism in your own words — then reveal or hit Grade with Tutor…";
+  return "Type your recall attempt (optional — Space or Ctrl+Enter to reveal)…";
+}
+
+function formatSecTimer(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function renderReviewView(snap) {
+  const r = state.review;
+  const s = r.summary || snap.review_summary || {};
+  const course = snap.active_course;
+  const skills = snap.skills || [];
+  const retTarget = Math.round((s.desired_retention || 0.9) * 100);
+  const ret7d = s.retention_7d_pct != null ? `${s.retention_7d_pct}%` : "—";
+
+  let html = "";
+  if (snap.coach_note) {
+    html += `<div class="coach"><div class="coach-hd">Tutor · Live Direction</div><div>${renderMd(snap.coach_note)}</div></div>`;
+  }
+
+  // Real-data telemetry strip
+  html += `<div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-k">Due Now</div>
+      <div class="stat-v">${s.due_now || 0}</div>
+      <div class="stat-sub">${s.new_count || 0} new · ${s.learning_count || 0} learning · ${snap.all_due_count ?? s.due_now ?? 0} track total</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">Reviewed Today</div>
+      <div class="stat-v">${s.reviewed_today || 0}</div>
+      <div class="stat-sub">${s.reviews_7d || 0} in last 7d${s.avg_response_ms_7d ? ` · ${(s.avg_response_ms_7d / 1000).toFixed(1)}s avg` : ""}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">7d Retention vs Target</div>
+      <div class="stat-v">${ret7d}</div>
+      <div class="stat-sub">
+        <label style="display:inline-flex;align-items:center;gap:4px">
+          FSRS target
+          <select id="retTargetSel" style="font-size:11px;padding:1px 4px;border:1px solid var(--line);border-radius:5px;background:var(--bg)">
+            <option value="0.85" ${retTarget === 85 ? "selected" : ""}>85% light</option>
+            <option value="0.90" ${retTarget === 90 ? "selected" : ""}>90% standard</option>
+            <option value="0.94" ${retTarget === 94 ? "selected" : ""}>94% exam crunch</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">Deck Stability</div>
+      <div class="stat-v">${s.mastered_count || 0}/${s.total_cards || 0}</div>
+      <div class="stat-sub">${s.leech_count ? `<span style="color:var(--red)">${s.leech_count} leech card(s)</span>` : "0 leeches · stable ≥14d"}</div>
+    </div>
+  </div>`;
+
+  // Toolbar
+  html += `<div class="rev-toolbar">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+      <div class="pill-grp">
+        <button class="pill-btn ${r.scope === "course" ? "on" : ""}" data-rscope="course">${esc(course?.code || "Course")}</button>
+        <button class="pill-btn ${r.scope === "all" ? "on" : ""}" data-rscope="all">All Interleaved</button>
+      </div>
+      <div class="pill-grp">
+        <button class="pill-btn ${r.mode === "due" ? "on" : ""}" data-rmode="due">Due (${s.due_now || 0})</button>
+        <button class="pill-btn ${r.mode === "leeches" ? "on" : ""}" data-rmode="leeches">Weak${s.leech_count ? ` (${s.leech_count})` : ""}</button>
+        <button class="pill-btn ${r.mode === "cram" ? "on" : ""}" data-rmode="cram">Practice Ahead</button>
+        <button class="pill-btn ${r.mode === "exam" ? "on" : ""}" data-rmode="exam">Exam Drill</button>
+        <button class="pill-btn ${r.mode === "manage" ? "on" : ""}" data-rmode="manage">Deck (${s.total_cards || 0})</button>
+      </div>
+      <select class="sel" id="revSkillSel" style="max-width:190px">
+        <option value="">All skills</option>
+        ${skills.map(sk => `<option value="${esc(sk.name)}" ${r.skill === sk.name ? "selected" : ""}>${esc(sk.name)}</option>`).join("")}
+      </select>
+    </div>
+    <div class="btn-grp">
+      ${s.can_undo ? `<button class="btn subtle" id="undoReviewBtn" title="Undo last review (Ctrl+Z)">↶ Undo</button>` : ""}
+      <button class="btn primary" id="newCardBtn">+ New Card</button>
+    </div>
+  </div>`;
+
+  if (r.lastToast) {
+    html += `<div style="font-size:12px;color:var(--green);margin-bottom:8px">${esc(r.lastToast)}</div>`;
+  }
+
+  // Inline Create/Edit Card Drawer
+  if (r.editorOpen) {
+    html += renderCardEditorDrawer(snap, r.editCard);
+  }
+
+  if (r.mode === "exam") {
+    html += renderExamDrillStage(snap);
+  } else if (r.mode === "manage") {
+    html += renderDeckManager(snap, s);
+  } else {
+    html += renderActiveCardStage(snap);
+  }
+
+  return html;
+}
+
+function renderCardEditorDrawer(snap, editCard) {
+  const c = editCard || {};
+  const skills = snap.skills || [];
+  const courseCode = c.course_code || snap.active_course?.code || "D286";
+  const kind = c.card_kind || "code_predict";
+  return `<div class="card" style="border-color:var(--accent)">
+    <div class="card-hd">
+      <h2>${c.id ? "Edit Flashcard" : "Create Active-Recall Flashcard"}</h2>
+      <button class="btn subtle" id="closeCardEdBtn">Cancel</button>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Card Type</label>
+        <select id="ceKind">
+          <option value="code_predict" ${kind === "code_predict" ? "selected" : ""}>Code Predict / Bug Hunt</option>
+          <option value="cloze" ${kind === "cloze" ? "selected" : ""}>Cloze Deletion ({{c1::ans::hint}})</option>
+          <option value="recall" ${kind === "recall" ? "selected" : ""}>Concept Active Recall</option>
+          <option value="feynman" ${kind === "feynman" ? "selected" : ""}>Feynman Explain-Why</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Skill</label>
+        <input id="ceSkill" list="ceSkillList" value="${esc(c.skill || state.review.skill || snap.active_item?.skill || "")}" placeholder="e.g. Static methods & Random" />
+        <datalist id="ceSkillList">${skills.map(sk => `<option value="${esc(sk.name)}"></option>`).join("")}</datalist>
+      </div>
+    </div>
+    <div class="field">
+      <label>Front (Prompt / Code / Cloze Markdown)</label>
+      <textarea id="ceFront" placeholder="What does this print?&#10;\`\`\`java&#10;...&#10;\`\`\`">${esc(c.front_md || "")}</textarea>
+    </div>
+    <div class="field">
+      <label>Back (Answer + Key Why)</label>
+      <textarea id="ceBack" placeholder="Exact answer and concise explanation…">${esc(c.back_md || "")}</textarea>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Hint (Optional)</label>
+        <input id="ceHint" value="${esc(c.hint_md || "")}" placeholder="Small nudge without spoiling" />
+      </div>
+      <div class="field">
+        <label>Source Lab Slug (Optional)</label>
+        <input id="ceSource" value="${esc(c.source_item_slug || "")}" placeholder="e.g. lab09" />
+      </div>
+    </div>
+    <input type="hidden" id="ceSlug" value="${esc(c.slug || "")}" />
+    <input type="hidden" id="ceCourse" value="${esc(courseCode)}" />
+    <div class="actions">
+      <button class="btn good" id="saveCardBtn">Save Card to FSRS Deck</button>
+      <span style="font-size:11.5px;color:var(--dim)">Cloze syntax: <code>{{c1::answer}}</code> or <code>{{c1::answer::hint}}</code></span>
+    </div>
+  </div>`;
+}
+
+function renderActiveCardStage(snap) {
+  const r = state.review;
+  const card = r.cards[0];
+  if (!card) {
+    const label = r.mode === "due" ? "All due reviews cleared!" : (r.mode === "leeches" ? "No weak or leech cards." : "No cards in this deck yet.");
+    return `<div class="fc-stage" style="text-align:center;padding:34px 20px">
+      <h2 style="margin:0 0 8px">${esc(label)}</h2>
+      <p style="color:var(--dim);margin:0 0 16px">Your memory intervals are up to date. Run a timed Exam Drill, practice ahead, or have Tutor synthesize new cards from your course.</p>
+      <div class="btn-grp" style="justify-content:center">
+        <button class="btn primary" data-rmode="exam">Start Timed Exam Drill</button>
+        <button class="btn" data-rmode="cram">Practice Ahead</button>
+        <button class="btn" data-quick="Generate 6 high-yield FSRS flashcards for ${esc(snap.active_course?.code || "my active course")} covering my weakest skills and common exam traps using learn_upsert_cards.">Ask Tutor for New Cards</button>
+      </div>
+    </div>${renderForecastCard(r.summary || snap.review_summary || {})}`;
+  }
+
+  const memBadge = card.state === "new"
+    ? "New card"
+    : `R ${card.retrievability != null ? Math.round(card.retrievability * 100) + "%" : "—"} · S ${card.stability.toFixed(1)}d · D ${card.difficulty.toFixed(1)}`;
+  const frontHtml = card.card_kind === "cloze"
+    ? renderClozeMd(card.front_md, r.revealed)
+    : renderMd(card.front_md);
+
+  const previews = card.previews || [
+    { rating: 1, label: "Again", interval_label: "10m" },
+    { rating: 2, label: "Hard", interval_label: "12h" },
+    { rating: 3, label: "Good", interval_label: "2d" },
+    { rating: 4, label: "Easy", interval_label: "8d" },
+  ];
+
+  return `<div class="fc-stage">
+    <div class="fc-meta">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <span class="badge">${esc(card.course_code)}</span>
+        <span class="badge warn">${esc(kindLabel(card.card_kind))}</span>
+        ${card.skill ? `<span class="badge" style="background:var(--surface-2);color:var(--fg)">${esc(card.skill)}</span>` : ""}
+        ${card.is_leech ? `<span class="badge fail">LEECH (${card.lapses} lapses)</span>` : ""}
+        ${card.source_item_slug ? `<button class="btn subtle" style="padding:2px 7px;font-size:11px" data-jump-lab="${esc(card.source_item_slug)}">${esc(card.source_item_slug)} ↗</button>` : ""}
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--dim);font-family:var(--mono)">
+        <span>${esc(memBadge)}</span>
+        <span>· ${r.cards.length} left</span>
+      </div>
+    </div>
+
+    <div class="fc-front">${frontHtml}</div>
+
+    ${r.showHint && card.hint_md ? `<div class="fc-hint"><strong>Hint:</strong> ${renderMd(card.hint_md)}</div>` : ""}
+
+    <textarea class="fc-recall-in" id="recallInput" placeholder="${esc(recallPlaceholder(card.card_kind))}">${esc(r.recallText)}</textarea>
+
+    ${!r.revealed
+      ? `<div class="actions">
+          <div class="btn-grp">
+            <button class="btn primary" id="revealBtn">Show Answer <span class="kbd">Space</span></button>
+            ${card.hint_md ? `<button class="btn" id="hintBtn">${r.showHint ? "Hide Hint" : "Hint"} <span class="kbd">H</span></button>` : ""}
+            <button class="btn" id="tutorCardBtn">Grade / Ask Tutor <span class="kbd">T</span></button>
+          </div>
+          <div class="btn-grp">
+            <button class="btn subtle" data-edit-card="${card.id}">Edit</button>
+          </div>
+        </div>`
+      : `<div class="fc-back">
+          <div class="fc-back-hd">Answer &amp; Insight</div>
+          ${renderMd(card.back_md)}
+        </div>
+        <div class="rate-grid">
+          ${previews.map(p => `<button class="rate-btn r${p.rating}" data-rate="${p.rating}" ${r.busy ? "disabled" : ""}>
+            <span class="rl"><span class="kbd">${p.rating}</span> ${esc(p.label)}</span>
+            <span class="ri">${esc(p.interval_label)}</span>
+          </button>`).join("")}
+        </div>
+        <div class="actions" style="margin-top:12px">
+          <div class="btn-grp">
+            <button class="btn" id="tutorCardBtn">Explain / Drill Deeper with Tutor <span class="kbd">T</span></button>
+          </div>
+          <div class="btn-grp">
+            <button class="btn subtle" data-edit-card="${card.id}">Edit</button>
+            <button class="btn subtle" data-suspend-card="${card.id}" data-susp-next="1">Suspend</button>
+          </div>
+        </div>`
+    }
+  </div>
+  ${renderForecastCard(r.summary || snap.review_summary || {})}`;
+}
+
+function startExamDrill() {
+  const pool = (state.review.cards || []).filter(c => !c.suspended);
+  const shuffled = pool.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const picked = shuffled.slice(0, Math.min(10, shuffled.length));
+  if (state.review.exam?.timerId) clearInterval(state.review.exam.timerId);
+  const exam = {
+    cards: picked,
+    idx: 0,
+    answers: picked.map(() => ""),
+    grades: picked.map(() => null), // null | 1 | 3
+    startedAt: Date.now(),
+    finishedAt: null,
+    timerId: null,
+  };
+  exam.timerId = setInterval(() => {
+    const el = document.getElementById("examTimer");
+    if (el && exam && !exam.finishedAt) {
+      el.textContent = formatSecTimer(Date.now() - exam.startedAt);
+    }
+  }, 500);
+  state.review.exam = exam;
+  syncActiveCardPointer();
+  renderWorkPane();
+}
+
+function renderExamDrillStage(snap) {
+  const ex = state.review.exam;
+  if (!ex || !ex.cards.length) {
+    const avail = (state.review.cards || []).filter(c => !c.suspended).length;
+    return `<div class="fc-stage" style="text-align:center;padding:30px 20px">
+      <h2 style="margin:0 0 8px">Timed Exam Drill (No Hints · Interleaved)</h2>
+      <p style="color:var(--dim);margin:0 0 16px">Simulates real exam retrieval: ${Math.min(10, avail)} shuffled cards across skills with a live timer, hidden hints, and a full per-skill debrief at the end.</p>
+      <button class="btn good" id="startExamBtn" ${avail === 0 ? "disabled" : ""}>▶ Start ${Math.min(10, avail)}-Card Timed Drill</button>
+    </div>`;
+  }
+
+  if (!ex.finishedAt) {
+    const card = ex.cards[ex.idx];
+    const frontHtml = card.card_kind === "cloze" ? renderClozeMd(card.front_md, false) : renderMd(card.front_md);
+    return `<div class="fc-stage">
+      <div class="fc-meta">
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="badge fail">EXAM DRILL</span>
+          <span class="badge">${esc(card.course_code)}</span>
+          <span class="badge warn">${esc(kindLabel(card.card_kind))}</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;font-family:var(--mono);font-size:12.5px">
+          <span>Card ${ex.idx + 1} / ${ex.cards.length}</span>
+          <span id="examTimer">${formatSecTimer(Date.now() - ex.startedAt)}</span>
+        </div>
+      </div>
+      <div class="fc-front">${frontHtml}</div>
+      <textarea class="fc-recall-in" id="examAnswerIn" placeholder="Write your answer under exam conditions (no hints)… Ctrl+Enter for next">${esc(ex.answers[ex.idx] || "")}</textarea>
+      <div class="actions">
+        <div class="btn-grp">
+          ${ex.idx > 0 ? `<button class="btn" id="examPrevBtn">← Prev</button>` : ""}
+          ${ex.idx + 1 < ex.cards.length
+            ? `<button class="btn primary" id="examNextBtn">Next Card →</button>`
+            : `<button class="btn good" id="examFinishBtn">Finish &amp; Debrief ✓</button>`}
+        </div>
+        <button class="btn subtle" id="examFinishBtn2">End Early</button>
+      </div>
+    </div>`;
+  }
+
+  // Debrief view
+  const elapsed = formatSecTimer(ex.finishedAt - ex.startedAt);
+  const graded = ex.grades.filter(g => g !== null);
+  const passed = ex.grades.filter(g => g === 3).length;
+  const missedSkills = new Map();
+  ex.cards.forEach((c, i) => {
+    if (ex.grades[i] === 1) {
+      const sk = c.skill || "General";
+      missedSkills.set(sk, (missedSkills.get(sk) || 0) + 1);
+    }
+  });
+  const missedPrompt = missedSkills.size
+    ? `I just finished a timed Exam Drill on ${snap.active_course?.code || "learn.su.is"} (${passed}/${graded.length} right in ${elapsed}). My missed skills were: ${Array.from(missedSkills.entries()).map(([k, v]) => `${k} (${v} missed)`).join(", ")}. Run a focused Socratic remediation on those weak spots.`
+    : `I just finished a timed Exam Drill on ${snap.active_course?.code || "learn.su.is"} (${passed}/${graded.length} right in ${elapsed}). Give me one tough edge-case challenge to verify level 5 mastery.`;
+
+  return `<div class="card">
+    <div class="card-hd">
+      <h2>Exam Drill Debrief · ${elapsed}</h2>
+      <div class="btn-grp">
+        <span class="badge ${graded.length && passed === graded.length ? "pass" : "warn"}">${passed}/${graded.length} graded correct</span>
+        <button class="btn primary" data-quick="${esc(missedPrompt)}">Send Debrief to Tutor</button>
+        <button class="btn" id="startExamBtn">New Drill</button>
+      </div>
+    </div>
+    <p style="font-size:12.5px;color:var(--dim);margin:0 0 12px">Compare each attempt against the answer and mark Pass (logs FSRS Good) or Miss (logs FSRS Again so it returns immediately).</p>
+    ${ex.cards.map((c, i) => {
+      const g = ex.grades[i];
+      const cls = g === 3 ? "ok" : (g === 1 ? "miss" : "");
+      return `<div class="exam-row ${cls}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <div><span class="badge">${esc(c.skill || c.course_code)}</span> <span style="font-size:12px;color:var(--dim)">#${i + 1}</span></div>
+          <div class="btn-grp">
+            <button class="btn ${g === 3 ? "good" : ""}" style="padding:4px 9px;font-size:12px" data-exam-grade="${i}" data-eg-val="3" ${g !== null ? "disabled" : ""}>Pass (Good)</button>
+            <button class="btn" style="padding:4px 9px;font-size:12px;${g === 1 ? "background:var(--red);color:#fff;border-color:var(--red)" : ""}" data-exam-grade="${i}" data-eg-val="1" ${g !== null ? "disabled" : ""}>Miss (Again)</button>
+          </div>
+        </div>
+        <div class="fc-front" style="font-size:13.5px">${c.card_kind === "cloze" ? renderClozeMd(c.front_md, true) : renderMd(c.front_md)}</div>
+        ${ex.answers[i] ? `<div style="margin:6px 0;padding:6px 9px;border-radius:6px;background:var(--surface-2);font:12px/1.45 var(--mono)"><strong>Your attempt:</strong> ${esc(ex.answers[i])}</div>` : ""}
+        <div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:13px">${renderMd(c.back_md)}</div>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
+
+function renderForecastCard(summary) {
+  const fc = summary?.forecast_14d || [];
+  if (!fc.length) return "";
+  const maxVal = Math.max(1, ...fc.map(d => d.count || 0));
+  return `<div class="card">
+    <div class="card-hd">
+      <h2>14-Day Review Workload Forecast</h2>
+      <span style="font-size:11.5px;color:var(--dim)">FSRS-6 scheduled due cards</span>
+    </div>
+    <div class="forecast-bars">
+      ${fc.map(d => {
+        const h = d.count ? Math.max(8, Math.round((d.count / maxVal) * 44)) : 3;
+        return `<div class="fbar-col" title="${esc(d.label)}: ${d.count} card(s)">
+          <span class="fbar-n">${d.count || ""}</span>
+          <div class="fbar ${d.count ? "" : "zero"}" style="height:${h}px"></div>
+          <span class="fbar-d">${esc(d.label)}</span>
+        </div>`;
+      }).join("")}
+    </div>
+  </div>`;
+}
+
+function renderDeckManager(snap, summary) {
+  const r = state.review;
+  const q = (r.search || "").trim().toLowerCase();
+  const filtered = (r.cards || []).filter(c => {
+    if (!q) return true;
+    return (c.front_md + " " + c.back_md + " " + c.skill + " " + c.slug).toLowerCase().includes(q);
+  });
+  return `${renderForecastCard(summary)}
+  <div class="card">
+    <div class="card-hd">
+      <h2>Deck Browser (${filtered.length}/${r.cards.length})</h2>
+      <input class="sel" id="deckSearchIn" style="max-width:240px;cursor:text" placeholder="Search cards, skills…" value="${esc(r.search)}" />
+    </div>
+    ${filtered.map(c => {
+      const st = c.suspended
+        ? `<span class="badge">Suspended</span>`
+        : c.state === "new"
+          ? `<span class="badge">New</span>`
+          : `<span class="badge ${c.is_leech ? "fail" : (c.is_due ? "warn" : "pass")}">R ${c.retrievability != null ? Math.round(c.retrievability * 100) + "%" : "—"} · S ${c.stability.toFixed(1)}d</span>`;
+      const preview = c.front_md.replace(/```[\s\S]*?```/g, "[code]").replace(/\s+/g, " ").slice(0, 95);
+      return `<div class="deck-row ${c.suspended ? "susp" : ""}">
+        <div style="min-width:0">
+          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(preview)}</div>
+          <div style="font-size:11.5px;color:var(--dim)">${esc(c.course_code)} · ${esc(kindLabel(c.card_kind))} · ${esc(c.slug)}</div>
+        </div>
+        <div style="font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.skill || "General")}</div>
+        <div>${st}</div>
+        <div class="btn-grp" style="justify-content:flex-end">
+          <button class="btn subtle" style="padding:3px 6px;font-size:11.5px" data-edit-card="${c.id}">Edit</button>
+          <button class="btn subtle" style="padding:3px 6px;font-size:11.5px" data-suspend-card="${c.id}" data-susp-next="${c.suspended ? "0" : "1"}">${c.suspended ? "Resume" : "Pause"}</button>
+          <button class="btn subtle" style="padding:3px 6px;font-size:11.5px;color:var(--red)" data-del-card="${c.id}">×</button>
+        </div>
+      </div>`;
+    }).join("") || `<p style="color:var(--dim)">No matching cards.</p>`}
+  </div>`;
+}
+
+function wireReviewControls() {
+  const ri = document.getElementById("recallInput");
+  if (ri) {
+    ri.addEventListener("input", () => {
+      state.review.recallText = ri.value;
+    });
+    ri.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (!state.review.revealed) {
+          state.review.revealed = true;
+          renderWorkPane();
+        }
+      }
+    });
+  }
+  const exIn = document.getElementById("examAnswerIn");
+  if (exIn && state.review.exam) {
+    exIn.addEventListener("input", () => {
+      state.review.exam.answers[state.review.exam.idx] = exIn.value;
+    });
+    exIn.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        const ex = state.review.exam;
+        if (ex.idx + 1 < ex.cards.length) {
+          ex.idx++;
+          renderWorkPane();
+        } else {
+          ex.finishedAt = Date.now();
+          if (ex.timerId) clearInterval(ex.timerId);
+          renderWorkPane();
+        }
+      }
+    });
+  }
+  const ds = document.getElementById("deckSearchIn");
+  if (ds) {
+    ds.addEventListener("input", () => {
+      const pos = ds.selectionStart;
+      state.review.search = ds.value;
+      renderWorkPane();
+      const next = document.getElementById("deckSearchIn");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+  }
+}
+
+async function submitCardRating(rating) {
+  const r = state.review;
+  const card = r.cards[0];
+  if (!card || r.busy) return;
+  r.busy = true;
+  const elapsedMs = Math.max(0, Date.now() - (r.cardShownAt || Date.now()));
+  try {
+    const res = await api(`/api/cards/${card.id}/review`, {
+      method: "POST",
+      body: JSON.stringify({
+        rating,
+        response_ms: elapsedMs,
+        user_answer: r.recallText || "",
+      }),
+    });
+    r.lastToast = `Scheduled next review in ${res.result?.interval_label || "—"} (S=${res.result?.card?.stability?.toFixed(1) || "?"}d)`;
+    r.revealed = false;
+    r.showHint = false;
+    r.recallText = "";
+    r.cardShownAt = Date.now();
+    await loadReviewQueue(false);
+  } catch (err) {
+    r.lastToast = `Error: ${err.message}`;
+    renderWorkPane();
+  } finally {
+    r.busy = false;
+  }
 }
 
 function formatTargetCell(course) {
@@ -1345,12 +2136,27 @@ async function sendTutorMessage(text) {
   setTutorStatus("Thinking…", "busy");
   try {
     await flushPendingDraft();
+    if (state.view === "review") {
+      const card = state.review.mode === "exam" && state.review.exam
+        ? state.review.exam.cards[state.review.exam.idx]
+        : state.review.cards[0];
+      if (card) {
+        const draft = state.review.mode === "exam" && state.review.exam
+          ? (state.review.exam.answers[state.review.exam.idx] || "")
+          : (state.review.recallText || "");
+        await api("/api/cards/focus", {
+          method: "POST",
+          body: JSON.stringify({ card_id: card.id, draft }),
+        }).catch(() => {});
+      }
+    }
     await api("/api/tutor/send", {
       method: "POST",
       body: JSON.stringify({
         session: state.sessionId,
         text: clean,
         include_context: includeContext,
+        view: state.view,
       }),
     });
   } catch (err) {
@@ -1366,19 +2172,31 @@ function connectWorkspaceEvents() {
   if (state.workEs) state.workEs.close();
   const es = new EventSource("/api/events");
   state.workEs = es;
-  es.addEventListener("workspace", () => {
+  es.addEventListener("workspace", ev => {
+    let reason = "";
+    try { reason = JSON.parse(ev.data).reason || ""; } catch {}
     loadWorkspace(true).catch(() => {});
+    if (state.view === "review" && (reason === "cards" || reason === "settings" || reason === "focus")) {
+      loadReviewQueue(true).catch(() => {});
+    }
   });
 }
 
 document.getElementById("trackSel").addEventListener("change", async e => {
   await api("/api/focus", { method: "POST", body: JSON.stringify({ track: e.target.value }) });
+  state.review.skill = "";
   await loadWorkspace();
 });
 document.getElementById("courseSel").addEventListener("change", async e => {
   await api("/api/focus", { method: "POST", body: JSON.stringify({ course: e.target.value }) });
-  state.view = "work";
-  await loadWorkspace();
+  state.review.skill = "";
+  if (state.view === "review") {
+    await loadWorkspace();
+    await loadReviewQueue(false);
+  } else {
+    state.view = "work";
+    await loadWorkspace();
+  }
 });
 document.getElementById("sessionSel").addEventListener("change", async e => {
   const sid = e.target.value;
@@ -1388,7 +2206,17 @@ document.getElementById("sessionSel").addEventListener("change", async e => {
 
 document.addEventListener("click", async e => {
   const vt = e.target.closest("[data-view]");
-  if (vt) { state.view = vt.dataset.view; renderHeader(); renderWorkPane(); return; }
+  if (vt) {
+    state.view = vt.dataset.view;
+    renderHeader();
+    renderQuickChips();
+    if (state.view === "review") {
+      await loadReviewQueue(true);
+    } else {
+      renderWorkPane();
+    }
+    return;
+  }
 
   const mp = e.target.closest("[data-mpane]");
   if (mp) {
@@ -1421,6 +2249,240 @@ document.addEventListener("click", async e => {
     await api("/api/focus", { method: "POST", body: JSON.stringify({ course: openCourse.dataset.openCourse }) });
     state.view = "work";
     await loadWorkspace();
+    return;
+  }
+
+  const drillSkill = e.target.closest("[data-drill-skill]");
+  if (drillSkill) {
+    state.view = "review";
+    state.review.scope = "course";
+    state.review.mode = "due";
+    state.review.skill = drillSkill.dataset.drillSkill;
+    state.review.editorOpen = false;
+    renderHeader();
+    renderQuickChips();
+    await loadReviewQueue(false);
+    if (!state.review.cards.length) {
+      state.review.mode = "cram";
+      await loadReviewQueue(false);
+    }
+    return;
+  }
+
+  const rscope = e.target.closest("[data-rscope]");
+  if (rscope) {
+    state.review.scope = rscope.dataset.rscope;
+    state.review.exam = null;
+    await loadReviewQueue(false);
+    return;
+  }
+
+  const rmode = e.target.closest("[data-rmode]");
+  if (rmode) {
+    state.review.mode = rmode.dataset.rmode;
+    state.review.lastToast = "";
+    if (state.review.mode !== "exam" && state.review.exam?.timerId) {
+      clearInterval(state.review.exam.timerId);
+    }
+    if (state.review.mode === "exam") {
+      await loadReviewQueue(false);
+    } else {
+      state.review.exam = null;
+      await loadReviewQueue(false);
+    }
+    return;
+  }
+
+  const rateBtn = e.target.closest("[data-rate]");
+  if (rateBtn) {
+    await submitCardRating(Number(rateBtn.dataset.rate));
+    return;
+  }
+
+  if (e.target.closest("#revealBtn")) {
+    state.review.revealed = true;
+    renderWorkPane();
+    return;
+  }
+
+  if (e.target.closest("#hintBtn")) {
+    state.review.showHint = !state.review.showHint;
+    renderWorkPane();
+    return;
+  }
+
+  if (e.target.closest("#tutorCardBtn")) {
+    const card = state.review.cards[0];
+    if (!card) return;
+    if (window.innerWidth <= 960) {
+      document.getElementById("shell").dataset.mobilePane = "tutor";
+      document.querySelectorAll("[data-mpane]").forEach(b => b.classList.toggle("on", b.dataset.mpane === "tutor"));
+    }
+    const prompt = state.review.recallText.trim()
+      ? `Grade my recall attempt on this ${card.course_code} card (${card.slug}) in learn.su.is, tell me if I nailed it or missed a subtlety, and suggest whether to rate it Again/Hard/Good/Easy.`
+      : `Help me understand this ${card.course_code} flashcard (${card.slug}) deeply with a Socratic question or concrete edge case.`;
+    sendTutorMessage(prompt);
+    return;
+  }
+
+  if (e.target.closest("#undoReviewBtn")) {
+    const res = await api("/api/cards/undo", {
+      method: "POST",
+      body: JSON.stringify({
+        course_code: state.review.scope === "course" ? (state.snap?.active_course?.code || "") : "",
+      }),
+    });
+    if (res.ok) {
+      state.review.lastToast = "Undid last review — restored exact FSRS state.";
+      await loadReviewQueue(false);
+    }
+    return;
+  }
+
+  if (e.target.closest("#newCardBtn")) {
+    state.review.editorOpen = true;
+    state.review.editCard = null;
+    renderWorkPane();
+    return;
+  }
+
+  if (e.target.closest("#closeCardEdBtn")) {
+    state.review.editorOpen = false;
+    state.review.editCard = null;
+    renderWorkPane();
+    return;
+  }
+
+  if (e.target.closest("#saveCardBtn")) {
+    const front_md = document.getElementById("ceFront")?.value?.trim() || "";
+    const back_md = document.getElementById("ceBack")?.value?.trim() || "";
+    if (!front_md || !back_md) {
+      state.review.lastToast = "Front and Back are required.";
+      renderWorkPane();
+      return;
+    }
+    await api("/api/cards", {
+      method: "POST",
+      body: JSON.stringify({
+        course_code: document.getElementById("ceCourse")?.value || state.snap?.active_course?.code || "D286",
+        slug: document.getElementById("ceSlug")?.value || null,
+        skill: document.getElementById("ceSkill")?.value || "",
+        card_kind: document.getElementById("ceKind")?.value || "recall",
+        front_md,
+        back_md,
+        hint_md: document.getElementById("ceHint")?.value || "",
+        source_item_slug: document.getElementById("ceSource")?.value || "",
+      }),
+    });
+    state.review.editorOpen = false;
+    state.review.editCard = null;
+    state.review.lastToast = "Saved card to FSRS deck ✓";
+    await loadReviewQueue(false);
+    return;
+  }
+
+  const editBtn = e.target.closest("[data-edit-card]");
+  if (editBtn) {
+    const cid = Number(editBtn.dataset.editCard);
+    const found = (state.review.cards || []).find(c => c.id === cid);
+    if (found) {
+      state.review.editorOpen = true;
+      state.review.editCard = found;
+      renderWorkPane();
+    }
+    return;
+  }
+
+  const suspBtn = e.target.closest("[data-suspend-card]");
+  if (suspBtn) {
+    const cid = Number(suspBtn.dataset.suspendCard);
+    const nextSusp = suspBtn.dataset.suspNext === "1";
+    await api(`/api/cards/${cid}/suspend`, {
+      method: "PUT",
+      body: JSON.stringify({ suspended: nextSusp }),
+    });
+    state.review.lastToast = nextSusp ? "Card suspended." : "Card resumed.";
+    await loadReviewQueue(false);
+    return;
+  }
+
+  const delBtn = e.target.closest("[data-del-card]");
+  if (delBtn) {
+    const cid = Number(delBtn.dataset.delCard);
+    await api(`/api/cards/${cid}`, { method: "DELETE" });
+    state.review.lastToast = "Card deleted.";
+    await loadReviewQueue(false);
+    return;
+  }
+
+  const jumpLab = e.target.closest("[data-jump-lab]");
+  if (jumpLab) {
+    await api("/api/focus", { method: "POST", body: JSON.stringify({ item: jumpLab.dataset.jumpLab }) });
+    state.view = "work";
+    await loadWorkspace();
+    return;
+  }
+
+  if (e.target.closest("#makeCardFromLabBtn")) {
+    const item = state.snap?.active_item;
+    const course = state.snap?.active_course;
+    const run = state.snap?.latest_run;
+    state.view = "review";
+    state.review.editorOpen = true;
+    state.review.editCard = {
+      course_code: course?.code || "D286",
+      skill: item?.skill || "",
+      card_kind: "code_predict",
+      source_item_slug: item?.slug || "",
+      front_md: item ? `From ${item.title}:\n\n` : "",
+      back_md: run && !run.ok ? `Bug / failure note (${run.summary}):\n` : "",
+    };
+    renderHeader();
+    renderQuickChips();
+    await loadReviewQueue(true);
+    return;
+  }
+
+  if (e.target.closest("#startExamBtn")) {
+    startExamDrill();
+    return;
+  }
+  if (e.target.closest("#examPrevBtn") && state.review.exam && state.review.exam.idx > 0) {
+    state.review.exam.idx--;
+    syncActiveCardPointer();
+    renderWorkPane();
+    return;
+  }
+  if (e.target.closest("#examNextBtn") && state.review.exam) {
+    state.review.exam.idx++;
+    syncActiveCardPointer();
+    renderWorkPane();
+    return;
+  }
+  if ((e.target.closest("#examFinishBtn") || e.target.closest("#examFinishBtn2")) && state.review.exam) {
+    state.review.exam.finishedAt = Date.now();
+    if (state.review.exam.timerId) clearInterval(state.review.exam.timerId);
+    renderWorkPane();
+    return;
+  }
+  const exGrade = e.target.closest("[data-exam-grade]");
+  if (exGrade && state.review.exam) {
+    const idx = Number(exGrade.dataset.examGrade);
+    const val = Number(exGrade.dataset.egVal);
+    const card = state.review.exam.cards[idx];
+    if (card && state.review.exam.grades[idx] === null) {
+      state.review.exam.grades[idx] = val;
+      await api(`/api/cards/${card.id}/review`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: val,
+          response_ms: 0,
+          user_answer: state.review.exam.answers[idx] || "",
+        }),
+      }).catch(() => {});
+      renderWorkPane();
+      loadWorkspace(true).catch(() => {});
+    }
     return;
   }
 
@@ -1480,6 +2542,22 @@ document.addEventListener("click", async e => {
 });
 
 document.addEventListener("change", async e => {
+  if (e.target.id === "revSkillSel") {
+    state.review.skill = e.target.value || "";
+    await loadReviewQueue(false);
+    return;
+  }
+  if (e.target.id === "retTargetSel") {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val)) {
+      await api("/api/settings/retention", {
+        method: "PUT",
+        body: JSON.stringify({ desired_retention: val }),
+      });
+      await loadReviewQueue(true);
+    }
+    return;
+  }
   if (e.target.dataset?.courseTarget) {
     const code = e.target.dataset.courseTarget;
     state.snap = await api(`/api/courses/${encodeURIComponent(code)}/target-date`, {
@@ -1511,6 +2589,40 @@ document.addEventListener("change", async e => {
       body: JSON.stringify({ rubric }),
     });
     renderWorkPane();
+  }
+});
+
+// Keyboard-first FSRS review shortcuts (Anki speed)
+document.addEventListener("keydown", e => {
+  if (state.view !== "review" || state.review.editorOpen || state.review.mode === "manage" || state.review.mode === "exam") return;
+  const tag = (document.activeElement?.tagName || "").toUpperCase();
+  const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !inInput) {
+    const btn = document.getElementById("undoReviewBtn");
+    if (btn) { e.preventDefault(); btn.click(); }
+    return;
+  }
+  if (inInput) return;
+  if ((e.key === " " || e.key === "Enter") && !state.review.revealed && state.review.cards.length) {
+    e.preventDefault();
+    state.review.revealed = true;
+    renderWorkPane();
+    return;
+  }
+  if (state.review.revealed && ["1", "2", "3", "4"].includes(e.key)) {
+    e.preventDefault();
+    submitCardRating(Number(e.key));
+    return;
+  }
+  if (e.key.toLowerCase() === "h" && state.review.cards[0]?.hint_md) {
+    e.preventDefault();
+    state.review.showHint = !state.review.showHint;
+    renderWorkPane();
+    return;
+  }
+  if (e.key.toLowerCase() === "t" && state.review.cards.length) {
+    e.preventDefault();
+    document.getElementById("tutorCardBtn")?.click();
   }
 });
 
