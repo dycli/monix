@@ -137,9 +137,20 @@ in
     }:
     let
       inherit (lib.lists) singleton;
+      inherit (lib.modules) mkForce;
       inherit (lib.ship.topology) seat hostTailnetAddr;
 
       runtime = "/run/user/${toString seat.uid}";
+      # ProtectHome=true also masks /run/user with an inaccessible dir, hiding
+      # the seat's sway, wayland and wayvnc sockets under /run/user/<uid>.
+      seatRuntimeAccess = {
+        ProtectHome = mkForce false;
+        InaccessiblePaths = [
+          "/home"
+          "/root"
+        ];
+        ReadWritePaths = singleton runtime;
+      };
       # The seat's system services join the session rather than run beside it.
       session = {
         wants = singleton "user@${toString seat.uid}.service";
@@ -165,7 +176,7 @@ in
       systemd.services = {
         libri-core = session;
         libri-addon-desktop = session // {
-          serviceConfig.ReadWritePaths = singleton runtime;
+          serviceConfig = seatRuntimeAccess;
         };
         tern-remote = session;
         paseo = session;
@@ -174,15 +185,13 @@ in
           description = "VNC to the seat's session, on the tailnet";
           requires = singleton "seat-vnc.socket";
           after = singleton "seat-vnc.socket";
-          serviceConfig = {
+          serviceConfig = seatRuntimeAccess // {
             # The seat's own runtime directory is readable only by the seat.
             User = seat.user;
             ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd /run/user/${toString seat.uid}/${vncSocket}";
             PrivateNetwork = true;
             NoNewPrivileges = true;
             ProtectSystem = "strict";
-            ProtectHome = true;
-            ReadWritePaths = singleton runtime;
           };
         };
 
@@ -190,14 +199,12 @@ in
           description = "VNC socket proxy from the seat's session to libri-gateway";
           requires = singleton "seat-vnc-gateway.socket";
           after = singleton "seat-vnc-gateway.socket";
-          serviceConfig = {
+          serviceConfig = seatRuntimeAccess // {
             User = seat.user;
             ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd /run/user/${toString seat.uid}/${vncSocket}";
             PrivateNetwork = true;
             NoNewPrivileges = true;
             ProtectSystem = "strict";
-            ProtectHome = true;
-            ReadWritePaths = singleton runtime;
           };
         };
       };
