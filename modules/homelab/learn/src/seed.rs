@@ -179,6 +179,7 @@ pub fn seed_if_empty(store: &Store) -> Result<(), String> {
             (idx + 1) as i64,
             summary,
             "",
+            "",
         )?;
         if *code == "D286" {
             d286_id = c.id;

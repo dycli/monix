@@ -299,16 +299,44 @@ details.stdin-drawer summary {
 .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
 .bar-fill.done { background: var(--green); }
 
+.road-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) 155px 104px; gap: 12px;
+  align-items: center; padding: 4px 8px 8px; border-bottom: 1px solid var(--line);
+  font-size: 10.5px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--dim);
+}
+.road-head .rh-target { text-align: left; }
+.road-head .rh-meta { text-align: right; }
 .road-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 9px 8px; border-bottom: 1px solid var(--line);
+  display: grid; grid-template-columns: minmax(0, 1fr) 155px 104px; gap: 12px;
+  align-items: center; padding: 9px 8px; border-bottom: 1px solid var(--line);
 }
 .road-row:last-child { border-bottom: 0; }
 .road-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.road-left input { width: 16px; height: 16px; accent-color: var(--green); cursor: pointer; }
+.road-left input { width: 16px; height: 16px; flex: none; accent-color: var(--green); cursor: pointer; }
 .road-row.done .rtitle { text-decoration: line-through; color: var(--dim); }
 .rcode { font: 700 12.5px var(--mono); width: 48px; flex: none; cursor: pointer; color: var(--accent); }
-.rmeta { font-size: 12px; color: var(--dim); flex: none; }
+.rtarget {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  cursor: pointer; padding: 3px 7px; border-radius: 7px;
+  border: 1px solid transparent; transition: border-color 0.12s, background 0.12s;
+  min-width: 0;
+}
+.rtarget:hover { border-color: var(--line); background: var(--surface-2); }
+.rtarget-date { font: 600 12px var(--mono); white-space: nowrap; }
+.rtarget-empty { font-size: 12px; color: var(--dim); opacity: 0.7; }
+.rtarget-pill {
+  font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  white-space: nowrap; background: var(--surface-2); color: var(--dim);
+}
+.rtarget-pill.soon { background: var(--amber-bg); color: var(--amber); }
+.rtarget-pill.late { background: var(--red-bg); color: var(--red); }
+.rtarget-pill.done { background: var(--green-bg); color: var(--green); }
+.rdate-in {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; border: 0; padding: 0; margin: 0;
+}
+.rmeta { font-size: 12px; color: var(--dim); text-align: right; white-space: nowrap; }
 
 /* Tutor pane */
 .tutor-hd {
@@ -392,6 +420,10 @@ details.stdin-drawer summary {
   .shell[data-mobile-pane="tutor"] .work-pane { display: none; }
   .io-grid, .diff-grid { grid-template-columns: 1fr; }
   .skill-row { grid-template-columns: 1fr 56px; }
+  .road-head { display: none; }
+  .road-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rmeta { text-align: left; padding-left: 26px; }
+  .rtarget { width: fit-content; margin-left: 20px; }
 }
 </style>
 </head>
@@ -773,6 +805,41 @@ function renderSkillsView(snap) {
   </div>`;
 }
 
+function formatTargetCell(course) {
+  const raw = (course.target_date || "").trim();
+  let labelHtml = `<span class="rtarget-empty">Set date</span>`;
+  let pillHtml = "";
+  if (raw) {
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      const y = Number(m[1]), mo = Number(m[2]) - 1, d = Number(m[3]);
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      labelHtml = `<span class="rtarget-date">${months[mo]} ${d}</span>`;
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const targetUtc = Date.UTC(y, mo, d);
+      const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+      if (course.status === "completed") {
+        pillHtml = `<span class="rtarget-pill done">Done</span>`;
+      } else if (diffDays < 0) {
+        pillHtml = `<span class="rtarget-pill late">${Math.abs(diffDays)}d late</span>`;
+      } else if (diffDays === 0) {
+        pillHtml = `<span class="rtarget-pill soon">Today</span>`;
+      } else if (diffDays <= 4) {
+        pillHtml = `<span class="rtarget-pill soon">${diffDays}d left</span>`;
+      } else {
+        pillHtml = `<span class="rtarget-pill">${diffDays}d</span>`;
+      }
+    } else {
+      labelHtml = `<span class="rtarget-date">${esc(raw)}</span>`;
+    }
+  }
+  return `<label class="rtarget" title="${raw ? esc(raw) + " — click to change" : "Click to set target date"}">
+    ${labelHtml}${pillHtml}
+    <input type="date" class="rdate-in" data-course-target="${esc(course.code)}" value="${esc(raw)}" />
+  </label>`;
+}
+
 function renderRoadmapView(snap) {
   const courses = snap.courses || [];
   const t = snap.active_track;
@@ -783,16 +850,22 @@ function renderRoadmapView(snap) {
       <h2>${esc(t?.title || "Roadmap")} — Execution Order</h2>
       <span class="badge pass">${doneCount}/${courses.length} done · ${doneCUs}/${t?.progress_total || 0} ${esc(t?.progress_unit || "")}</span>
     </div>
+    <div class="road-head">
+      <span>Course</span>
+      <span class="rh-target">Target</span>
+      <span class="rh-meta">Load</span>
+    </div>
     ${courses.map((c, idx) => `<div class="road-row ${c.status === "completed" ? "done" : ""}">
       <div class="road-left">
         <input type="checkbox" data-course-done="${esc(c.code)}" ${c.status === "completed" ? "checked" : ""} />
-        <span style="color:var(--dim);font-size:12px;width:22px">${idx + 1}.</span>
+        <span style="color:var(--dim);font-size:12px;width:22px;flex:none">${idx + 1}.</span>
         <span class="rcode" data-open-course="${esc(c.code)}">${esc(c.code)}</span>
         <div style="min-width:0">
           <div class="rtitle" style="font-weight:600">${esc(c.title)}</div>
           ${c.summary ? `<div style="font-size:12px;color:var(--dim)">${esc(c.summary)}</div>` : ""}
         </div>
       </div>
+      ${formatTargetCell(c)}
       <span class="rmeta">${c.credits} CU · ${esc(c.kind.toUpperCase())}</span>
     </div>`).join("")}
   </div>`;
@@ -1334,6 +1407,15 @@ document.addEventListener("click", async e => {
   const fBtn = e.target.closest("[data-file]");
   if (fBtn) { state.activeFile = fBtn.dataset.file; renderWorkPane(); return; }
 
+  const targetLbl = e.target.closest(".rtarget");
+  if (targetLbl) {
+    const inp = targetLbl.querySelector("input[type=date]");
+    if (inp && typeof inp.showPicker === "function") {
+      try { inp.showPicker(); } catch {}
+    }
+    return;
+  }
+
   const openCourse = e.target.closest("[data-open-course]");
   if (openCourse) {
     await api("/api/focus", { method: "POST", body: JSON.stringify({ course: openCourse.dataset.openCourse }) });
@@ -1398,6 +1480,16 @@ document.addEventListener("click", async e => {
 });
 
 document.addEventListener("change", async e => {
+  if (e.target.dataset?.courseTarget) {
+    const code = e.target.dataset.courseTarget;
+    state.snap = await api(`/api/courses/${encodeURIComponent(code)}/target-date`, {
+      method: "PUT",
+      body: JSON.stringify({ target_date: e.target.value || "" }),
+    });
+    renderHeader();
+    renderWorkPane();
+    return;
+  }
   if (e.target.dataset?.courseDone) {
     const code = e.target.dataset.courseDone;
     const status = e.target.checked ? "completed" : "active";

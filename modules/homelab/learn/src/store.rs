@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -37,6 +37,7 @@ pub struct Course {
     pub sort_order: i64,
     pub summary: String,
     pub notes_md: String,
+    pub target_date: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,6 +189,7 @@ impl Store {
                     sort_order INTEGER NOT NULL DEFAULT 0,
                     summary TEXT NOT NULL DEFAULT '',
                     notes_md TEXT NOT NULL DEFAULT '',
+                    target_date TEXT NOT NULL DEFAULT '',
                     UNIQUE(track_id, code)
                 );
                 CREATE TABLE IF NOT EXISTS items (
@@ -244,7 +246,26 @@ impl Store {
                     value TEXT NOT NULL
                 );",
             )
-            .map_err(|e| format!("migrate: {e}"))
+            .map_err(|e| format!("migrate: {e}"))?;
+
+        let mut stmt = self
+            .conn
+            .prepare("PRAGMA table_info(courses)")
+            .map_err(|e| format!("pragma courses: {e}"))?;
+        let cols: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| format!("query pragma courses: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("collect pragma courses: {e}"))?;
+        if !cols.iter().any(|c| c == "target_date") {
+            self.conn
+                .execute(
+                    "ALTER TABLE courses ADD COLUMN target_date TEXT NOT NULL DEFAULT ''",
+                    [],
+                )
+                .map_err(|e| format!("alter courses add target_date: {e}"))?;
+        }
+        Ok(())
     }
 
     pub fn is_empty(&self) -> Result<bool, String> {
@@ -377,7 +398,7 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md
+                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md, target_date
                  FROM courses WHERE track_id = ?1 ORDER BY sort_order ASC, id ASC",
             )
             .map_err(|e| format!("prepare courses: {e}"))?;
@@ -394,6 +415,7 @@ impl Store {
                     sort_order: r.get(7)?,
                     summary: r.get(8)?,
                     notes_md: r.get(9)?,
+                    target_date: r.get(10)?,
                 })
             })
             .map_err(|e| format!("query courses: {e}"))?;
@@ -404,7 +426,7 @@ impl Store {
     pub fn get_course_by_code(&self, code: &str) -> Result<Option<Course>, String> {
         self.conn
             .query_row(
-                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md
+                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md, target_date
                  FROM courses WHERE lower(code) = lower(?1) LIMIT 1",
                 [code],
                 |r| {
@@ -419,6 +441,7 @@ impl Store {
                         sort_order: r.get(7)?,
                         summary: r.get(8)?,
                         notes_md: r.get(9)?,
+                        target_date: r.get(10)?,
                     })
                 },
             )
@@ -438,11 +461,13 @@ impl Store {
         sort_order: i64,
         summary: &str,
         notes_md: &str,
+        target_date: &str,
     ) -> Result<Course, String> {
+        let clean_target = validate_target_date(target_date)?;
         self.conn
             .execute(
-                "INSERT INTO courses(track_id, code, title, kind, credits, status, sort_order, summary, notes_md)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                "INSERT INTO courses(track_id, code, title, kind, credits, status, sort_order, summary, notes_md, target_date)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT(track_id, code) DO UPDATE SET
                     title = excluded.title,
                     kind = excluded.kind,
@@ -450,13 +475,14 @@ impl Store {
                     status = excluded.status,
                     sort_order = excluded.sort_order,
                     summary = excluded.summary,
-                    notes_md = CASE WHEN excluded.notes_md != '' THEN excluded.notes_md ELSE courses.notes_md END",
-                params![track_id, code, title, kind, credits, status, sort_order, summary, notes_md],
+                    notes_md = CASE WHEN excluded.notes_md != '' THEN excluded.notes_md ELSE courses.notes_md END,
+                    target_date = CASE WHEN excluded.target_date != '' THEN excluded.target_date ELSE courses.target_date END",
+                params![track_id, code, title, kind, credits, status, sort_order, summary, notes_md, clean_target],
             )
             .map_err(|e| format!("upsert_course: {e}"))?;
         self.conn
             .query_row(
-                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md
+                "SELECT id, track_id, code, title, kind, credits, status, sort_order, summary, notes_md, target_date
                  FROM courses WHERE track_id = ?1 AND code = ?2",
                 params![track_id, code],
                 |r| {
@@ -471,10 +497,27 @@ impl Store {
                         sort_order: r.get(7)?,
                         summary: r.get(8)?,
                         notes_md: r.get(9)?,
+                        target_date: r.get(10)?,
                     })
                 },
             )
             .map_err(|e| format!("select course: {e}"))
+    }
+
+    pub fn set_course_target_date(&self, code: &str, target_date: &str) -> Result<Course, String> {
+        let clean = validate_target_date(target_date)?;
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE courses SET target_date = ?1 WHERE lower(code) = lower(?2)",
+                params![clean, code],
+            )
+            .map_err(|e| format!("set_course_target_date: {e}"))?;
+        if changed == 0 {
+            return Err(format!("course not found: {code}"));
+        }
+        self.get_course_by_code(code)?
+            .ok_or_else(|| format!("course missing: {code}"))
     }
 
     pub fn set_course_status(&self, code: &str, status: &str) -> Result<Course, String> {
@@ -593,6 +636,7 @@ impl Store {
                     0,
                     "active",
                     100,
+                    "",
                     "",
                     "",
                 )?
@@ -983,6 +1027,16 @@ impl Store {
             "tutor_session_id": self.get_kv("tutor_session_id")?.unwrap_or_default(),
         }))
     }
+}
+
+fn validate_target_date(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+        .map_err(|_| format!("invalid target_date '{trimmed}' (expected YYYY-MM-DD or empty)"))?;
+    Ok(trimmed.to_string())
 }
 
 pub fn sanitize_filename(name: &str) -> Result<String, String> {

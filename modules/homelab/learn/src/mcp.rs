@@ -179,12 +179,13 @@ fn tools() -> Value {
         },
         {
             "name": "learn_update_progress",
-            "description": "Update Socratic skill mastery (0-5 + note), mark an item passed/unpassed, or update a course's status (active|queued|completed).",
+            "description": "Update Socratic skill mastery (0-5 + note), mark an item passed/unpassed, or update a course's status (active|queued|completed) or target deadline (YYYY-MM-DD).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "course": { "type": "string" },
                     "course_status": { "type": "string", "enum": ["active", "queued", "completed"] },
+                    "course_target_date": { "type": "string", "description": "Per-course target date YYYY-MM-DD (empty string clears)." },
                     "item": { "type": "string" },
                     "passed": { "type": "boolean" },
                     "skills": {
@@ -221,7 +222,9 @@ fn tools() -> Value {
                     "course_kind": { "type": "string", "enum": ["coding", "oa", "pa", "math", "general"] },
                     "credits": { "type": "integer" },
                     "status": { "type": "string", "enum": ["active", "queued", "completed"] },
-                    "summary": { "type": "string" }
+                    "sort_order": { "type": "integer" },
+                    "summary": { "type": "string" },
+                    "course_target_date": { "type": "string", "description": "Per-course target date YYYY-MM-DD (empty string clears)." }
                 }
             }
         }
@@ -554,6 +557,9 @@ async fn handle_update_progress(app: &Arc<App>, args: &Value) -> Result<Value, S
         if let Some(status) = args["course_status"].as_str().filter(|s| !s.is_empty()) {
             store.set_course_status(&course.code, status)?;
         }
+        if let Some(target_date) = args["course_target_date"].as_str() {
+            store.set_course_target_date(&course.code, target_date)?;
+        }
         if let Some(passed) = args["passed"].as_bool() {
             let slug = args["item"]
                 .as_str()
@@ -628,17 +634,46 @@ async fn handle_upsert_course(app: &Arc<App>, args: &Value) -> Result<Value, Str
             .as_str()
             .filter(|s| !s.trim().is_empty())
         {
-            Some(store.upsert_course(
+            let existing = store.get_course_by_code(code)?;
+            let mut updated = store.upsert_course(
                 track.id,
                 code,
-                args["course_title"].as_str().unwrap_or(code),
-                args["course_kind"].as_str().unwrap_or("general"),
-                args["credits"].as_i64().unwrap_or(0),
-                args["status"].as_str().unwrap_or("active"),
-                50,
-                args["summary"].as_str().unwrap_or(""),
+                args["course_title"]
+                    .as_str()
+                    .or_else(|| existing.as_ref().map(|c| c.title.as_str()))
+                    .unwrap_or(code),
+                args["course_kind"]
+                    .as_str()
+                    .or_else(|| existing.as_ref().map(|c| c.kind.as_str()))
+                    .unwrap_or("general"),
+                args["credits"]
+                    .as_i64()
+                    .or_else(|| existing.as_ref().map(|c| c.credits))
+                    .unwrap_or(0),
+                args["status"]
+                    .as_str()
+                    .or_else(|| existing.as_ref().map(|c| c.status.as_str()))
+                    .unwrap_or("active"),
+                args["sort_order"]
+                    .as_i64()
+                    .or_else(|| existing.as_ref().map(|c| c.sort_order))
+                    .unwrap_or(50),
+                args["summary"]
+                    .as_str()
+                    .or_else(|| existing.as_ref().map(|c| c.summary.as_str()))
+                    .unwrap_or(""),
                 "",
-            )?)
+                args["course_target_date"]
+                    .as_str()
+                    .or_else(|| existing.as_ref().map(|c| c.target_date.as_str()))
+                    .unwrap_or(""),
+            )?;
+            if let Some(raw_date) = args["course_target_date"].as_str()
+                && raw_date.trim().is_empty()
+            {
+                updated = store.set_course_target_date(code, "")?;
+            }
+            Some(updated)
         } else {
             None
         };

@@ -82,6 +82,7 @@ async fn main() {
         .route("/api/items/{id}/run", post(api_run_item))
         .route("/api/items/{id}/rubric", put(api_save_rubric))
         .route("/api/courses/{code}/status", put(api_course_status))
+        .route("/api/courses/{code}/target-date", put(api_course_target_date))
         .route("/api/tutor/sessions", get(api_tutor_sessions))
         .route("/api/tutor/history", get(api_tutor_history))
         .route("/api/tutor/events", get(api_tutor_events))
@@ -468,6 +469,37 @@ async fn api_course_status(
     }
 }
 
+#[derive(Deserialize)]
+struct CourseTargetDateReq {
+    target_date: String,
+}
+
+async fn api_course_target_date(
+    State(app): State<Arc<App>>,
+    RoutePath(code): RoutePath<String>,
+    Json(req): Json<CourseTargetDateReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        store.set_course_target_date(&code, &req.target_date)?;
+        store.snapshot()
+    })
+    .await;
+    match res {
+        Ok(Ok(snap)) => {
+            app.notify_workspace("course");
+            Json(snap).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
 async fn api_tutor_sessions(State(app): State<Arc<App>>) -> Response {
     if !app.libri.is_configured() {
         return Json(json!({
@@ -694,6 +726,55 @@ mod tests {
         )
         .await;
         assert_eq!(resp.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn course_target_date_migrates_and_preserves_sort_order() {
+        let dir = std::env::temp_dir().join(format!("learn-target-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Simulate pre-migration DB missing courses.target_date.
+        let db_path = dir.join("learn.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tracks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    goal_text TEXT NOT NULL DEFAULT '',
+                    target_date TEXT NOT NULL DEFAULT '',
+                    base_done INTEGER NOT NULL DEFAULT 0,
+                    progress_total INTEGER NOT NULL DEFAULT 0,
+                    progress_unit TEXT NOT NULL DEFAULT 'items',
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE courses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                    code TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'general',
+                    credits INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    summary TEXT NOT NULL DEFAULT '',
+                    notes_md TEXT NOT NULL DEFAULT '',
+                    UNIQUE(track_id, code)
+                );",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&dir).unwrap();
+        seed::seed_if_empty(&store).unwrap();
+        let d286 = store.set_course_target_date("D286", "2026-12-14").unwrap();
+        assert_eq!(d286.target_date, "2026-12-14");
+        assert_eq!(d286.sort_order, 1);
+        assert!(store.set_course_target_date("D286", "not-a-date").is_err());
+        let cleared = store.set_course_target_date("D286", "").unwrap();
+        assert_eq!(cleared.target_date, "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
