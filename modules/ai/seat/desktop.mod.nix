@@ -182,6 +182,7 @@ in
             NoNewPrivileges = true;
             ProtectSystem = "strict";
             ProtectHome = true;
+            ReadWritePaths = singleton runtime;
           };
         };
 
@@ -196,6 +197,7 @@ in
             NoNewPrivileges = true;
             ProtectSystem = "strict";
             ProtectHome = true;
+            ReadWritePaths = singleton runtime;
           };
         };
       };
