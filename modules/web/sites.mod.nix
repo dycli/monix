@@ -59,7 +59,6 @@
               proxy_set_header X-Forwarded-Proto https;
               client_max_body_size 30m;
               add_header X-Robots-Tag "noindex, nofollow" always;
-              add_header Cache-Control "private, no-store" always;
             '';
           };
         };

@@ -189,7 +189,9 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn open(state_dir: &Path) -> Result<Self, String> {
+    /// One-time startup initialization: creates directories, enables WAL, and
+    /// runs schema migrations.
+    pub fn init(state_dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(state_dir).map_err(|e| format!("create state dir: {e}"))?;
         let workspaces_dir = state_dir.join("workspaces");
         std::fs::create_dir_all(&workspaces_dir)
@@ -210,6 +212,24 @@ impl Store {
         };
         store.migrate()?;
         Ok(store)
+    }
+
+    /// Lightweight per-request open (assumes `Store::init` already ran).
+    pub fn open(state_dir: &Path) -> Result<Self, String> {
+        let workspaces_dir = state_dir.join("workspaces");
+        let db_path = state_dir.join("learn.sqlite");
+        let conn = Connection::open(&db_path).map_err(|e| format!("open sqlite: {e}"))?;
+        conn.busy_timeout(Duration::from_secs(5))
+            .map_err(|e| format!("busy_timeout: {e}"))?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA synchronous = NORMAL;",
+        )
+        .map_err(|e| format!("pragma: {e}"))?;
+        Ok(Self {
+            conn,
+            workspaces_dir,
+        })
     }
 
     fn migrate(&self) -> Result<(), String> {
@@ -1957,6 +1977,7 @@ pub fn sanitize_filename(name: &str) -> Result<String, String> {
         || trimmed.contains('\\')
         || trimmed.contains("..")
         || trimmed.starts_with('.')
+        || trimmed.starts_with('-')
         || trimmed.len() > 120
     {
         return Err(format!("invalid filename: {name}"));

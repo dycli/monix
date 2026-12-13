@@ -54,6 +54,12 @@ trap - EXIT
 # /srv, which the install left as one, so /srv gets a snapshot of its own.
 os=/var/lib/nas/os-nightly
 srv=/var/lib/nas/srv-nightly
+cleanup_os_snapshots() {
+  for copy in "$os" "$srv"; do
+    if [[ -e $copy ]]; then btrfs subvolume delete "$copy" || true; fi
+  done
+}
+trap cleanup_os_snapshots EXIT
 for copy in "$os" "$srv"; do
   if [[ -e $copy ]]; then btrfs subvolume delete "$copy"; fi
 done
@@ -71,6 +77,7 @@ for path in "${os_paths[@]}"; do
 done
 restic backup --host water "${targets[@]}"
 btrfs subvolume delete "$os" "$srv"
+trap - EXIT
 # Recover actual bytes from the repository before recording success.
 restic dump latest "$snapshot/.backup-state/restore-probe" > /var/cache/restic-nas/restored-probe
 cmp /srv/storage/.backup-state/restore-probe /var/cache/restic-nas/restored-probe

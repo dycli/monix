@@ -37,6 +37,16 @@
     }[c]));
   }
 
+  function safeUrl(raw) {
+    if (!raw) return "";
+    try {
+      const u = new URL(String(raw).trim());
+      return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
+    } catch {
+      return "";
+    }
+  }
+
   function relTime(iso) {
     if (!iso) return "";
     const d = new Date(iso);
@@ -214,7 +224,8 @@
 
   function renderStoryPackage(el, lead, subs, xl = false) {
     if (!lead) { el.innerHTML = ""; return; }
-    const hasImg = Boolean(lead.image_url);
+    const leadImg = safeUrl(lead.image_url);
+    const hasImg = Boolean(leadImg);
     el.className = `story-pkg ${hasImg ? "" : "text-only"}`;
     const subHtml = subs.map((s) => `
       <article class="pkg-sub ${s.is_read ? "read" : ""}" data-iid="${s.id}">
@@ -238,7 +249,7 @@
           ${subHtml ? `<div class="pkg-subs">${subHtml}</div>` : ""}
         </div>
         <figure class="pkg-media" data-iid="${lead.id}" style="margin:0">
-          <img src="${esc(lead.image_url)}" alt="" onerror="this.parentElement.remove()">
+          <img src="${esc(leadImg)}" alt="" onerror="this.parentElement.remove()">
           <figcaption class="pkg-cap">${esc(lead.source_title)}${lead.author ? ` · ${esc(lead.author)}` : ""}</figcaption>
         </figure>`;
     } else {
@@ -365,7 +376,7 @@
       usedIds.add(rFeat.id); usedSources.add(rFeat.source_id);
       $("railFeature").innerHTML = `
         <article class="rail-feat" data-iid="${rFeat.id}">
-          ${rFeat.image_url ? `<img src="${esc(rFeat.image_url)}" alt="" onerror="this.remove()">` : ""}
+          ${safeUrl(rFeat.image_url) ? `<img src="${esc(safeUrl(rFeat.image_url))}" alt="" onerror="this.remove()">` : ""}
           <span class="kicker">${esc(rFeat.source_title)}</span>
           <h2 class="rf-hed">${esc(rFeat.title)}</h2>
           <p class="rf-deck">${esc(rFeat.summary)}</p>
@@ -382,7 +393,7 @@
     }
     $("railTwins").innerHTML = twins.map((t) => `
       <article class="rt-item" data-iid="${t.id}">
-        ${t.image_url ? `<img src="${esc(t.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+        ${safeUrl(t.image_url) ? `<img src="${esc(safeUrl(t.image_url))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
         <span class="kicker">${esc(t.source_title)}</span>
         <h3 class="rt-hed">${esc(t.title)}</h3>
       </article>`).join("");
@@ -500,7 +511,7 @@
                   <h2 class="nl-hed">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</h2>
                   <p class="nl-deck">${esc(it.summary)}</p>
                 </div>
-                ${it.image_url ? `<img class="nl-img" src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+                ${safeUrl(it.image_url) ? `<img class="nl-img" src="${esc(safeUrl(it.image_url))}" alt="" loading="lazy" onerror="this.remove()">` : ""}
               </article>`).join("")}
           </div>
         </section>`).join("") || `<p class="meta-note">No newsletters match this filter.</p>`;
@@ -536,7 +547,7 @@
             <div class="wt-title">${!it.is_read ? '<span class="udot"></span>' : ""}${esc(it.title)}</div>
             <div class="wt-acts">
               <button class="u-btn" data-wstar="${it.id}">${it.is_starred ? "★" : "☆"}</button>
-              ${it.url ? `<a class="u-btn" href="${esc(it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ""}
+              ${safeUrl(it.url) ? `<a class="u-btn" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ""}
             </div>
           </div>`).join("")
       : `<p class="meta-note" style="padding:18px 0">Wire is quiet.</p>`;
@@ -625,7 +636,7 @@
       ? quakes.slice(0, 6).map((q) => `
           <div class="lc-row">
             <span class="lc-num ${q.mag >= 6.0 ? "" : "muted"}">M${q.mag.toFixed(1)}</span>
-            <a class="lc-a" href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>
+            <a class="lc-a" href="${esc(safeUrl(q.url) || "#")}" target="_blank" rel="noopener">${esc(q.place)}</a>
             <span class="lc-end">${relTime(new Date(q.time_ms).toISOString()).replace(" ago", "")}</span>
           </div>`).join("")
       : `<p class="meta-note">No M4.8+ seismic events in last 24h.</p>`;
@@ -634,8 +645,8 @@
       ? hn.slice(0, 8).map((s) => `
           <div class="lc-row">
             <span class="lc-num">▲${s.score}</span>
-            <a class="lc-a" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
-            <a class="lc-end" href="${esc(s.hn_url)}" target="_blank" rel="noopener">${s.comments}</a>
+            <a class="lc-a" href="${esc(safeUrl(s.url) || "#")}" target="_blank" rel="noopener">${esc(s.title)}</a>
+            <a class="lc-end" href="${esc(safeUrl(s.hn_url) || "#")}" target="_blank" rel="noopener">${s.comments}</a>
           </div>`).join("")
       : `<p class="meta-note">Loading HN…</p>`;
   }
@@ -795,12 +806,15 @@
   }
 
   function renderArticleInto(container, item, isDrawer) {
-    const hero = item.image_url && !item.content_html.includes(item.image_url)
-      ? `<img class="art-hero" src="${esc(item.image_url)}" alt="" onerror="this.remove()">`
+    const heroUrl = safeUrl(item.image_url);
+    const hero = heroUrl && !item.content_html.includes(heroUrl)
+      ? `<img class="art-hero" src="${esc(heroUrl)}" alt="" onerror="this.remove()">`
       : "";
-    const media = item.media_url
-      ? `<audio class="art-audio" controls preload="none" src="${esc(item.media_url)}"></audio>`
+    const mediaUrl = safeUrl(item.media_url);
+    const media = mediaUrl
+      ? `<audio class="art-audio" controls preload="none" src="${esc(mediaUrl)}"></audio>`
       : "";
+    const itemUrl = safeUrl(item.url);
     const hlHtml = (item.highlights && item.highlights.length)
       ? `<div class="art-highlights">
           <h4>Highlights (${item.highlights.length})</h4>
@@ -828,7 +842,7 @@
           <button class="rb-btn" data-act="font">${state.font === "serif" ? "Sans" : "Serif"}</button>
           <button class="rb-btn" data-act="fs-down">A−</button>
           <button class="rb-btn" data-act="fs-up">A+</button>
-          ${item.url ? `<a class="rb-btn" href="${esc(item.url)}" target="_blank" rel="noopener">Original ↗</a>` : ""}
+          ${itemUrl ? `<a class="rb-btn" href="${esc(itemUrl)}" target="_blank" rel="noopener">Original ↗</a>` : ""}
         </div>
       </div>
       <div class="article-wrap ${state.font}" style="--art-fs:${state.fontSize}px">
@@ -1263,7 +1277,7 @@
         if (e.key === "s") handleReaderAction("star", state.activeItem, container, state.drawerOpen);
         else if (e.key === "m") handleReaderAction("unread", state.activeItem, container, state.drawerOpen);
         else if (e.key === "f" && state.activeItem.url) handleReaderAction("full", state.activeItem, container, state.drawerOpen);
-        else if (e.key === "v" && state.activeItem.url) window.open(state.activeItem.url, "_blank", "noopener");
+        else if (e.key === "v" && safeUrl(state.activeItem.url)) window.open(safeUrl(state.activeItem.url), "_blank", "noopener");
       }
     });
   }

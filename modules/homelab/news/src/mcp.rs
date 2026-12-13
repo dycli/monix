@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::App;
 use crate::ingest::{
     discover_feed, estimate_reading_mins, fetch_and_extract_article, html_to_plain_text,
-    http_agent, is_opt_in_confirmation, sanitize_html, truncate_chars,
+    http_agent, is_opt_in_confirmation, normalize_url, sanitize_html, truncate_chars,
 };
 use crate::store::{ItemFilter, NewItem, NewSource, Store, hash_guid};
 
@@ -243,8 +243,9 @@ fn handle_add_source(db_path: &Path, args: &Value) -> Result<Value, String> {
 
 fn handle_save_url(db_path: &Path, args: &Value) -> Result<Value, String> {
     let url = args["url"].as_str().ok_or("missing url")?;
+    let clean_url = normalize_url(url)?;
     let agent = http_agent();
-    let art = fetch_and_extract_article(&agent, url)?;
+    let art = fetch_and_extract_article(&agent, &clean_url)?;
     let store = Store::open(db_path).map_err(|e| e.to_string())?;
     let sid = store
         .ensure_virtual_source("clip://saved", "Saved Links", "saved", "Saved")
@@ -252,8 +253,8 @@ fn handle_save_url(db_path: &Path, args: &Value) -> Result<Value, String> {
     let (id, inserted) = store
         .upsert_item(&NewItem {
             source_id: sid,
-            guid: url.to_owned(),
-            url: url.to_owned(),
+            guid: clean_url.clone(),
+            url: clean_url,
             title: art.title.clone(),
             author: art.author,
             summary: art.summary,

@@ -171,7 +171,6 @@
               "mcp"
             ];
             env = {
-              HIPPO_DIR = seat.hippo;
               LIBRI_SOCKET.session = "socket";
               LIBRI_TOKEN.session = "token";
               LIBRI_SESSION.session = "id";
@@ -972,6 +971,10 @@
                   ++ optionals (addonCallsOut addonName) [
                     "AF_INET"
                     "AF_INET6"
+                  ];
+                  IPAddressAllow = optionals (addonCallsOut addonName) [
+                    "127.0.0.53/32"
+                    "127.0.0.54/32"
                   ];
                   IPAddressDeny = if addonCallsOut addonName then fences.internetOnlyDeny else "any";
                   # ONNX Runtime reads /proc/cpuinfo to size its threads to the

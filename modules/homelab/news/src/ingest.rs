@@ -3,6 +3,7 @@
 //! newsletter cleaning.
 
 use std::collections::HashSet;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use ammonia::Builder as AmmoniaBuilder;
@@ -15,14 +16,144 @@ use crate::store::{NewItem, NewSource, Source, hash_guid};
 
 const USER_AGENT: &str = "news.su.is/1.0 (+https://news.su.is; personal feed reader)";
 const MAX_BODY_BYTES: u64 = 12 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
 
 pub fn http_agent() -> Agent {
     Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .user_agent(USER_AGENT)
         .http_status_as_error(false)
+        .max_redirects(0)
         .build()
         .into()
+}
+
+pub fn sanitize_http_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    match ammonia::Url::parse(trimmed) {
+        Ok(u) if u.scheme() == "http" || u.scheme() == "https" => u.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                // CGNAT / Tailscale 100.64.0.0/10
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                // Benchmarking 198.18.0.0/15
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                // Reserved 240.0.0.0/4
+                || o[0] >= 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_forbidden_ip(IpAddr::V4(v4));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
+pub fn validate_public_url(raw: &str) -> Result<String, String> {
+    let normalized = normalize_url(raw)?;
+    let parsed = ammonia::Url::parse(&normalized).map_err(|e| format!("invalid URL: {e}"))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL has no host".to_owned())?;
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower == "localhost"
+        || host_lower.ends_with(".localhost")
+        || host_lower.ends_with(".local")
+        || host_lower.ends_with(".internal")
+    {
+        return Err(format!("blocked private host: {host}"));
+    }
+    let ip_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = ip_host.parse::<IpAddr>() {
+        if is_forbidden_ip(ip) {
+            return Err(format!("blocked private or loopback address: {ip}"));
+        }
+        return Ok(normalized);
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let addrs = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| format!("DNS resolution failed for {host}: {e}"))?;
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if is_forbidden_ip(addr.ip()) {
+            return Err(format!(
+                "blocked private or loopback address resolved for {host}"
+            ));
+        }
+    }
+    if !saw_any {
+        return Err(format!("no addresses resolved for {host}"));
+    }
+    Ok(normalized)
+}
+
+fn safe_get(
+    agent: &Agent,
+    raw_url: &str,
+    accept: Option<&str>,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let mut current = validate_public_url(raw_url)?;
+    for hop in 0..=MAX_REDIRECTS {
+        let mut req = agent.get(&current);
+        if let Some(a) = accept {
+            req = req.header("Accept", a);
+        }
+        if hop == 0 {
+            if let Some(e) = etag
+                && !e.is_empty()
+            {
+                req = req.header("If-None-Match", e);
+            }
+            if let Some(lm) = last_modified
+                && !lm.is_empty()
+            {
+                req = req.header("If-Modified-Since", lm);
+            }
+        }
+        let resp = req.call().map_err(|e| format!("http: {e}"))?;
+        let status = resp.status().as_u16();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if hop == MAX_REDIRECTS {
+                return Err("too many redirects".to_owned());
+            }
+            let loc = resp
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| format!("redirect {status} missing Location header"))?;
+            let next = resolve_url(&current, loc)
+                .ok_or_else(|| "invalid redirect Location URL".to_owned())?;
+            current = validate_public_url(&next)?;
+            continue;
+        }
+        return Ok(resp);
+    }
+    Err("too many redirects".to_owned())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,22 +186,15 @@ pub struct PollOutcome {
 }
 
 pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String> {
-    let mut req = agent.get(&source.url).header(
-        "Accept",
-        "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml;q=0.9, */*;q=0.5",
-    );
-    if let Some(ref etag) = source.etag
-        && !etag.is_empty()
-    {
-        req = req.header("If-None-Match", etag);
-    }
-    if let Some(ref lm) = source.last_modified
-        && !lm.is_empty()
-    {
-        req = req.header("If-Modified-Since", lm);
-    }
-
-    let mut resp = req.call().map_err(|e| format!("http: {e}"))?;
+    let mut resp = safe_get(
+        agent,
+        &source.url,
+        Some(
+            "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml;q=0.9, */*;q=0.5",
+        ),
+        source.etag.as_deref(),
+        source.last_modified.as_deref(),
+    )?;
     let status = resp.status().as_u16();
     if status == 304 {
         return Ok(PollOutcome {
@@ -118,7 +242,7 @@ pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String
             .iter()
             .find(|l| l.rel.as_deref() == Some("alternate") || l.rel.is_none())
             .or_else(|| entry.links.first())
-            .map(|l| l.href.clone())
+            .map(|l| sanitize_http_url(&l.href))
             .unwrap_or_default();
 
         let guid = if !entry.id.trim().is_empty() {
@@ -175,7 +299,7 @@ pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String
             if image_url.is_empty()
                 && let Some(th) = media.thumbnails.first()
             {
-                image_url = th.image.uri.clone();
+                image_url = sanitize_http_url(&th.image.uri);
             }
             for content in &media.content {
                 if let Some(ref u) = content.url {
@@ -185,11 +309,11 @@ pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String
                         .map(|m| m.to_string())
                         .unwrap_or_default();
                     if image_url.is_empty() && mime.starts_with("image/") {
-                        image_url = u.to_string();
+                        image_url = sanitize_http_url(u.as_str());
                     } else if media_url.is_empty()
                         && (mime.starts_with("audio/") || mime.starts_with("video/"))
                     {
-                        media_url = u.to_string();
+                        media_url = sanitize_http_url(u.as_str());
                     }
                 }
             }
@@ -200,7 +324,7 @@ pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String
                     && let Some(ref mt) = link.media_type
                     && (mt.starts_with("audio/") || mt.starts_with("video/"))
                 {
-                    media_url = link.href.clone();
+                    media_url = sanitize_http_url(&link.href);
                     break;
                 }
             }
@@ -245,7 +369,7 @@ pub fn poll_source(agent: &Agent, source: &Source) -> Result<PollOutcome, String
 /// Auto-discover an RSS/Atom/JSON feed from any pasted website URL, Substack,
 /// YouTube channel, Reddit sub, or direct feed URL.
 pub fn discover_feed(agent: &Agent, raw_url: &str) -> Result<DiscoveredFeed, String> {
-    let input = normalize_url(raw_url)?;
+    let input = validate_public_url(raw_url)?;
 
     // Try direct parse first
     if let Ok(found) = try_parse_feed_url(agent, &input, &input) {
@@ -253,11 +377,14 @@ pub fn discover_feed(agent: &Agent, raw_url: &str) -> Result<DiscoveredFeed, Str
     }
 
     // Fetch HTML and look for <link rel="alternate" type="application/rss+xml|atom+xml|feed+json">
-    let mut resp = agent
-        .get(&input)
-        .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-        .call()
-        .map_err(|e| format!("fetch failed: {e}"))?;
+    let mut resp = safe_get(
+        agent,
+        &input,
+        Some("text/html,application/xhtml+xml,*/*;q=0.8"),
+        None,
+        None,
+    )
+    .map_err(|e| format!("fetch failed: {e}"))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(format!("site returned HTTP {status}"));
@@ -305,7 +432,7 @@ fn try_parse_feed_url(
     feed_url: &str,
     site_fallback: &str,
 ) -> Result<DiscoveredFeed, String> {
-    let mut resp = agent.get(feed_url).call().map_err(|e| e.to_string())?;
+    let mut resp = safe_get(agent, feed_url, None, None, None)?;
     if !(200..300).contains(&resp.status().as_u16()) {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
@@ -325,8 +452,9 @@ fn try_parse_feed_url(
     let site_url = feed
         .links
         .first()
-        .map(|l| l.href.clone())
-        .unwrap_or_else(|| site_fallback.to_owned());
+        .map(|l| sanitize_http_url(&l.href))
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| sanitize_http_url(site_fallback));
     let description = feed
         .description
         .as_ref()
@@ -383,12 +511,15 @@ fn extract_alternate_feeds(html: &str, base_url: &str) -> Vec<String> {
 
 /// Fetch any web page and extract clean readable article HTML + text + hero image.
 pub fn fetch_and_extract_article(agent: &Agent, raw_url: &str) -> Result<ExtractedArticle, String> {
-    let url = normalize_url(raw_url)?;
-    let mut resp = agent
-        .get(&url)
-        .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-        .call()
-        .map_err(|e| format!("fetch failed: {e}"))?;
+    let url = validate_public_url(raw_url)?;
+    let mut resp = safe_get(
+        agent,
+        &url,
+        Some("text/html,application/xhtml+xml,*/*;q=0.8"),
+        None,
+        None,
+    )
+    .map_err(|e| format!("fetch failed: {e}"))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(format!("page returned HTTP {status}"));
@@ -421,6 +552,7 @@ pub fn extract_readable_html(raw_html: &str, base_url: &str) -> ExtractedArticle
     let image_url = meta_content(&doc, "meta[property='og:image']")
         .or_else(|| meta_content(&doc, "meta[name='twitter:image']"))
         .and_then(|u| resolve_url(base_url, &u))
+        .map(|u| sanitize_http_url(&u))
         .unwrap_or_default();
 
     // Candidate extraction: prefer semantic <article>, <main>, then richest text container
@@ -517,34 +649,71 @@ pub fn sanitize_html(raw: &str, base_url: &str) -> String {
     builder.clean(&cleaned).to_string()
 }
 
-fn strip_tracking_pixels(raw: &str) -> String {
-    // Remove script/style/noscript blocks plus obvious 1x1 tracking images
-    let doc = Html::parse_fragment(raw);
+fn is_tracking_img_tag(tag_html: &str) -> bool {
+    let doc = Html::parse_fragment(tag_html);
     let Ok(img_sel) = Selector::parse("img") else {
-        return raw.to_owned();
+        return false;
     };
-    let mut bad_srcs: Vec<String> = Vec::new();
-    for el in doc.select(&img_sel) {
-        let w = el.value().attr("width").unwrap_or("").trim();
-        let h = el.value().attr("height").unwrap_or("").trim();
-        let src = el.value().attr("src").unwrap_or("");
-        let lower = src.to_lowercase();
-        let is_pixel_dim = matches!(w, "0" | "1" | "1px") || matches!(h, "0" | "1" | "1px");
-        let is_tracker = lower.contains("/open?")
-            || lower.contains("open.substack.com")
-            || lower.contains("list-manage.com/track/open")
-            || lower.contains("mailgun")
-            || lower.contains("sendgrid.net/wf/open")
-            || lower.contains("pixel.gif")
-            || lower.contains("spacer.gif");
-        if (is_pixel_dim || is_tracker) && !src.is_empty() {
-            bad_srcs.push(src.to_owned());
+    let Some(el) = doc.select(&img_sel).next() else {
+        return false;
+    };
+    let w = el.value().attr("width").unwrap_or("").trim();
+    let h = el.value().attr("height").unwrap_or("").trim();
+    let src = el.value().attr("src").unwrap_or("");
+    let lower = src.to_lowercase();
+    let is_pixel_dim = matches!(w, "0" | "1" | "1px") || matches!(h, "0" | "1" | "1px");
+    let is_tracker = lower.contains("/open?")
+        || lower.contains("open.substack.com")
+        || lower.contains("list-manage.com/track/open")
+        || lower.contains("mailgun")
+        || lower.contains("sendgrid.net/wf/open")
+        || lower.contains("pixel.gif")
+        || lower.contains("spacer.gif");
+    is_pixel_dim || is_tracker
+}
+
+fn strip_tracking_pixels(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut last = 0usize;
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        if bytes[i] == b'<'
+            && bytes[i + 1].eq_ignore_ascii_case(&b'i')
+            && bytes[i + 2].eq_ignore_ascii_case(&b'm')
+            && bytes[i + 3].eq_ignore_ascii_case(&b'g')
+            && (i + 4 == bytes.len()
+                || bytes[i + 4].is_ascii_whitespace()
+                || bytes[i + 4] == b'/'
+                || bytes[i + 4] == b'>')
+        {
+            let mut j = i + 4;
+            let mut quote: Option<u8> = None;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if let Some(q) = quote {
+                    if b == q {
+                        quote = None;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'>' {
+                    j += 1;
+                    break;
+                }
+                j += 1;
+            }
+            let tag = &raw[i..j];
+            if is_tracking_img_tag(tag) {
+                out.push_str(&raw[last..i]);
+                last = j;
+            }
+            i = j;
+        } else {
+            i += 1;
         }
     }
-    let mut out = raw.to_owned();
-    for src in bad_srcs {
-        out = out.replace(&src, "");
-    }
+    out.push_str(&raw[last..]);
     out
 }
 
@@ -606,13 +775,13 @@ pub fn parse_opml_sources(xml: &str) -> Vec<NewSource> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for el in doc.select(&sel) {
-        let url = el
+        let raw_url = el
             .value()
             .attr("xmlurl")
             .or_else(|| el.value().attr("xmlUrl"))
             .unwrap_or("")
-            .trim()
-            .to_owned();
+            .trim();
+        let url = sanitize_http_url(raw_url);
         if url.is_empty() || !seen.insert(url.clone()) {
             continue;
         }
@@ -624,13 +793,12 @@ pub fn parse_opml_sources(xml: &str) -> Vec<NewSource> {
             .filter(|s| !s.is_empty())
             .unwrap_or(&url)
             .to_owned();
-        let site_url = el
-            .value()
-            .attr("htmlurl")
-            .or_else(|| el.value().attr("htmlUrl"))
-            .unwrap_or("")
-            .trim()
-            .to_owned();
+        let site_url = sanitize_http_url(
+            el.value()
+                .attr("htmlurl")
+                .or_else(|| el.value().attr("htmlUrl"))
+                .unwrap_or(""),
+        );
         let description = el
             .value()
             .attr("description")
@@ -703,12 +871,14 @@ fn first_text(doc: &Html, css: &str) -> Option<String> {
     if clean.is_empty() { None } else { Some(clean) }
 }
 
-fn normalize_url(raw: &str) -> Result<String, String> {
+pub fn normalize_url(raw: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty() {
         return Err("URL is empty".to_owned());
     }
-    let with_scheme = if s.starts_with("http://") || s.starts_with("https://") {
+    let with_scheme = if s.contains("://")
+        || s.contains(':') && !s.split(':').next().unwrap_or("").contains('.')
+    {
         s.to_owned()
     } else {
         format!("https://{s}")
@@ -722,7 +892,11 @@ fn normalize_url(raw: &str) -> Result<String, String> {
 
 fn resolve_url(base: &str, href: &str) -> Option<String> {
     let base_u = ammonia::Url::parse(base).ok()?;
-    base_u.join(href.trim()).ok().map(|u| u.to_string())
+    let joined = base_u.join(href.trim()).ok()?;
+    if joined.scheme() != "http" && joined.scheme() != "https" {
+        return None;
+    }
+    Some(joined.to_string())
 }
 
 fn host_of(url: &str) -> String {
@@ -743,6 +917,31 @@ mod tests {
         assert!(!clean.contains("script"));
         assert!(!clean.contains("open.substack.com"));
         assert!(clean.contains("https://example.com/post"));
+
+        // Tracking pixel with a short/shared src must not corrupt surrounding HTML
+        let tricky =
+            r#"<p><a href="https://example.com/a">a</a><img width="1" height="1" src="a"></p>"#;
+        let clean2 = sanitize_html(tricky, "https://example.com");
+        assert!(clean2.contains("https://example.com/a"));
+        assert!(!clean2.contains("<img"));
+    }
+
+    #[test]
+    fn blocks_ssrf_and_non_http_schemes() {
+        assert!(validate_public_url("http://127.0.0.1:8990/").is_err());
+        assert!(validate_public_url("http://127.0.1.12:8990/").is_err());
+        assert!(validate_public_url("http://[::1]/").is_err());
+        assert!(validate_public_url("http://10.0.0.1/").is_err());
+        assert!(validate_public_url("http://100.64.0.1/").is_err());
+        assert!(validate_public_url("http://169.254.169.254/latest/meta-data/").is_err());
+        assert!(validate_public_url("http://localhost/").is_err());
+        assert!(validate_public_url("javascript:alert(1)").is_err());
+        assert!(validate_public_url("file:///etc/passwd").is_err());
+        assert_eq!(sanitize_http_url("javascript:alert(1)"), "");
+        assert_eq!(
+            sanitize_http_url("https://example.com/ok"),
+            "https://example.com/ok"
+        );
     }
 
     #[test]

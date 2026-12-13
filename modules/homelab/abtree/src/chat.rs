@@ -101,35 +101,45 @@ pub enum ChatError {
 
 struct CachedTree {
     mtime: SystemTime,
-    data: Value,
+    data: Arc<Value>,
 }
 
 pub struct ChatEngine {
     tree_path: PathBuf,
     cache: Mutex<Option<CachedTree>>,
     rate_limit: Mutex<HashMap<String, VecDeque<Instant>>>,
+    agent: ureq::Agent,
 }
 
 impl ChatEngine {
     pub fn new(site_dir: &Path) -> Self {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(90)))
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
         Self {
             tree_path: site_dir.join("data").join("tree.json"),
             cache: Mutex::new(None),
             rate_limit: Mutex::new(HashMap::new()),
+            agent,
         }
     }
 
     pub fn check_rate_limit(&self, session_key: &str) -> Result<(), ChatError> {
         let mut map = self.rate_limit.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
-        let entry = map.entry(session_key.to_owned()).or_default();
-        while let Some(&front) = entry.front() {
-            if now.duration_since(front) > RATE_LIMIT_WINDOW {
-                entry.pop_front();
-            } else {
-                break;
+        map.retain(|_, q| {
+            while let Some(&front) = q.front() {
+                if now.duration_since(front) > RATE_LIMIT_WINDOW {
+                    q.pop_front();
+                } else {
+                    break;
+                }
             }
-        }
+            !q.is_empty()
+        });
+        let entry = map.entry(session_key.to_owned()).or_default();
         if entry.len() >= RATE_LIMIT_MAX {
             return Err(ChatError::RateLimited);
         }
@@ -137,7 +147,7 @@ impl ChatEngine {
         Ok(())
     }
 
-    fn load_tree(&self) -> Result<Value, ChatError> {
+    fn load_tree(&self) -> Result<Arc<Value>, ChatError> {
         let meta = fs::metadata(&self.tree_path)
             .map_err(|e| ChatError::Upstream(format!("unable to read tree.json: {e}")))?;
         let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -146,17 +156,19 @@ impl ChatEngine {
             if let Some(c) = guard.as_ref()
                 && c.mtime == mtime
             {
-                return Ok(c.data.clone());
+                return Ok(Arc::clone(&c.data));
             }
         }
         let raw = fs::read_to_string(&self.tree_path)
             .map_err(|e| ChatError::Upstream(format!("unable to read tree.json: {e}")))?;
-        let parsed: Value = serde_json::from_str(&raw)
-            .map_err(|e| ChatError::Upstream(format!("invalid tree.json: {e}")))?;
+        let parsed: Arc<Value> = Arc::new(
+            serde_json::from_str(&raw)
+                .map_err(|e| ChatError::Upstream(format!("invalid tree.json: {e}")))?,
+        );
         let mut guard = self.cache.lock().unwrap_or_else(|p| p.into_inner());
         *guard = Some(CachedTree {
             mtime,
-            data: parsed.clone(),
+            data: Arc::clone(&parsed),
         });
         Ok(parsed)
     }
@@ -243,12 +255,6 @@ impl ChatEngine {
         );
         let tools = tool_definitions();
 
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(90)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-
         let mut saved_out: Option<SavedReceipt> = None;
         let mut action_out: Option<SiteAction> = None;
 
@@ -267,7 +273,7 @@ impl ChatEngine {
                 payload["output_config"] = json!({ "effort": "medium" });
             }
 
-            let resp_val = call_anthropic(&agent, api_key, &payload)?;
+            let resp_val = call_anthropic(&self.agent, api_key, &payload)?;
             let stop_reason = resp_val
                 .get("stop_reason")
                 .and_then(Value::as_str)
@@ -2316,11 +2322,11 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
             json!({ "applied": true, "action": "navigate", "title": title })
         }
         "filter" => {
-            let people = tree
+            let people: &[Value] = tree
                 .get("people")
                 .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             let valid_ids: HashSet<String> = people
                 .iter()
                 .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_owned))
@@ -2403,7 +2409,7 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                     .collect();
                 let text_tokens: Vec<&str> = text_q.split_whitespace().collect();
 
-                for p in &people {
+                for p in people {
                     let pid = str_field(p, "id");
                     if pid.is_empty() {
                         continue;
@@ -2455,6 +2461,9 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                         continue;
                     }
                     if !origin_tokens.is_empty() {
+                        if is_living {
+                            continue;
+                        }
                         let mut place_hit = false;
                         for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
                             if let Some(plid) = p.pointer(ptr).and_then(Value::as_str)
@@ -2466,7 +2475,6 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                             }
                         }
                         if !place_hit
-                            && !is_living
                             && let Some(wps) = p.get("waypoints").and_then(Value::as_array)
                         {
                             for w in wps {
@@ -2484,12 +2492,15 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                         }
                     }
                     if !text_tokens.is_empty() {
-                        let bpl = p
-                            .pointer("/birth/placeId")
-                            .and_then(Value::as_str)
-                            .and_then(|id| place_info.get(id))
-                            .map(String::as_str)
-                            .unwrap_or("");
+                        let bpl = if is_living {
+                            ""
+                        } else {
+                            p.pointer("/birth/placeId")
+                                .and_then(Value::as_str)
+                                .and_then(|id| place_info.get(id))
+                                .map(String::as_str)
+                                .unwrap_or("")
+                        };
                         let bio = if is_living { "" } else { str_field(p, "bio") };
                         let hay = format!(
                             "{} {} {} {} {}",
@@ -2612,7 +2623,8 @@ mod tests {
 
     #[test]
     fn living_person_privacy_enforced() {
-        let tree = sample_tree();
+        let mut tree = sample_tree();
+        tree["people"][0]["birth"]["placeId"] = json!("nagasaki_jp");
         let detail = tool_get_person(&tree, &json!({ "person_id": "living_parent" }));
         assert_eq!(detail["isLiving"], true);
         assert!(detail.get("birth").is_none());
@@ -2620,6 +2632,28 @@ mod tests {
 
         let search = tool_search_people(&tree, &json!({ "query": "Secret" }));
         assert_eq!(search["totalMatches"], 0);
+
+        let mut act = None;
+        let filtered = tool_control_atlas(
+            &tree,
+            &json!({ "action": "filter", "origin": "Japan" }),
+            &mut act,
+        );
+        assert_eq!(filtered["matchCount"], 1);
+        let ids = act.unwrap().person_ids.unwrap();
+        assert_eq!(ids, vec!["q2-sample-ancestor"]);
+
+        let mut act2 = None;
+        let filtered_q = tool_control_atlas(
+            &tree,
+            &json!({ "action": "filter", "query": "Nagasaki" }),
+            &mut act2,
+        );
+        assert_eq!(filtered_q["matchCount"], 1);
+        assert_eq!(
+            act2.unwrap().person_ids.unwrap(),
+            vec!["q2-sample-ancestor"]
+        );
     }
 
     #[test]

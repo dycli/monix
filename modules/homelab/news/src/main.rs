@@ -26,8 +26,8 @@ use tokio::sync::Mutex;
 
 use ingest::{
     discover_feed, estimate_reading_mins, fetch_and_extract_article, html_to_plain_text,
-    http_agent, is_opt_in_confirmation, parse_opml_sources, poll_source, sanitize_html,
-    truncate_chars,
+    http_agent, is_opt_in_confirmation, normalize_url, parse_opml_sources, poll_source,
+    sanitize_html, truncate_chars,
 };
 use store::{ItemFilter, NewItem, NewSource, SourcePatch, Store, hash_guid};
 
@@ -55,7 +55,7 @@ async fn main() {
     let db_path = state_dir.join("news.db");
 
     // Initialize schema & starter sources/watches synchronously before serving
-    Store::open(&db_path).expect("failed to initialize news.db");
+    Store::init(&db_path).expect("failed to initialize news.db");
 
     let app = Arc::new(App {
         db_path,
@@ -154,6 +154,7 @@ async fn run_poll_cycle(app: &Arc<App>, force: bool) -> (usize, usize) {
         let Ok(sources) = store.due_sources(force) else {
             return (0, 0);
         };
+        let watches = store.active_watches().unwrap_or_default();
         let agent = http_agent();
         let mut polled = 0usize;
         let mut inserted = 0usize;
@@ -164,7 +165,7 @@ async fn run_poll_cycle(app: &Arc<App>, force: bool) -> (usize, usize) {
                 Ok(outcome) => {
                     if !outcome.not_modified {
                         for item in outcome.items {
-                            if let Ok((_, true)) = store.upsert_item(&item) {
+                            if let Ok((_, true)) = store.upsert_item_with_watches(&item, &watches) {
                                 inserted += 1;
                             }
                         }
@@ -523,11 +524,12 @@ async fn api_add_source(State(app): State<Arc<App>>, Json(body): Json<AddSourceR
             .map_err(|e| e.to_string())?;
 
         let mut inserted = 0usize;
+        let watches = store.active_watches().unwrap_or_default();
         if let Some(src) = store.get_source(id).map_err(|e| e.to_string())?
             && let Ok(outcome) = poll_source(&agent, &src)
         {
             for item in outcome.items {
-                if let Ok((_, true)) = store.upsert_item(&item) {
+                if let Ok((_, true)) = store.upsert_item_with_watches(&item, &watches) {
                     inserted += 1;
                 }
             }
@@ -597,8 +599,9 @@ struct SaveUrlReq {
 async fn api_save_url(State(app): State<Arc<App>>, Json(body): Json<SaveUrlReq>) -> Response {
     let db = app.db_path.clone();
     match tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let clean_url = normalize_url(&body.url)?;
         let agent = http_agent();
-        let art = fetch_and_extract_article(&agent, &body.url)?;
+        let art = fetch_and_extract_article(&agent, &clean_url)?;
         let store = Store::open(&db).map_err(|e| e.to_string())?;
         let sid = store
             .ensure_virtual_source("clip://saved", "Saved Links", "saved", "Saved")
@@ -606,8 +609,8 @@ async fn api_save_url(State(app): State<Arc<App>>, Json(body): Json<SaveUrlReq>)
         let (id, inserted) = store
             .upsert_item(&NewItem {
                 source_id: sid,
-                guid: body.url.trim().to_owned(),
-                url: body.url.trim().to_owned(),
+                guid: clean_url.clone(),
+                url: clean_url,
                 title: art.title.clone(),
                 author: art.author,
                 summary: art.summary,

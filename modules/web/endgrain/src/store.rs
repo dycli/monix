@@ -383,6 +383,28 @@ fn hash(salt: &str, password: &str) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn ct_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn verify_password(hashes: &[(Role, String, String)], password: &str) -> Option<Role> {
+    let trimmed = password.trim();
+    let mut matched = None;
+    for (role, salt, expected) in hashes {
+        if ct_eq(&hash(salt, trimmed), expected) {
+            matched = Some(*role);
+        }
+    }
+    matched
+}
+
 fn text(what: &str, s: &str, max: usize) -> Result<String> {
     let s = s.trim();
     if s.chars().count() > max {
@@ -1309,21 +1331,27 @@ impl Store {
         })
     }
 
-    fn matches(&self, password: &str) -> Result<Option<Role>> {
+    pub fn password_hashes(&self) -> Result<Vec<(Role, String, String)>> {
         let mut q = self.db.prepare("SELECT role, salt, hash FROM password")?;
         let rows: Vec<(String, String, String)> = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows
             .into_iter()
-            .find(|(_, salt, h)| hash(salt, password) == *h)
-            .map(|(role, ..)| {
-                if role == "admin" {
+            .map(|(role, salt, h)| {
+                let r = if role == "admin" {
                     Role::Admin
                 } else {
                     Role::Staff
-                }
-            }))
+                };
+                (r, salt, h)
+            })
+            .collect())
+    }
+
+    fn matches(&self, password: &str) -> Result<Option<Role>> {
+        let hashes = self.password_hashes()?;
+        Ok(verify_password(&hashes, password))
     }
 
     /// Sets one role's password and signs that role out everywhere. The two
@@ -1347,16 +1375,21 @@ impl Store {
         Ok(())
     }
 
-    /// A new session and its role if the password is either one.
-    pub fn sign_in(&self, password: &str) -> Result<Option<(String, Role)>> {
-        let Some(role) = self.matches(password.trim())? else {
-            return Ok(None);
-        };
+    pub fn create_session(&self, role: Role) -> Result<String> {
         let t = token();
         self.db.execute(
             "INSERT INTO sessions (token, role, made) VALUES (?1, ?2, datetime('now', 'localtime'))",
             params![t, role.as_str()],
         )?;
+        Ok(t)
+    }
+
+    /// A new session and its role if the password is either one.
+    pub fn sign_in(&self, password: &str) -> Result<Option<(String, Role)>> {
+        let Some(role) = self.matches(password.trim())? else {
+            return Ok(None);
+        };
+        let t = self.create_session(role)?;
         Ok(Some((t, role)))
     }
 

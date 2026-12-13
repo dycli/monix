@@ -174,6 +174,17 @@ fn ct_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
+pub fn verify_password(hashes: &[(Role, String, String)], password: &str) -> Option<Role> {
+    let trimmed = password.trim();
+    let mut matched = None;
+    for (role, salt, expected) in hashes {
+        if ct_eq(&hash_password(salt, trimmed), expected) {
+            matched = Some(*role);
+        }
+    }
+    matched
+}
+
 fn clean_text(label: &str, raw: &str, max: usize) -> Result<String> {
     let s = raw.trim();
     if s.chars().count() > max {
@@ -236,15 +247,24 @@ impl Store {
         let db_path = state_dir.join("abtree.db");
         let db = Connection::open(&db_path)?;
         let _ = fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600));
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA busy_timeout = 5000;",
+        )?;
         db.execute_batch(SCHEMA)?;
         migrate_submissions_kind(&db)?;
         let store = Self { db, uploads_dir };
+        let _ = store.prune_expired_sessions();
         if let Ok(subs) = store.list_submissions() {
             for s in &subs {
                 let _ = store.write_staging_sidecar(s);
                 if !s.file_stored_name.is_empty() {
                     let p = store.uploads_dir.join(&s.file_stored_name);
-                    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o640));
+                    if let Ok(meta) = fs::metadata(&p)
+                        && (meta.permissions().mode() & 0o777) != 0o640
+                    {
+                        let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o640));
+                    }
                 }
             }
         }
@@ -258,8 +278,14 @@ impl Store {
     fn write_staging_sidecar(&self, s: &Submission) -> Result<()> {
         let p = self.staging_sidecar_path(s.id);
         let bytes = serde_json::to_vec_pretty(s).unwrap_or_default();
-        fs::write(&p, bytes)?;
-        let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o640));
+        if fs::read(&p).ok().as_deref() != Some(bytes.as_slice()) {
+            fs::write(&p, bytes)?;
+        }
+        if let Ok(meta) = fs::metadata(&p)
+            && (meta.permissions().mode() & 0o777) != 0o640
+        {
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o640));
+        }
         Ok(())
     }
 
@@ -281,22 +307,27 @@ impl Store {
         })
     }
 
-    fn matches(&self, password: &str) -> Result<Option<Role>> {
+    pub fn password_hashes(&self) -> Result<Vec<(Role, String, String)>> {
         let mut q = self.db.prepare("SELECT role, salt, hash FROM password")?;
         let rows: Vec<(String, String, String)> = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut matched = None;
-        for (role, salt, expected) in rows {
-            if ct_eq(&hash_password(&salt, password), &expected) {
-                matched = Some(if role == "admin" {
+        Ok(rows
+            .into_iter()
+            .map(|(role, salt, hash)| {
+                let r = if role == "admin" {
                     Role::Admin
                 } else {
                     Role::Family
-                });
-            }
-        }
-        Ok(matched)
+                };
+                (r, salt, hash)
+            })
+            .collect())
+    }
+
+    fn matches(&self, password: &str) -> Result<Option<Role>> {
+        let hashes = self.password_hashes()?;
+        Ok(verify_password(&hashes, password))
     }
 
     /// Sets one role's password and invalidates that role's prior sessions.
@@ -322,15 +353,29 @@ impl Store {
         Ok(())
     }
 
-    pub fn sign_in(&self, password: &str) -> Result<Option<(String, Role)>> {
-        let Some(role) = self.matches(password.trim())? else {
-            return Ok(None);
-        };
+    pub fn prune_expired_sessions(&self) -> Result<usize> {
+        Ok(self.db.execute(
+            "DELETE FROM sessions WHERE made < datetime('now', '-365 days')",
+            [],
+        )?)
+    }
+
+    pub fn create_session(&self, role: Role) -> Result<String> {
+        let _ = self.prune_expired_sessions();
         let t = random_hex(24);
         self.db.execute(
             "INSERT INTO sessions (token, role, made) VALUES (?1, ?2, datetime('now'))",
             params![t, role.as_str()],
         )?;
+        Ok(t)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn sign_in(&self, password: &str) -> Result<Option<(String, Role)>> {
+        let Some(role) = self.matches(password.trim())? else {
+            return Ok(None);
+        };
+        let t = self.create_session(role)?;
         Ok(Some((t, role)))
     }
 
@@ -356,9 +401,11 @@ impl Store {
         };
         let role: Option<String> = self
             .db
-            .query_row("SELECT role FROM sessions WHERE token = ?1", [t], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT role FROM sessions WHERE token = ?1 AND made >= datetime('now', '-365 days')",
+                [t],
+                |r| r.get(0),
+            )
             .optional()?;
         Ok(role.map(|r| {
             if r == "admin" {

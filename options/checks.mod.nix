@@ -18,6 +18,7 @@
 
       # Check name → crate directory and the tools its tests shell out to.
       crates = {
+        abtree.path = "modules/homelab/abtree";
         endgrain.path = "modules/web/endgrain";
         learn = {
           path = "modules/homelab/learn";
