@@ -657,6 +657,391 @@ def modules(nodes):
     return mods, owner
 
 
+def _strip_nix_comments(text):
+    """Remove `#` line comments outside quoted strings so static scans ignore prose."""
+    out = []
+    for line in text.split("\n"):
+        in_str = False
+        esc = False
+        cut = len(line)
+        for i, ch in enumerate(line):
+            if esc:
+                esc = False
+            elif ch == "\\" and in_str:
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif ch == "#" and not in_str:
+                cut = i
+                break
+        out.append(line[:cut])
+    return "\n".join(out)
+
+
+def _brace_block(text, open_pos):
+    """Return the substring inside `{ ... }` starting at `open_pos`, or ''."""
+    if open_pos < 0 or open_pos >= len(text) or text[open_pos] != "{":
+        return ""
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(open_pos, len(text)):
+        ch = text[i]
+        if esc:
+            esc = False
+            continue
+        if ch == "\\" and in_str:
+            esc = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if in_str:
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_pos + 1 : i]
+    return ""
+
+
+def _top_level_attrs(block):
+    """Yield `(name, body_start_idx_or_None)` for top-level `key = ...;` entries in a Nix attrset."""
+    out = []
+    depth = 0
+    in_str = False
+    esc = False
+    i = 0
+    n = len(block)
+    while i < n:
+        ch = block[i]
+        if esc:
+            esc = False
+            i += 1
+            continue
+        if ch == "\\" and in_str:
+            esc = True
+            i += 1
+            continue
+        if ch == '"':
+            in_str = not in_str
+            i += 1
+            continue
+        if in_str:
+            i += 1
+            continue
+        if ch in "{[(":
+            depth += 1
+            i += 1
+            continue
+        if ch in "}])":
+            depth = max(0, depth - 1)
+            i += 1
+            continue
+        if depth == 0:
+            m = re.match(r'\s*(?:"([^"${}]+)"|([A-Za-z_][\w-]*))\s*(?:\.[A-Za-z_][\w.-]*)?\s*=', block[i:])
+            if m:
+                key = m.group(1) or m.group(2)
+                if key not in ("inherit", "let", "in", "if", "then", "else", "with"):
+                    val_start = i + m.end()
+                    while val_start < n and block[val_start].isspace():
+                        val_start += 1
+                    out.append((key, val_start))
+                i += m.end()
+                continue
+        i += 1
+    return out
+
+
+def extract_system(tree):
+    """Derive monix's host, module, service, route, secret and option metadata
+    directly from its Nix files without evaluating all NixOS configurations."""
+    nodes = flatten(tree)
+    nix_text = {
+        p: _strip_nix_comments(n["_text"])
+        for p, n in nodes.items()
+        if p.endswith(".nix") and "_text" in n
+    }
+
+    # 1. Option namespaces declared anywhere in the repo.
+    namespaces = sorted(
+        {
+            m.group(1)
+            for text in nix_text.values()
+            for m in re.finditer(r"\boptions\.([A-Za-z_][A-Za-z0-9_-]*)", text)
+            if m.group(1) != "flake"
+        }
+    )
+
+    # 2. Dendritic aspect graph: flake.(nixos|common|home)Modules.<name>.
+    aspect_files = {}  # aspect -> set of files defining it
+    aspect_edges = {}  # aspect -> set of aspects it pulls in
+    aspect_re = re.compile(r"\bflake\.(?:nixos|common|home)Modules\.([A-Za-z0-9_-]+)\s*=")
+    ref_re = re.compile(r"\bself\.(?:nixos|common|home)Modules\.([A-Za-z0-9_-]+)\b")
+    alias_re = re.compile(
+        r"\bflake\.(?:nixos|common|home)Modules\.([A-Za-z0-9_-]+)\s*=\s*self\.(?:nixos|common|home)Modules\.([A-Za-z0-9_-]+)\s*;"
+    )
+
+    for path, text in nix_text.items():
+        if not path.endswith(".mod.nix"):
+            continue
+        aliases = set()
+        for m in alias_re.finditer(text):
+            bundle, target = m.group(1), m.group(2)
+            aspect_edges.setdefault(bundle, set()).add(target)
+            aliases.add((bundle, target))
+        defined = [m.group(1) for m in aspect_re.finditer(text)]
+        alias_bundles = {b for b, _ in aliases}
+        non_alias = [a for a in defined if a not in alias_bundles]
+        for a in non_alias:
+            aspect_files.setdefault(a, set()).add(path)
+        # An aspect file importing other aspects (e.g. seat.mod.nix -> cockpit).
+        extra_refs = set(ref_re.findall(text)) - {t for _, t in aliases}
+        for a in non_alias:
+            for r in extra_refs:
+                if r != a:
+                    aspect_edges.setdefault(a, set()).add(r)
+
+    def rel_nix_imports(path):
+        base = str(PurePosixPath(path).parent)
+        base = "" if base == "." else base
+        out = []
+        for m in re.finditer(r"(?<![\w/.])(\.\.?/[\w./+-]*\.nix)\b", nix_text.get(path, "")):
+            resolved = os.path.normpath(os.path.join(base, m.group(1))).replace("\\", "/")
+            if resolved in nix_text:
+                out.append(resolved)
+        return out
+
+    # 3. Discover NixOS hosts (`lib.ship.host "<name>"`).
+    hosts = []
+    for path in sorted(nix_text):
+        if not (path.startswith("hosts/") and path.endswith(".mod.nix")):
+            continue
+        text = nix_text[path]
+        hm = re.search(r'\blib\.ship\.host\s+"([A-Za-z0-9_-]+)"', text)
+        if not hm:
+            continue
+        hname = hm.group(1)
+        sys_m = re.search(r'\bnixpkgs\.hostPlatform\s*=\s*"([^"]+)"', text)
+        user_m = re.search(r'\bprimaryUser\s*=\s*"([^"]+)"', text)
+
+        # Resolve reachable aspects and files from default + host imports.
+        queue = ["default"] + ref_re.findall(text)
+        seen_aspects = set()
+        bundles = []
+        host_files = {path}
+        while queue:
+            cur = queue.pop(0)
+            if cur in seen_aspects:
+                continue
+            seen_aspects.add(cur)
+            for f in sorted(aspect_files.get(cur, ())):
+                host_files.add(f)
+                bundles.append({"name": cur, "file": f})
+            for nxt in sorted(aspect_edges.get(cur, ())):
+                if nxt not in seen_aspects:
+                    queue.append(nxt)
+
+        # Follow relative `.nix` imports from reached files.
+        fqueue = list(host_files)
+        while fqueue:
+            f = fqueue.pop(0)
+            for imp in rel_nix_imports(f):
+                if imp not in host_files:
+                    host_files.add(imp)
+                    fqueue.append(imp)
+
+        sorted_files = sorted(host_files)
+
+        # Options declared & set across reached files.
+        opt_decl = {}
+        opt_set = {}
+        for f in sorted_files:
+            t = nix_text[f]
+            for m in re.finditer(r"\boptions\.([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)\s*=", t):
+                loc = m.group(1)
+                if loc.split(".")[0] in namespaces:
+                    opt_decl.setdefault(loc, set()).add(f)
+            for ns in namespaces:
+                if re.search(rf"(?m)(?:^|[\s{{;]){re.escape(ns)}\.[A-Za-z_]", t) or re.search(
+                    rf"(?m)(?:^|[\s{{;]){re.escape(ns)}\s*=\s*\{{", t
+                ):
+                    opt_set.setdefault(ns, set()).add(f)
+        opts = []
+        for loc in sorted(opt_decl):
+            ns = loc.split(".")[0]
+            opts.append(
+                {
+                    "name": loc,
+                    "declared": sorted(opt_decl[loc]),
+                    "set": sorted(opt_set.get(ns, set()) - opt_decl[loc]),
+                }
+            )
+
+        # Systemd services & timers across reached files.
+        svc_files = {}
+        svc_desc = {}
+        svc_after = {}
+        timers = set()
+        for f in sorted_files:
+            t = nix_text[f]
+            for m in re.finditer(r'\bsystemd\.services\.(?:"([^"${}]+)"|([A-Za-z0-9_@.-]+))\s*(?:\.[A-Za-z0-9_.-]+)?\s*=', t):
+                u = m.group(1) or m.group(2)
+                svc_files.setdefault(u, set()).add(f)
+                after_eq = t[m.end() :].lstrip()
+                blk = _brace_block(after_eq, 0) if after_eq.startswith("{") else ""
+                if blk:
+                    dm = re.search(r'\bdescription\s*=\s*"([^"]+)"', blk)
+                    if dm and u not in svc_desc:
+                        svc_desc[u] = dm.group(1)
+                    for dep in re.findall(r'"([A-Za-z0-9_@.-]+)\.service"', blk):
+                        if dep != u:
+                            svc_after.setdefault(u, set()).add(dep)
+            for m in re.finditer(r"\bsystemd\.services\s*=\s*\{", t):
+                blk = _brace_block(t, m.end() - 1)
+                for u, vstart in _top_level_attrs(blk):
+                    svc_files.setdefault(u, set()).add(f)
+                    ublk = _brace_block(blk, vstart) if vstart < len(blk) and blk[vstart] == "{" else ""
+                    if ublk:
+                        dm = re.search(r'\bdescription\s*=\s*"([^"]+)"', ublk)
+                        if dm and u not in svc_desc:
+                            svc_desc[u] = dm.group(1)
+                        for dep in re.findall(r'"([A-Za-z0-9_@.-]+)\.service"', ublk):
+                            if dep != u:
+                                svc_after.setdefault(u, set()).add(dep)
+            for m in re.finditer(r'\bsystemd\.timers\.(?:"([^"${}]+)"|([A-Za-z0-9_@.-]+))', t):
+                timers.add(m.group(1) or m.group(2))
+            for m in re.finditer(r"\bsystemd\.timers\s*=\s*\{", t):
+                blk = _brace_block(t, m.end() - 1)
+                for u, _ in _top_level_attrs(blk):
+                    timers.add(u)
+
+        units = set(svc_files)
+        services = {
+            u: {
+                "files": sorted(svc_files[u]),
+                "after": sorted(d for d in svc_after.get(u, ()) if d in units),
+                "description": svc_desc.get(u, ""),
+                "timer": u in timers,
+            }
+            for u in sorted(units)
+        }
+
+        # ShipProxy routes across reached files (excluding atlas itself).
+        routes = {}
+        for f in sorted_files:
+            t = nix_text[f]
+            for m in re.finditer(r"\bshipProxy\.routes\.([A-Za-z0-9_-]+)\s*(?:\.([A-Za-z0-9_-]+))?\s*=", t):
+                rname, subprop = m.group(1), m.group(2)
+                if rname == "atlas":
+                    continue
+                r = routes.setdefault(
+                    rname, {"subdomain": rname, "port": None, "static": False, "upstream": None, "files": []}
+                )
+                if f not in r["files"]:
+                    r["files"].append(f)
+                after_eq = t[m.end() :].lstrip()
+                if subprop == "port":
+                    pm = re.match(r"(\d+)", after_eq)
+                    if pm:
+                        r["port"] = int(pm.group(1))
+                elif subprop == "root":
+                    r["static"] = True
+                elif after_eq.startswith("{"):
+                    blk = _brace_block(after_eq, 0)
+                    pm = re.search(r"\bport\s*=\s*(\d+)", blk)
+                    if pm:
+                        r["port"] = int(pm.group(1))
+                    sm = re.search(r'\bsubdomain\s*=\s*"([^"]+)"', blk)
+                    if sm:
+                        r["subdomain"] = sm.group(1)
+                    if re.search(r"\broot\s*=", blk):
+                        r["static"] = True
+            for m in re.finditer(r"\bshipProxy\.routes\s*=\s*\{", t):
+                blk = _brace_block(t, m.end() - 1)
+                for rname, vstart in _top_level_attrs(blk):
+                    if rname == "atlas":
+                        continue
+                    r = routes.setdefault(
+                        rname, {"subdomain": rname, "port": None, "static": False, "upstream": None, "files": []}
+                    )
+                    if f not in r["files"]:
+                        r["files"].append(f)
+                    rblk = _brace_block(blk, vstart) if vstart < len(blk) and blk[vstart] == "{" else ""
+                    pm = re.search(r"\bport\s*=\s*(\d+)", rblk)
+                    if pm:
+                        r["port"] = int(pm.group(1))
+                    if re.search(r"\broot\s*=", rblk):
+                        r["static"] = True
+            # Stage 2 Libri gateway routes declared on assistants.
+            for m in re.finditer(r"\blibri\.assistants\.([A-Za-z0-9_-]+)\s*=\s*\{", t):
+                aname = m.group(1)
+                ablk = _brace_block(t, m.end() - 1)
+                gm = re.search(r"\bgateway\s*=\s*\{", ablk)
+                if not gm:
+                    continue
+                gblk = _brace_block(ablk, gm.end() - 1)
+                sm = re.search(r'\bsubdomain\s*=\s*"([^"]+)"', gblk)
+                pm = re.search(r"\bport\s*=\s*(\d+)", gblk)
+                gw_mod = "modules/ai/libri/gateway.mod.nix" if "modules/ai/libri/gateway.mod.nix" in host_files else f
+                if sm:
+                    sub = sm.group(1)
+                    routes.setdefault(
+                        f"{aname}-gateway",
+                        {
+                            "subdomain": sub,
+                            "port": int(pm.group(1)) if pm else None,
+                            "static": False,
+                            "upstream": None,
+                            "files": [gw_mod],
+                        },
+                    )
+                am = re.search(r'\baliases\s*=.*?singleton\s+"([^"]+)"', gblk)
+                if am:
+                    sub = am.group(1)
+                    routes.setdefault(
+                        f"{aname}-gateway-{sub}",
+                        {
+                            "subdomain": sub,
+                            "port": int(pm.group(1)) if pm else None,
+                            "static": False,
+                            "upstream": None,
+                            "files": [gw_mod],
+                        },
+                    )
+
+        # Secrets declared across reached files.
+        secrets = {}
+        for f in sorted_files:
+            t = nix_text[f]
+            for m in re.finditer(r'\bsecrets\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\.file\s*=', t):
+                sname = m.group(1) or m.group(2)
+                secrets.setdefault(sname, set()).add(f)
+            for m in re.finditer(r"\bsecrets\s*=\s*\{", t):
+                blk = _brace_block(t, m.end() - 1)
+                for sname, _ in _top_level_attrs(blk):
+                    secrets.setdefault(sname, set()).add(f)
+
+        hosts.append(
+            {
+                "name": hname,
+                "system": sys_m.group(1) if sys_m else "x86_64-linux",
+                "user": user_m.group(1) if user_m else None,
+                "files": sorted_files,
+                "bundles": bundles,
+                "options": opts,
+                "services": services,
+                "routes": routes,
+                "secrets": {k: sorted(v) for k, v in sorted(secrets.items())},
+                "ports": [],
+            }
+        )
+
+    return {"namespaces": namespaces, "hosts": hosts}
+
+
 def join_system(tree, system):
     """monix's modules, with what Nix knows about each, and the links
     between them."""
@@ -845,7 +1230,7 @@ def has_commits(path):
 def cmd_scan(a):
     now = time.time()
     repos = []
-    system_raw = json.load(open(a.system)) if a.system else {"hosts": []}
+    system_raw = json.load(open(a.system)) if a.system else None
     system = None
     tours = []
     for path in mirrored(a.mirrors):
@@ -855,7 +1240,7 @@ def cmd_scan(a):
         if repo["name"] == "monix":
             git = Git(path)
             keep_text(git, repo["tree"], lambda p: True)
-            system = join_system(repo["tree"], system_raw)
+            system = join_system(repo["tree"], system_raw if system_raw is not None else extract_system(repo["tree"]))
             try:
                 tours = load_tours(git.run("show", "HEAD:modules/web/atlas/tours.toml"))
             except subprocess.CalledProcessError:
@@ -882,7 +1267,8 @@ def cmd_check(a):
     source = Tree(a.tree)
     tree = read_repo("monix", source)
     keep_text(source, tree, lambda p: True)
-    system = join_system(tree, json.load(open(a.system)) if a.system else {"hosts": []})
+    system_raw = json.load(open(a.system)) if a.system else extract_system(tree)
+    system = join_system(tree, system_raw)
     tours = load_tours(open(a.tours).read())
     known = known_ids([{"name": "monix", "tree": tree}], system)
     # Other repositories are only on the server; their foci are checked there.

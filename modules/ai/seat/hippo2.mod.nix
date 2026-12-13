@@ -113,7 +113,7 @@
       systemd.services.hippo2.serviceConfig.ReadWritePaths =
         singleton "-${seat.home}/.local/share/opencode";
 
-      # The seat's Libri core (libri.mod.nix), followed through its event log
+      # The seat's Libri core (modules/ai/libri/), followed through its event log
       # on a read-only credential; hippo2 leaves the core unread until the
       # token file exists (`libri credential add hippo2 --scope read`).
       systemd.services.hippo2.environment = {

@@ -106,7 +106,7 @@ and grep queries over stdio MCP without sending history to a summariser."""
 [[tour.step]]
 title = "Who uses it"
 view = "wiring"
-focus = ["monix:modules/ai/seat/hippo2.mod.nix", "monix:modules/ai/libri.mod.nix"]
+focus = ["monix:modules/ai/seat/hippo2.mod.nix", "monix:modules/ai/libri/core.mod.nix"]
 text = """
 The seat runs hippo2 over Bridge's Libri core and terminal harnesses; each
 isolated assistant runs its own hippo2 instance over its own core socket."""

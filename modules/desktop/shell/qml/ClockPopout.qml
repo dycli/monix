@@ -23,7 +23,7 @@ PanelWindow {
     implicitWidth: 316
     implicitHeight: Math.min(650, maximumHeight)
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: ClockPanelService.isOpen(screenName)
+    visible: BarModeService.isOpen("clock", screenName)
 
     anchors {
         top: true
@@ -43,21 +43,21 @@ PanelWindow {
             const now = new Date();
             shownMonth = new Date(now.getFullYear(), now.getMonth(), 1);
             selectedDate = now;
-        } else if (ClockPanelService.isOpen(screenName)) {
-            ClockPanelService.close();
+        } else if (BarModeService.isOpen("clock", screenName)) {
+            BarModeService.closeIf("clock");
         }
     }
 
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: ClockPanelService.close()
+        onActivated: BarModeService.closeIf("clock")
     }
 
     HyprlandFocusGrab {
         active: root.visible
         windows: [root]
-        onCleared: ClockPanelService.close()
+        onCleared: BarModeService.closeIf("clock")
     }
 
     function monthDays() {

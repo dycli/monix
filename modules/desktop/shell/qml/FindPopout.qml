@@ -35,7 +35,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: 320
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: LauncherService.isOpen(screenName)
+    visible: BarModeService.isOpen("find", screenName)
 
     anchors {
         top: true
@@ -61,15 +61,15 @@ PanelWindow {
             search.text = "";
             selectedIndex = 0;
             focusTimer.start();
-        } else if (LauncherService.isOpen(screenName)) {
-            LauncherService.close();
+        } else if (BarModeService.isOpen("find", screenName)) {
+            BarModeService.closeIf("find");
         }
     }
 
     HyprlandFocusGrab {
         active: root.visible
         windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
-        onCleared: LauncherService.close()
+        onCleared: BarModeService.closeIf("find")
     }
 
     Timer {
@@ -83,7 +83,7 @@ PanelWindow {
         enabled: root.visible
         context: Qt.ApplicationShortcut
         sequence: "Escape"
-        onActivated: LauncherService.close()
+        onActivated: BarModeService.closeIf("find")
     }
 
     PopupSurface {

@@ -44,8 +44,8 @@ QtObject {
     property Timer trafficTimer: Timer {
         interval: 1000
         repeat: true
-        running: SettingsPanelService.screenName.length > 0
-            && SettingsPanelService.section === "network"
+        running: BarModeService.activeMode === "settings"
+            && BarModeService.settingsSection === "network"
         triggeredOnStart: true
         onRunningChanged: {
             if (!running)

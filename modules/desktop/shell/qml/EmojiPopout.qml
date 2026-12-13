@@ -72,8 +72,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: 300
     screen: targetScreen
-    visible: ClipboardPanelService.isOpen(screenName)
-        && ClipboardPanelService.emojiOpen
+    visible: BarModeService.isSubModeOpen("edit", "emoji", screenName)
 
     anchors {
         top: true
@@ -152,7 +151,7 @@ PanelWindow {
 
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Escape) {
-                            ClipboardPanelService.close();
+                            BarModeService.closeIf("edit");
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Right && root.results.length > 0) {
                             grid.currentIndex = Math.min(root.results.length - 1,

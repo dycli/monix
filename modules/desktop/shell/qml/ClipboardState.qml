@@ -81,7 +81,7 @@ QtObject {
     function paste(entryId: string): void {
         if (!/^\d+$/.test(entryId) || decodeProcess.running)
             return;
-        ClipboardPanelService.close();
+        BarModeService.closeIf("edit");
         decodeProcess.command = [
             "sh", "-c",
             "printf '%s' \"$1\" | cliphist decode | wl-copy",
@@ -93,7 +93,7 @@ QtObject {
     function pasteText(text: string): void {
         if (!text || textProcess.running)
             return;
-        ClipboardPanelService.close();
+        BarModeService.closeIf("edit");
         textProcess.command = [
             "sh", "-c",
             "printf '%s' \"$1\" | wl-copy",

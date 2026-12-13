@@ -26,7 +26,7 @@ PanelWindow {
     function sendShortcut(modifiers: string, key: string): void {
         pendingModifiers = modifiers;
         pendingKey = key;
-        ClipboardPanelService.close();
+        BarModeService.closeIf("edit");
         shortcutTimer.restart();
     }
 
@@ -34,7 +34,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: commands.implicitHeight + 12
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: ClipboardPanelService.isOpen(screenName)
+    visible: BarModeService.isOpen("edit", screenName)
 
     anchors {
         top: true
@@ -55,8 +55,8 @@ PanelWindow {
         if (visible) {
             if (anchorWindow)
                 popupLeft = Math.round(anchorWindow.itemPosition(anchorItem).x);
-        } else if (ClipboardPanelService.isOpen(screenName)) {
-            ClipboardPanelService.close();
+        } else if (BarModeService.isOpen("edit", screenName)) {
+            BarModeService.closeIf("edit");
         }
     }
 
@@ -65,13 +65,13 @@ PanelWindow {
         windows: root.anchorWindow
             ? [root, root.clipboardWindow, root.emojiWindow, root.anchorWindow]
             : [root, root.clipboardWindow, root.emojiWindow]
-        onCleared: ClipboardPanelService.close()
+        onCleared: BarModeService.closeIf("edit")
     }
 
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: ClipboardPanelService.close()
+        onActivated: BarModeService.closeIf("edit")
     }
 
     Timer {
@@ -114,10 +114,7 @@ PanelWindow {
 
                         width: commands.width
                         label: modelData.label
-                        onHoveredChanged: if (hovered) {
-                            ClipboardPanelService.hideClipboard();
-                            ClipboardPanelService.hideEmoji();
-                        }
+                        onHoveredChanged: if (hovered) BarModeService.hideSubMode("edit")
                         onActivated: root.sendShortcut(modelData.mods, modelData.key)
                     }
                 }
@@ -135,8 +132,8 @@ PanelWindow {
                     label: "Clipboard"
                     detail: "›"
                     onHoveredChanged: if (hovered)
-                        ClipboardPanelService.showClipboard(root.screenName)
-                    onActivated: ClipboardPanelService.showClipboard(root.screenName)
+                        BarModeService.showSubMode("edit", "clipboard", root.screenName)
+                    onActivated: BarModeService.showSubMode("edit", "clipboard", root.screenName)
                 }
 
                 MenuItem {
@@ -146,8 +143,8 @@ PanelWindow {
                     label: "Emoji"
                     detail: "›"
                     onHoveredChanged: if (hovered)
-                        ClipboardPanelService.showEmoji(root.screenName)
-                    onActivated: ClipboardPanelService.showEmoji(root.screenName)
+                        BarModeService.showSubMode("edit", "emoji", root.screenName)
+                    onActivated: BarModeService.showSubMode("edit", "emoji", root.screenName)
                 }
             }
         }

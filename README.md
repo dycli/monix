@@ -17,8 +17,8 @@ Private services are reachable only over Tailscale.
 
 ## Platform
 
-All four hosts are one flake: about 9,100 lines of Nix in 83 modules, four
-hosts, two in-tree Rust crates. The layout follows the dendritic pattern, and
+All hosts live in one flake (four NixOS machines plus `metal` on nix-darwin,
+and five in-tree Rust crates). The layout follows the dendritic pattern, and
 most of what makes it work is a few dozen lines of plumbing.
 
 ### No import list
@@ -172,75 +172,20 @@ only through its own address on the seat plane.
 Its home is composed in Nix, and one set of managed settings applies to every
 launcher, Paseo included, so an agent started from a phone has the same rules
 as one in a terminal. It can push to this repo; only the captain switches a
-host onto a commit. For the web it drives Libri's agent browser, Chromium on
-a private display (`agentBrowser.enable` in `libri.mod.nix`). Its own
-graphical session is a headless sway under its systemd user manager
-(`seat/desktop.mod.nix`), whose display and session bus Libri, Tern and
-Paseo share.
+host onto a commit. Its own graphical session is a headless sway under its
+systemd user manager (`seat/desktop.mod.nix`), whose display and session bus
+Libri, Tern and Paseo share.
 
-### hippo
+### hippo2
 
-hippo is the seat's episodic memory, written in Rust, with seven dependencies.
-The design follows Victor Taelin's OptChat: keep every message, and fold the
-whole history into a fixed-size summary that any session can read. Its source
-lives in Libri (`~/ark/libri/hippo`), and the seat runs the build Libri's deploy
-keeps at `/var/lib/libri-build/libri`; `modules/ai/seat/hippo.mod.nix` holds
-only its service. [dycli/hippo](https://github.com/dycli/hippo) keeps what monix
-last pushed there.
-
-Both the seat's hippo and Suki's run in chat mode: Libri logs each message
-and the view is the agent's whole context.
-
-**Recording.** A watcher follows Claude Code, Codex, Muse Code and OpenCode transcripts
-as they are written (OpenCode through its SQLite database) and appends each
-message to a day-file log. The log is append-only. Secrets of known shapes (API
-keys, tokens, private keys, named passwords) are masked before they are
-written; masking is best effort, and other secrets get through.
-`hippo import` loaded three months of older transcripts, about 9,000
-messages.
-
-**Compaction.** Messages become the leaves of a binary tree. Each message is
-compressed to a line of at most 512 bytes; each pair of lines is merged into
-one line covering both, and so on upward. Lines are tagged by kind (`user`,
-`talk`, `tool`, `echo`, `note`), never by chat. The compactor runs Sonnet at
-medium effort through the `claude` CLI on the subscription with five-minute
-prompt caching; `HIPPO_LEVELS` can hand lower tree levels to a cheaper model. Each call carries the compactions' own view
-(the same sawtooth at 16-32 KB, so calls read each other's prefix from the
-cache), a ruler of 512 dashes for scale, and the step. When a merge's
-two halves come from different chats (keyed by harness and session), the
-step says so, so the model does not read one chat as a reply to the other.
-
-**The view.** The view is the history as one block of `id+n|text` lines
-within a 128 KB budget, about 60k tokens: recent lines cover one
-message each, older lines cover more. Merges come in batches: past 128 KB
-the view merges down to 64 KB, then only grows, so its head stays the same
-and cached between batches. It is saved and loaded, never refolded at start,
-since a refold would differ from the live view. The service rewrites `view.md`
-atomically whenever the tree grows.
-
-**Session compaction.** Libri starts each message as a fresh harness session
-holding the whole view, so a harness compacts only when one turn fills its
-window. Its own summary then serves, and the next message starts clean.
-
-**CLI.** The agent drills down with `zoom` (a line into its two halves, down
-to the whole message), `date` and `search` (regex over
-every message). `status`, `pause`/`resume`, `audit` and
-`replay` serve the operator. The service answers over a unix socket; reads
-take 2-15 ms.
-
-**How it was tuned.** Choices were measured rather than guessed:
-
-- Five-minute prompt caching instead of one hour cut the cost per compactor
-  call by about two thirds.
-- Haiku 5.5, Sonnet, Opus, and OpenAI's Luna and Sol were replayed over the
-  same 512 messages and judged blind, by level. Haiku at xhigh matched
-  Sonnet when compressing single messages (once a guard held each line to its
-  message's kind) and invented at merges, so the model can be chosen by tree
-  level. All levels run Sonnet until a week's real cost is known.
-- The scale example was first a real history line, then an invented one;
-  models copied both into summaries as fact. It is now a ruler of dashes.
-- Chat labels were dropped from the tree once they proved unreliable, in
-  favour of the session check on merges.
+`hippo2` is each assistant's verbatim episodic memory (`~/ark/hippo2`), wired
+by `modules/ai/seat/hippo2.mod.nix`. Every turn and tool exchange from the
+seat's harnesses and each assistant's Libri core event log is filed word for
+word into one SQLite database per named memory, indexed with FTS5 and porter
+stemming — no model is called on ingest. Assistants query it over stdio MCP
+(`recall`, `open`, `around`, `timeline`, `day`, `grep`) using BM25 search with
+spelling repair. Bridge runs the seat's instance (`hippo2.service`) and Suki
+runs her own isolated instance (`hippo2-suki.service`).
 
 A separate job copies every harness's transcripts to the NAS before the
 harnesses prune them.
@@ -253,13 +198,12 @@ idle, so a host holds no model memory until something asks.
 ### Libri
 
 The household's assistants are Libri's (`~bridge/ark/libri`),
-one per person, each in an endless web chat with a memory of its own:
-Bridge for Dylan, on the seat's logins, tools and hippo, and Suki for Gab,
-sandboxed under her own user. `modules/ai/libri.mod.nix` is only the host
-side: it runs both through Libri's NixOS module, and each runs the build its
-link in `/var/lib/libri-build` points at, so the seat rebuilds with no
-deploy. Suki's link follows Libri's `stable` branch, so the file writes only
-config keys both builds read. Libri's own README covers the program.
+one per person, each with its own core daemon, gateway, add-ons, and memory:
+Bridge for Dylan, on the seat's logins, tools and `hippo2`, and Suki for Gab,
+sandboxed under her own user. `modules/ai/libri/` is only the host
+side: it runs both on the release links in `/var/lib/libri-build`, so the seat
+rebuilds and deploys with no monix switch. Libri's own README covers the
+program.
 
 What the host adds: pictures, drawn by a small socket-activated service with
 Codex on the household's ChatGPT subscription, which alone holds that login;

@@ -14,54 +14,18 @@ Variants {
         required property var modelData
 
         readonly property int barHeight: Style.barHeight
-        readonly property bool menuBarOpen: SystemMenuService.isOpen(modelData.name)
-            || LauncherService.isOpen(modelData.name)
-            || ClipboardPanelService.isOpen(modelData.name)
-            || ViewMenuService.isOpen(modelData.name)
-            || ToolsMenuService.isOpen(modelData.name)
+        readonly property bool menuBarOpen: BarModeService.isMenuBarOpen(modelData.name)
         readonly property bool railOverlapsWorkspaces: rightRail.visible
             && rightRail.x < workspaceGroup.x + workspaceGroup.width + Style.barItemGap
 
         function switchMenu(menu: string): void {
-            if (!window.menuBarOpen
-                    || (menu === "system" && SystemMenuService.isOpen(window.modelData.name))
-                    || (menu === "find" && LauncherService.isOpen(window.modelData.name))
-                    || (menu === "edit" && ClipboardPanelService.isOpen(window.modelData.name))
-                    || (menu === "view" && ViewMenuService.isOpen(window.modelData.name))
-                    || (menu === "tools" && ToolsMenuService.isOpen(window.modelData.name)))
+            if (!window.menuBarOpen || BarModeService.isOpen(menu, window.modelData.name))
                 return;
-
-            SystemMenuService.close();
-            LauncherService.close();
-            ClipboardPanelService.close();
-            ViewMenuService.close();
-            ToolsMenuService.close();
-
-            switch (menu) {
-            case "system":
-                SystemMenuService.toggle(window.modelData.name);
-                break;
-            case "find":
-                LauncherService.open(window.modelData.name);
-                break;
-            case "edit":
-                ClipboardPanelService.toggle(window.modelData.name);
-                break;
-            case "view":
-                ViewMenuService.toggle(window.modelData.name);
-                break;
-            case "tools":
-                ToolsMenuService.toggle(window.modelData.name);
-                break;
-            }
+            BarModeService.open(menu, window.modelData.name, false);
         }
 
         function closeMenuBar(): void {
-            SystemMenuService.close();
-            LauncherService.close();
-            ClipboardPanelService.close();
-            ViewMenuService.close();
-            ToolsMenuService.close();
+            BarModeService.close();
         }
 
         screen: modelData
@@ -112,56 +76,11 @@ Variants {
                 leftMargin: 12
                 verticalCenter: parent.verticalCenter
             }
-            onSystemMenuToggleRequested: {
-                BarModeService.close();
-                ClockPanelService.close();
-                ClipboardPanelService.close();
-                SettingsPanelService.close();
-                LauncherService.close();
-                ViewMenuService.close();
-                ToolsMenuService.close();
-                SystemMenuService.toggle(window.modelData.name);
-            }
-            onFindMenuToggleRequested: {
-                SystemMenuService.close();
-                ClipboardPanelService.close();
-                SettingsPanelService.close();
-                ClockPanelService.close();
-                BarModeService.close();
-                ViewMenuService.close();
-                ToolsMenuService.close();
-                LauncherService.toggle(window.modelData.name);
-            }
-            onEditMenuToggleRequested: {
-                SystemMenuService.close();
-                LauncherService.close();
-                SettingsPanelService.close();
-                ClockPanelService.close();
-                BarModeService.close();
-                ViewMenuService.close();
-                ToolsMenuService.close();
-                ClipboardPanelService.toggle(window.modelData.name);
-            }
-            onViewMenuToggleRequested: {
-                SystemMenuService.close();
-                LauncherService.close();
-                ClipboardPanelService.close();
-                SettingsPanelService.close();
-                ClockPanelService.close();
-                BarModeService.close();
-                ToolsMenuService.close();
-                ViewMenuService.toggle(window.modelData.name);
-            }
-            onToolsMenuToggleRequested: {
-                SystemMenuService.close();
-                LauncherService.close();
-                ClipboardPanelService.close();
-                SettingsPanelService.close();
-                ClockPanelService.close();
-                BarModeService.close();
-                ViewMenuService.close();
-                ToolsMenuService.toggle(window.modelData.name);
-            }
+            onSystemMenuToggleRequested: BarModeService.toggle("system", window.modelData.name, false)
+            onFindMenuToggleRequested: BarModeService.toggle("find", window.modelData.name, false)
+            onEditMenuToggleRequested: BarModeService.toggle("edit", window.modelData.name, false)
+            onViewMenuToggleRequested: BarModeService.toggle("view", window.modelData.name, false)
+            onToolsMenuToggleRequested: BarModeService.toggle("tools", window.modelData.name, false)
             onMenuHovered: menu => window.switchMenu(menu)
         }
 

@@ -57,7 +57,7 @@ pub struct SavedReceipt {
     pub file_name: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteAction {
     pub kind: String,
@@ -80,6 +80,16 @@ pub struct SiteAction {
     pub quadrants: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fan_color_mode: Option<String>,
+}
+
+impl SiteAction {
+    fn new(kind: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            title: title.into(),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -653,7 +663,42 @@ fn tier_rank(t: &str) -> i32 {
     }
 }
 
+fn is_living(p: &Value) -> bool {
+    p.get("isLiving").and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn is_direct(p: &Value) -> bool {
+    p.get("isDirect").and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn person_gen(p: &Value, default: i64) -> i64 {
+    p.get("gen").and_then(Value::as_i64).unwrap_or(default)
+}
+
+fn doc_count(p: &Value) -> usize {
+    if is_living(p) {
+        return 0;
+    }
+    p.get("documents")
+        .and_then(Value::as_array)
+        .map(|a| a.len())
+        .unwrap_or(0)
+}
+
+fn dead_end_type(p: &Value) -> &str {
+    if is_living(p) {
+        return "";
+    }
+    p.pointer("/deadEnd/type")
+        .or_else(|| p.pointer("/deadEnd/kind"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+}
+
 fn effective_chain_tier(p: &Value) -> &str {
+    if is_living(p) {
+        return "L";
+    }
     let ct = str_field(p, "chainTier");
     if !ct.is_empty() {
         ct
@@ -662,21 +707,26 @@ fn effective_chain_tier(p: &Value) -> &str {
     }
 }
 
+fn people_slice(tree: &Value) -> &[Value] {
+    tree.get("people")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
 fn people_index(tree: &Value) -> HashMap<String, &Value> {
     let mut map = HashMap::new();
-    if let Some(arr) = tree.get("people").and_then(Value::as_array) {
-        for p in arr {
-            let id = str_field(p, "id");
-            if !id.is_empty() {
-                map.insert(id.to_owned(), p);
-            }
+    for p in people_slice(tree) {
+        let id = str_field(p, "id");
+        if !id.is_empty() {
+            map.insert(id.to_owned(), p);
         }
     }
     map
 }
 
 fn approx_birth_year(p: &Value) -> Option<i64> {
-    if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+    if is_living(p) {
         return None;
     }
     p.pointer("/birth/year")
@@ -697,7 +747,41 @@ fn str_field<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
-fn place_name_map(tree: &Value) -> HashMap<String, String> {
+fn norm_origin(raw: &str) -> &str {
+    match raw {
+        "canadian" | "canadians" => "canada",
+        "italian" | "italians" => "italy",
+        "sicilian" | "sicilians" => "sicily",
+        "calabrian" | "calabrians" => "calabria",
+        "german" | "germans" => "germany",
+        "irish" => "ireland",
+        "scottish" | "scots" => "scotland",
+        "english" => "england",
+        "japanese" => "japan",
+        "chinese" => "china",
+        "jamaican" | "jamaicans" => "jamaica",
+        "bavarian" | "bavarians" => "bavaria",
+        "luxembourgish" => "luxembourg",
+        "american" | "americans" => "usa",
+        other => other,
+    }
+}
+
+fn tokenize_normalized(raw: &str) -> Vec<&str> {
+    raw.split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(norm_origin)
+        .collect()
+}
+
+struct PlaceEntry {
+    display: String,
+    name: String,
+    country: String,
+    search: String,
+}
+
+fn places_index(tree: &Value) -> HashMap<String, PlaceEntry> {
     let mut map = HashMap::new();
     if let Some(places) = tree.get("places").and_then(Value::as_array) {
         for pl in places {
@@ -705,36 +789,90 @@ fn place_name_map(tree: &Value) -> HashMap<String, String> {
                 pl.get("id").and_then(Value::as_str),
                 pl.get("name").and_then(Value::as_str),
             ) {
-                let country = pl.get("country").and_then(Value::as_str).unwrap_or("");
-                let full = if !country.is_empty()
+                let country = str_field(pl, "country");
+                let display = if !country.is_empty()
                     && !name.to_lowercase().contains(&country.to_lowercase())
                 {
                     format!("{name}, {country}")
                 } else {
                     name.to_owned()
                 };
-                map.insert(id.to_owned(), full);
+                let search = format!("{name} {country}").to_lowercase();
+                map.insert(
+                    id.to_owned(),
+                    PlaceEntry {
+                        display,
+                        name: name.to_owned(),
+                        country: country.to_owned(),
+                        search,
+                    },
+                );
             }
         }
     }
     map
 }
 
+fn person_place_ids(p: &Value, include_waypoints: bool) -> Vec<&str> {
+    if is_living(p) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
+        if let Some(pid) = p.pointer(ptr).and_then(Value::as_str)
+            && !pid.is_empty()
+        {
+            out.push(pid);
+        }
+    }
+    if include_waypoints && let Some(wps) = p.get("waypoints").and_then(Value::as_array) {
+        for w in wps {
+            if let Some(pid) = w.get("placeId").and_then(Value::as_str)
+                && !pid.is_empty()
+            {
+                out.push(pid);
+            }
+        }
+    }
+    out
+}
+
+fn push_parents(p: &Value, seen: &mut HashSet<String>, queue: &mut VecDeque<String>) {
+    for parent_field in ["fatherId", "motherId"] {
+        if let Some(pid) = p.get(parent_field).and_then(Value::as_str)
+            && !pid.is_empty()
+            && seen.insert(pid.to_owned())
+        {
+            queue.push_back(pid.to_owned());
+        }
+    }
+}
+
+fn tier_counts_json(counts: &HashMap<&str, usize>) -> Value {
+    json!({
+        "L": counts.get("L").copied().unwrap_or(0),
+        "S": counts.get("S").copied().unwrap_or(0),
+        "A": counts.get("A").copied().unwrap_or(0),
+        "B": counts.get("B").copied().unwrap_or(0),
+        "C": counts.get("C").copied().unwrap_or(0),
+        "D": counts.get("D").copied().unwrap_or(0),
+    })
+}
+
 fn find_person<'a>(tree: &'a Value, pid: &str) -> Option<&'a Value> {
-    tree.get("people")?
-        .as_array()?
+    people_slice(tree)
         .iter()
         .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
 }
 
-fn event_summary(ev: Option<&Value>, places: &HashMap<String, String>) -> Option<Value> {
+fn event_summary(ev: Option<&Value>, places: &HashMap<String, PlaceEntry>) -> Option<Value> {
     let ev = ev?;
     if ev.is_null() {
         return None;
     }
     let display = str_field(ev, "display");
     let pid = str_field(ev, "placeId");
-    let pname = places.get(pid).map(String::as_str).unwrap_or("");
+    let pname = places.get(pid).map(|e| e.display.as_str()).unwrap_or("");
     if display.is_empty() && pname.is_empty() {
         return None;
     }
@@ -744,225 +882,321 @@ fn event_summary(ev: Option<&Value>, places: &HashMap<String, String>) -> Option
     }))
 }
 
+fn living_summary(p: &Value, include_quadrant: bool) -> Value {
+    if include_quadrant {
+        json!({
+            "id": str_field(p, "id"),
+            "name": str_field(p, "name"),
+            "gen": p.get("gen"),
+            "quadrant": str_field(p, "quadrant"),
+            "relation": str_field(p, "relationToArthur"),
+            "isLiving": true,
+            "chainTier": "L"
+        })
+    } else {
+        json!({
+            "id": str_field(p, "id"),
+            "name": str_field(p, "name"),
+            "gen": p.get("gen"),
+            "relation": str_field(p, "relationToArthur"),
+            "isLiving": true,
+            "chainTier": "L"
+        })
+    }
+}
+
+/// Shared structured filter used by both `tool_search_people` and `tool_control_atlas`
+/// so both enforce the exact same living-person privacy rules and matching semantics.
+struct PersonFilter<'a> {
+    query: String,
+    origin: String,
+    quadrant: Option<&'a str>,
+    tier: Option<&'a str>,
+    local_tier: Option<&'a str>,
+    link_tier: Option<&'a str>,
+    min_gen: Option<i64>,
+    max_gen: Option<i64>,
+    born_before: Option<i64>,
+    born_after: Option<i64>,
+    is_direct: Option<bool>,
+    is_living: Option<bool>,
+    has_scans: Option<bool>,
+    has_discrepancies: Option<bool>,
+    dead_end_type: Option<&'a str>,
+}
+
+impl<'a> PersonFilter<'a> {
+    fn from_input(input: &'a Value) -> Self {
+        let opt_nonempty = |k: &str| {
+            input
+                .get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        };
+        Self {
+            query: input
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_lowercase(),
+            origin: input
+                .get("origin")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_lowercase(),
+            quadrant: opt_nonempty("quadrant"),
+            tier: opt_nonempty("tier"),
+            local_tier: opt_nonempty("local_tier"),
+            link_tier: opt_nonempty("link_tier"),
+            min_gen: input.get("min_gen").and_then(Value::as_i64),
+            max_gen: input.get("max_gen").and_then(Value::as_i64),
+            born_before: input.get("born_before").and_then(Value::as_i64),
+            born_after: input.get("born_after").and_then(Value::as_i64),
+            is_direct: input.get("is_direct").and_then(Value::as_bool),
+            is_living: input.get("is_living").and_then(Value::as_bool),
+            has_scans: input.get("has_scans").and_then(Value::as_bool),
+            has_discrepancies: input.get("has_discrepancies").and_then(Value::as_bool),
+            dead_end_type: opt_nonempty("dead_end_type"),
+        }
+    }
+
+    fn has_any_criteria(&self) -> bool {
+        !self.origin.is_empty()
+            || !self.query.is_empty()
+            || self.quadrant.is_some()
+            || self.tier.is_some()
+            || self.local_tier.is_some()
+            || self.link_tier.is_some()
+            || self.min_gen.is_some()
+            || self.max_gen.is_some()
+            || self.born_before.is_some()
+            || self.born_after.is_some()
+            || self.is_direct.is_some()
+            || self.is_living.is_some()
+            || self.has_scans.is_some()
+            || self.has_discrepancies.is_some()
+            || self.dead_end_type.is_some()
+    }
+}
+
+struct PersonTextFields {
+    name: String,
+    maiden: String,
+    rel: String,
+    b_place: String,
+    d_place: String,
+    hay: String,
+}
+
+fn person_searchable_fields(p: &Value, places: &HashMap<String, PlaceEntry>) -> PersonTextFields {
+    let living = is_living(p);
+    let name = str_field(p, "name").to_lowercase();
+    let maiden = str_field(p, "maidenName").to_lowercase();
+    let rel = str_field(p, "relationToArthur").to_lowercase();
+    let place_for = |ptr: &str| -> String {
+        if living {
+            String::new()
+        } else {
+            p.pointer(ptr)
+                .and_then(Value::as_str)
+                .and_then(|pid| places.get(pid))
+                .map(|e| e.search.clone())
+                .unwrap_or_default()
+        }
+    };
+    let b_place = place_for("/birth/placeId");
+    let m_place = place_for("/marriage/placeId");
+    let d_place = place_for("/death/placeId");
+    let bio = if living {
+        String::new()
+    } else {
+        str_field(p, "bio").to_lowercase()
+    };
+    let b_yr = if living {
+        String::new()
+    } else {
+        p.pointer("/birth/year")
+            .and_then(Value::as_i64)
+            .map(|y| y.to_string())
+            .unwrap_or_default()
+    };
+    let wp_places = if living {
+        String::new()
+    } else {
+        p.get("waypoints")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|w| w.get("placeId").and_then(Value::as_str))
+                    .filter_map(|pid| places.get(pid))
+                    .map(|e| e.search.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default()
+    };
+    let hay =
+        format!("{name} {maiden} {rel} {b_place} {m_place} {d_place} {wp_places} {b_yr} {bio}");
+    PersonTextFields {
+        name,
+        maiden,
+        rel,
+        b_place,
+        d_place,
+        hay,
+    }
+}
+
+fn match_person_filter(
+    p: &Value,
+    filter: &PersonFilter<'_>,
+    query_tokens: &[&str],
+    origin_tokens: &[&str],
+    places: &HashMap<String, PlaceEntry>,
+) -> Option<PersonTextFields> {
+    let living = is_living(p);
+    if let Some(qf) = filter.quadrant
+        && str_field(p, "quadrant") != qf
+    {
+        return None;
+    }
+    if let Some(tf) = filter.tier
+        && effective_chain_tier(p) != tf
+    {
+        return None;
+    }
+    if let Some(ltf) = filter.local_tier {
+        let actual = if living {
+            "L"
+        } else {
+            str_field(p, "confidence")
+        };
+        if actual != ltf {
+            return None;
+        }
+    }
+    if let Some(lkf) = filter.link_tier {
+        let actual = if living {
+            "L"
+        } else {
+            str_field(p, "linkConfidence")
+        };
+        if actual != lkf {
+            return None;
+        }
+    }
+    let gen_val = person_gen(p, 99);
+    if let Some(mg) = filter.min_gen
+        && gen_val < mg
+    {
+        return None;
+    }
+    if let Some(xg) = filter.max_gen
+        && gen_val > xg
+    {
+        return None;
+    }
+    if let Some(df) = filter.is_direct
+        && is_direct(p) != df
+    {
+        return None;
+    }
+    if let Some(lf) = filter.is_living
+        && living != lf
+    {
+        return None;
+    }
+    if let Some(sf) = filter.has_scans
+        && (doc_count(p) > 0) != sf
+    {
+        return None;
+    }
+    if let Some(hf) = filter.has_discrepancies {
+        let disc_count = if living {
+            0
+        } else {
+            p.get("discrepancies")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0)
+        };
+        if (disc_count > 0) != hf {
+            return None;
+        }
+    }
+    if let Some(det) = filter.dead_end_type
+        && dead_end_type(p) != det
+    {
+        return None;
+    }
+    if filter.born_before.is_some() || filter.born_after.is_some() {
+        let by = approx_birth_year(p)?;
+        if let Some(bb) = filter.born_before
+            && by > bb
+        {
+            return None;
+        }
+        if let Some(ba) = filter.born_after
+            && by < ba
+        {
+            return None;
+        }
+    }
+    if !origin_tokens.is_empty() {
+        let hit = person_place_ids(p, true).into_iter().any(|plid| {
+            places
+                .get(plid)
+                .is_some_and(|e| origin_tokens.iter().all(|t| e.search.contains(t)))
+        });
+        if !hit {
+            return None;
+        }
+    }
+    let fields = person_searchable_fields(p, places);
+    if !query_tokens.is_empty() && !query_tokens.iter().all(|t| fields.hay.contains(t)) {
+        return None;
+    }
+    Some(fields)
+}
+
 fn tool_search_people(tree: &Value, input: &Value) -> Value {
-    let query = input
-        .get("query")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
-    let quad_filter = input.get("quadrant").and_then(Value::as_str);
-    let tier_filter = input.get("tier").and_then(Value::as_str);
-    let local_tier_filter = input.get("local_tier").and_then(Value::as_str);
-    let link_tier_filter = input.get("link_tier").and_then(Value::as_str);
-    let min_gen = input.get("min_gen").and_then(Value::as_i64);
-    let max_gen = input.get("max_gen").and_then(Value::as_i64);
-    let born_before = input.get("born_before").and_then(Value::as_i64);
-    let born_after = input.get("born_after").and_then(Value::as_i64);
-    let is_direct_filter = input.get("is_direct").and_then(Value::as_bool);
-    let is_living_filter = input.get("is_living").and_then(Value::as_bool);
-    let has_scans_filter = input.get("has_scans").and_then(Value::as_bool);
-    let has_disc_filter = input.get("has_discrepancies").and_then(Value::as_bool);
-    let dead_end_filter = input.get("dead_end_type").and_then(Value::as_str);
+    let filter = PersonFilter::from_input(input);
     let limit = input
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(40)
         .clamp(1, 200) as usize;
 
-    let places = place_name_map(tree);
-    // Normalize common demonyms ("canadians" -> "canada", "italians" -> "italy", etc.)
-    fn norm_token(raw: &str) -> &str {
-        match raw {
-            "canadian" | "canadians" => "canada",
-            "italian" | "italians" => "italy",
-            "sicilian" | "sicilians" => "sicily",
-            "calabrian" | "calabrians" => "calabria",
-            "german" | "germans" => "germany",
-            "irish" => "ireland",
-            "scottish" | "scots" => "scotland",
-            "english" => "england",
-            "japanese" => "japan",
-            "chinese" => "china",
-            "jamaican" | "jamaicans" => "jamaica",
-            other => other,
-        }
-    }
-    let tokens: Vec<&str> = query
-        .split_whitespace()
-        .filter(|t| !t.is_empty())
-        .map(norm_token)
-        .collect();
+    let places = places_index(tree);
+    let tokens = tokenize_normalized(&filter.query);
+    let origin_tokens = tokenize_normalized(&filter.origin);
 
     let mut scored: Vec<(i32, &Value)> = Vec::new();
-    if let Some(people) = tree.get("people").and_then(Value::as_array) {
-        for p in people {
-            if let Some(qf) = quad_filter
-                && str_field(p, "quadrant") != qf
-            {
-                continue;
-            }
-            if let Some(tf) = tier_filter
-                && effective_chain_tier(p) != tf
-            {
-                continue;
-            }
-            if let Some(ltf) = local_tier_filter
-                && str_field(p, "confidence") != ltf
-            {
-                continue;
-            }
-            if let Some(lkf) = link_tier_filter
-                && str_field(p, "linkConfidence") != lkf
-            {
-                continue;
-            }
-            let gen_val = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-            if let Some(mg) = min_gen
-                && gen_val < mg
-            {
-                continue;
-            }
-            if let Some(xg) = max_gen
-                && gen_val > xg
-            {
-                continue;
-            }
-            let is_direct = p.get("isDirect").and_then(Value::as_bool).unwrap_or(false);
-            if let Some(df) = is_direct_filter
-                && is_direct != df
-            {
-                continue;
-            }
-            let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
-            if let Some(lf) = is_living_filter
-                && is_living != lf
-            {
-                continue;
-            }
-            let doc_count = p
-                .get("documents")
-                .and_then(Value::as_array)
-                .map(|a| a.len())
-                .unwrap_or(0);
-            if let Some(sf) = has_scans_filter
-                && (doc_count > 0) != sf
-            {
-                continue;
-            }
-            let disc_count = p
-                .get("discrepancies")
-                .and_then(Value::as_array)
-                .map(|a| a.len())
-                .unwrap_or(0);
-            if let Some(hf) = has_disc_filter
-                && (disc_count > 0) != hf
-            {
-                continue;
-            }
-            if let Some(det) = dead_end_filter {
-                let actual = p
-                    .pointer("/deadEnd/type")
-                    .or_else(|| p.pointer("/deadEnd/kind"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if actual != det {
-                    continue;
-                }
-            }
-            if born_before.is_some() || born_after.is_some() {
-                let Some(by) = approx_birth_year(p) else {
-                    continue;
-                };
-                if let Some(bb) = born_before
-                    && by > bb
-                {
-                    continue;
-                }
-                if let Some(ba) = born_after
-                    && by < ba
-                {
-                    continue;
-                }
-            }
-            let name = str_field(p, "name").to_lowercase();
-            let maiden = str_field(p, "maidenName").to_lowercase();
-            let rel = str_field(p, "relationToArthur").to_lowercase();
-            let bio = if is_living {
-                String::new()
-            } else {
-                str_field(p, "bio").to_lowercase()
-            };
-            let b_place = if is_living {
-                ""
-            } else {
-                let pid = p
-                    .pointer("/birth/placeId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                places.get(pid).map(String::as_str).unwrap_or("")
-            }
-            .to_lowercase();
-            let d_place = if is_living {
-                ""
-            } else {
-                let pid = p
-                    .pointer("/death/placeId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                places.get(pid).map(String::as_str).unwrap_or("")
-            }
-            .to_lowercase();
-            let b_yr = if is_living {
-                String::new()
-            } else {
-                p.pointer("/birth/year")
-                    .and_then(Value::as_i64)
-                    .map(|y| y.to_string())
-                    .unwrap_or_default()
-            };
+    for p in people_slice(tree) {
+        let Some(fields) = match_person_filter(p, &filter, &tokens, &origin_tokens, &places) else {
+            continue;
+        };
 
-            let wp_places = if is_living {
-                String::new()
-            } else {
-                p.get("waypoints")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|w| w.get("placeId").and_then(Value::as_str))
-                            .filter_map(|pid| places.get(pid))
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    })
-                    .unwrap_or_default()
-                    .to_lowercase()
-            };
-
-            let hay = format!("{name} {maiden} {rel} {b_place} {d_place} {wp_places} {b_yr} {bio}");
-            if !tokens.is_empty() && !tokens.iter().all(|t| hay.contains(t)) {
-                continue;
-            }
-
-            let mut score = 0i32;
-            if !query.is_empty() && name.contains(&query) {
-                score += 60;
-            }
-            for t in &tokens {
-                if name.contains(t) || maiden.contains(t) {
-                    score += 25;
-                } else if b_place.contains(t) || d_place.contains(t) {
-                    score += 14;
-                } else if rel.contains(t) {
-                    score += 10;
-                } else {
-                    score += 4;
-                }
-            }
-            let generation = gen_val as i32;
-            score += (20 - generation).max(0);
-            scored.push((score, p));
+        let mut score = 0i32;
+        if !filter.query.is_empty() && fields.name.contains(&filter.query) {
+            score += 60;
         }
+        for t in &tokens {
+            if fields.name.contains(t) || fields.maiden.contains(t) {
+                score += 25;
+            } else if fields.b_place.contains(t) || fields.d_place.contains(t) {
+                score += 14;
+            } else if fields.rel.contains(t) {
+                score += 10;
+            } else {
+                score += 4;
+            }
+        }
+        let generation = person_gen(p, 99) as i32;
+        score += (20 - generation).max(0);
+        scored.push((score, p));
     }
 
     let sort_mode = input
@@ -971,43 +1205,20 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         .unwrap_or("relevance");
     match sort_mode {
         "oldest" => {
-            scored.sort_by_key(|(_, p)| {
-                let yr = approx_birth_year(p).unwrap_or(9999);
-                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
-                (yr, -g)
-            });
+            scored.sort_by_key(|(_, p)| (approx_birth_year(p).unwrap_or(9999), -person_gen(p, 0)));
         }
         "youngest" => {
-            scored.sort_by_key(|(_, p)| {
-                let yr = approx_birth_year(p).unwrap_or(-9999);
-                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-                (-yr, g)
-            });
+            scored
+                .sort_by_key(|(_, p)| (-approx_birth_year(p).unwrap_or(-9999), person_gen(p, 99)));
         }
         "deepest" => {
-            scored.sort_by_key(|(_, p)| {
-                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
-                let yr = approx_birth_year(p).unwrap_or(9999);
-                (-g, yr)
-            });
+            scored.sort_by_key(|(_, p)| (-person_gen(p, 0), approx_birth_year(p).unwrap_or(9999)));
         }
         "most_scans" => {
-            scored.sort_by_key(|(_, p)| {
-                let dc = p
-                    .get("documents")
-                    .and_then(Value::as_array)
-                    .map(|a| a.len())
-                    .unwrap_or(0) as i64;
-                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-                (-dc, g)
-            });
+            scored.sort_by_key(|(_, p)| (-(doc_count(p) as i64), person_gen(p, 99)));
         }
         "gen_asc" => {
-            scored.sort_by_key(|(_, p)| {
-                let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-                let yr = approx_birth_year(p).unwrap_or(9999);
-                (g, yr)
-            });
+            scored.sort_by_key(|(_, p)| (person_gen(p, 99), approx_birth_year(p).unwrap_or(9999)));
         }
         _ => {
             scored.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -1019,22 +1230,8 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
         .into_iter()
         .take(limit)
         .map(|(_, p)| {
-            let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
-            let doc_count = p
-                .get("documents")
-                .and_then(Value::as_array)
-                .map(|a| a.len())
-                .unwrap_or(0);
-            if is_living {
-                json!({
-                    "id": str_field(p, "id"),
-                    "name": str_field(p, "name"),
-                    "gen": p.get("gen"),
-                    "quadrant": str_field(p, "quadrant"),
-                    "relation": str_field(p, "relationToArthur"),
-                    "isLiving": true,
-                    "chainTier": "L"
-                })
+            if is_living(p) {
+                living_summary(p, true)
             } else {
                 json!({
                     "id": str_field(p, "id"),
@@ -1049,7 +1246,7 @@ fn tool_search_people(tree: &Value, input: &Value) -> Value {
                     "chainBottleneckId": p.get("chainBottleneckId"),
                     "confidence": str_field(p, "confidence"),
                     "linkConfidence": str_field(p, "linkConfidence"),
-                    "archivedScans": doc_count,
+                    "archivedScans": doc_count(p),
                     "primaryRecords": p.pointer("/evidenceSummary/primaryRecords")
                 })
             }
@@ -1102,7 +1299,7 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
     }
 
     fn step_rank(p: &Value) -> i32 {
-        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+        if is_living(p) {
             5
         } else {
             tier_rank(str_field(p, "confidence")).min(tier_rank(str_field(p, "linkConfidence")))
@@ -1163,21 +1360,17 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
         });
     };
 
-    let places = place_name_map(tree);
+    let places = places_index(tree);
     let mut steps = Vec::new();
     let mut bottlenecks = Vec::new();
     for pid in &path_ids {
         let p = by_id[pid];
-        let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+        let living = is_living(p);
         let conf = str_field(p, "confidence");
         let link = str_field(p, "linkConfidence");
         let ctier = effective_chain_tier(p);
-        let scans = p
-            .get("documents")
-            .and_then(Value::as_array)
-            .map(|a| a.len())
-            .unwrap_or(0);
-        if !is_living && step_rank(p) < 5 {
+        let scans = doc_count(p);
+        if !living && step_rank(p) < 5 {
             bottlenecks.push(json!({
                 "id": pid,
                 "name": str_field(p, "name"),
@@ -1187,15 +1380,8 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
                 "archivedScans": scans
             }));
         }
-        if is_living {
-            steps.push(json!({
-                "id": pid,
-                "name": str_field(p, "name"),
-                "gen": p.get("gen"),
-                "relation": str_field(p, "relationToArthur"),
-                "isLiving": true,
-                "chainTier": "L"
-            }));
+        if living {
+            steps.push(living_summary(p, false));
         } else {
             steps.push(json!({
                 "id": pid,
@@ -1244,16 +1430,7 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
         return json!({ "error": format!("no person found with id '{root_id}'") });
     };
 
-    let mut place_country: HashMap<String, String> = HashMap::new();
-    if let Some(places) = tree.get("places").and_then(Value::as_array) {
-        for pl in places {
-            let id = str_field(pl, "id");
-            let c = str_field(pl, "country");
-            if !id.is_empty() && !c.is_empty() {
-                place_country.insert(id.to_owned(), c.to_owned());
-            }
-        }
-    }
+    let places = places_index(tree);
 
     // BFS upward from root_id over fatherId & motherId.
     let mut visited: HashSet<String> = HashSet::new();
@@ -1267,19 +1444,12 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
             continue;
         };
         if let Some(mg) = max_gen_cap
-            && p.get("gen").and_then(Value::as_i64).unwrap_or(0) > mg
+            && person_gen(p, 0) > mg
         {
             continue;
         }
         subtree_ids.push(cur.clone());
-        for parent_field in ["fatherId", "motherId"] {
-            if let Some(pid) = p.get(parent_field).and_then(Value::as_str)
-                && !pid.is_empty()
-                && visited.insert(pid.to_owned())
-            {
-                queue.push_back(pid.to_owned());
-            }
-        }
+        push_parents(p, &mut visited, &mut queue);
     }
 
     let mut chain_counts: HashMap<&str, usize> = HashMap::new();
@@ -1294,8 +1464,7 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
 
     for pid in &subtree_ids {
         let p = by_id[pid];
-        let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
-        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+        let g = person_gen(p, 0);
         max_gen_reached = max_gen_reached.max(g);
 
         let ct = effective_chain_tier(p);
@@ -1311,17 +1480,15 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
             }
         }
 
-        if !is_living {
-            let mut seen_c: HashSet<String> = HashSet::new();
-            for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
-                if let Some(plid) = p.pointer(ptr).and_then(Value::as_str)
-                    && let Some(c) = place_country.get(plid)
-                {
-                    seen_c.insert(c.clone());
-                }
-            }
+        if !is_living(p) {
+            let seen_c: HashSet<&str> = person_place_ids(p, false)
+                .into_iter()
+                .filter_map(|plid| places.get(plid))
+                .map(|e| e.country.as_str())
+                .filter(|c| !c.is_empty())
+                .collect();
             for c in seen_c {
-                *country_counts.entry(c).or_insert(0) += 1;
+                *country_counts.entry(c.to_owned()).or_insert(0) += 1;
             }
             if let Some(by) = approx_birth_year(p) {
                 if oldest_any.is_none_or(|(y, _)| by < y) {
@@ -1340,7 +1507,6 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
         }
     }
 
-    let places = place_name_map(tree);
     let mini = |p: &Value| {
         json!({
             "id": str_field(p, "id"),
@@ -1388,22 +1554,8 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
         "totalPeopleInSubtree": subtree_ids.len(),
         "ancestorsAboveRoot": subtree_ids.len().saturating_sub(1),
         "maxGenReached": max_gen_reached,
-        "effectiveChainTiers": {
-            "L": chain_counts.get("L").copied().unwrap_or(0),
-            "S": chain_counts.get("S").copied().unwrap_or(0),
-            "A": chain_counts.get("A").copied().unwrap_or(0),
-            "B": chain_counts.get("B").copied().unwrap_or(0),
-            "C": chain_counts.get("C").copied().unwrap_or(0),
-            "D": chain_counts.get("D").copied().unwrap_or(0),
-        },
-        "individualTiers": {
-            "L": local_counts.get("L").copied().unwrap_or(0),
-            "S": local_counts.get("S").copied().unwrap_or(0),
-            "A": local_counts.get("A").copied().unwrap_or(0),
-            "B": local_counts.get("B").copied().unwrap_or(0),
-            "C": local_counts.get("C").copied().unwrap_or(0),
-            "D": local_counts.get("D").copied().unwrap_or(0),
-        },
+        "effectiveChainTiers": tier_counts_json(&chain_counts),
+        "individualTiers": tier_counts_json(&local_counts),
         "oldestAncestor": oldest_any.map(|(_, p)| mini(p)),
         "oldestContinuousS": oldest_s.map(|(_, p)| mini(p)),
         "oldestContinuousAOrBetter": oldest_a.map(|(_, p)| mini(p)),
@@ -1431,10 +1583,7 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
     let mut rows: Vec<(usize, usize, i64, Value)> = Vec::new();
 
     for (pid, p) in &by_id {
-        if !p.get("isDirect").and_then(Value::as_bool).unwrap_or(false) {
-            continue;
-        }
-        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+        if !is_direct(p) || is_living(p) {
             continue;
         }
         if let Some(qf) = quad_filter
@@ -1442,7 +1591,7 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
         {
             continue;
         }
-        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+        let g = person_gen(p, 99);
         if let Some(xg) = max_gen
             && g > xg
         {
@@ -1457,14 +1606,7 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
         // Count all ancestors strictly above `pid` and how many of them have local_rank >= want_rank.
         let mut seen: HashSet<String> = HashSet::new();
         let mut q: VecDeque<String> = VecDeque::new();
-        for pf in ["fatherId", "motherId"] {
-            if let Some(par) = p.get(pf).and_then(Value::as_str)
-                && !par.is_empty()
-                && seen.insert(par.to_owned())
-            {
-                q.push_back(par.to_owned());
-            }
-        }
+        push_parents(p, &mut seen, &mut q);
         let mut total_above = 0usize;
         let mut ready_above = 0usize;
         while let Some(cur) = q.pop_front() {
@@ -1477,21 +1619,10 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
             if cr >= want_rank {
                 ready_above += 1;
             }
-            for pf in ["fatherId", "motherId"] {
-                if let Some(par) = cp.get(pf).and_then(Value::as_str)
-                    && !par.is_empty()
-                    && seen.insert(par.to_owned())
-                {
-                    q.push_back(par.to_owned());
-                }
-            }
+            push_parents(cp, &mut seen, &mut q);
         }
 
-        let scans = p
-            .get("documents")
-            .and_then(Value::as_array)
-            .map(|a| a.len())
-            .unwrap_or(0);
+        let scans = doc_count(p);
         rows.push((
             ready_above,
             total_above,
@@ -1526,26 +1657,6 @@ fn tool_find_bottlenecks(tree: &Value, input: &Value) -> Value {
     })
 }
 
-fn norm_origin(raw: &str) -> &str {
-    match raw {
-        "canadian" | "canadians" => "canada",
-        "italian" | "italians" => "italy",
-        "sicilian" | "sicilians" => "sicily",
-        "calabrian" | "calabrians" => "calabria",
-        "german" | "germans" => "germany",
-        "irish" => "ireland",
-        "scottish" | "scots" => "scotland",
-        "english" => "england",
-        "japanese" => "japan",
-        "chinese" => "china",
-        "jamaican" | "jamaicans" => "jamaica",
-        "bavarian" | "bavarians" => "bavaria",
-        "luxembourgish" => "luxembourg",
-        "american" | "americans" => "usa",
-        other => other,
-    }
-}
-
 fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
     let raw_q = input
         .get("query")
@@ -1554,50 +1665,20 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
         .trim()
         .to_lowercase();
 
-    let mut place_info: HashMap<String, (String, String)> = HashMap::new();
-    if let Some(places) = tree.get("places").and_then(Value::as_array) {
-        for pl in places {
-            if let Some(id) = pl.get("id").and_then(Value::as_str) {
-                let name = str_field(pl, "name").to_owned();
-                let country = str_field(pl, "country").to_owned();
-                place_info.insert(id.to_owned(), (name, country));
-            }
-        }
-    }
-
-    let people = tree
-        .get("people")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let places = places_index(tree);
+    let people = people_slice(tree);
 
     if raw_q.is_empty() {
         let mut by_country: HashMap<String, usize> = HashMap::new();
-        for p in &people {
-            if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
-                continue;
-            }
-            let mut seen_c: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
-                if let Some(pid) = p.pointer(ptr).and_then(Value::as_str)
-                    && let Some((_, c)) = place_info.get(pid)
-                    && !c.is_empty()
-                {
-                    seen_c.insert(c.clone());
-                }
-            }
-            if let Some(wps) = p.get("waypoints").and_then(Value::as_array) {
-                for w in wps {
-                    if let Some(pid) = w.get("placeId").and_then(Value::as_str)
-                        && let Some((_, c)) = place_info.get(pid)
-                        && !c.is_empty()
-                    {
-                        seen_c.insert(c.clone());
-                    }
-                }
-            }
+        for p in people {
+            let seen_c: HashSet<&str> = person_place_ids(p, true)
+                .into_iter()
+                .filter_map(|pid| places.get(pid))
+                .map(|e| e.country.as_str())
+                .filter(|c| !c.is_empty())
+                .collect();
             for c in seen_c {
-                *by_country.entry(c).or_insert(0) += 1;
+                *by_country.entry(c.to_owned()).or_insert(0) += 1;
             }
         }
         let mut rows: Vec<(String, usize)> = by_country.into_iter().collect();
@@ -1607,18 +1688,11 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
         });
     }
 
-    let tokens: Vec<&str> = raw_q
-        .split_whitespace()
-        .filter(|t| !t.is_empty())
-        .map(norm_origin)
-        .collect();
-
+    let tokens = tokenize_normalized(&raw_q);
     let place_matches = |pid: Option<&str>| -> Option<String> {
-        let pid = pid?;
-        let (name, country) = place_info.get(pid)?;
-        let hay = format!("{name} {country}").to_lowercase();
-        if tokens.iter().all(|t| hay.contains(t)) {
-            Some(name.clone())
+        let entry = places.get(pid?)?;
+        if tokens.iter().all(|t| entry.search.contains(t)) {
+            Some(entry.name.clone())
         } else {
             None
         }
@@ -1629,22 +1703,20 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
     let mut matched_people: Vec<(i64, Value)> = Vec::new();
     let mut by_place: HashMap<String, usize> = HashMap::new();
 
-    for p in &people {
-        if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
+    for p in people {
+        if is_living(p) {
             continue;
         }
         let b_match = place_matches(p.pointer("/birth/placeId").and_then(Value::as_str));
         let m_match = place_matches(p.pointer("/marriage/placeId").and_then(Value::as_str));
         let d_match = place_matches(p.pointer("/death/placeId").and_then(Value::as_str));
-        let mut wp_match: Option<String> = None;
-        if let Some(wps) = p.get("waypoints").and_then(Value::as_array) {
-            for w in wps {
-                if let Some(m) = place_matches(w.get("placeId").and_then(Value::as_str)) {
-                    wp_match = Some(m);
-                    break;
-                }
-            }
-        }
+        let wp_match = p
+            .get("waypoints")
+            .and_then(Value::as_array)
+            .and_then(|wps| {
+                wps.iter()
+                    .find_map(|w| place_matches(w.get("placeId").and_then(Value::as_str)))
+            });
         if b_match.is_none() && m_match.is_none() && d_match.is_none() && wp_match.is_none() {
             continue;
         }
@@ -1663,7 +1735,7 @@ fn tool_count_by_origin(tree: &Value, input: &Value) -> Value {
         if !best_place.is_empty() {
             *by_place.entry(best_place.clone()).or_insert(0) += 1;
         }
-        let generation = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
+        let generation = person_gen(p, 99);
         matched_people.push((
             generation,
             json!({
@@ -1704,8 +1776,8 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
     let Some(p) = find_person(tree, pid) else {
         return json!({ "error": format!("no person found with id '{pid}'") });
     };
-    let places = place_name_map(tree);
-    let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+    let places = places_index(tree);
+    let living = is_living(p);
 
     let name_ref = |id_opt: Option<&str>| -> Option<Value> {
         let id = id_opt?;
@@ -1713,25 +1785,20 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
         Some(json!({ "id": id, "name": str_field(rel, "name") }))
     };
 
+    let rel_refs = |field: &str| -> Vec<Value> {
+        p.get(field)
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
+            .unwrap_or_default()
+    };
+
     let father = name_ref(p.get("fatherId").and_then(Value::as_str));
     let mother = name_ref(p.get("motherId").and_then(Value::as_str));
-    let spouses: Vec<Value> = p
-        .get("spouseIds")
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
-        .unwrap_or_default();
-    let siblings: Vec<Value> = p
-        .get("siblingIds")
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
-        .unwrap_or_default();
-    let children: Vec<Value> = p
-        .get("childIds")
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|v| name_ref(v.as_str())).collect())
-        .unwrap_or_default();
+    let spouses = rel_refs("spouseIds");
+    let siblings = rel_refs("siblingIds");
+    let children = rel_refs("childIds");
 
-    if is_living {
+    if living {
         return json!({
             "id": str_field(p, "id"),
             "name": str_field(p, "name"),
@@ -1823,11 +1890,6 @@ fn tool_get_person(tree: &Value, input: &Value) -> Value {
 
 fn tool_get_overview(tree: &Value, input: &Value) -> Value {
     let quad_filter = input.get("quadrant").and_then(Value::as_str);
-    let people = tree
-        .get("people")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
 
     let mut total = 0usize;
     let mut direct = 0usize;
@@ -1840,31 +1902,27 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
     let mut earliest: Option<(i64, String, String)> = None;
     let mut earliest_s: Option<(i64, i64, String, String)> = None;
 
-    for p in &people {
+    for p in people_slice(tree) {
         if let Some(qf) = quad_filter
             && str_field(p, "quadrant") != qf
         {
             continue;
         }
         total += 1;
-        if p.get("isDirect").and_then(Value::as_bool).unwrap_or(false) {
+        if is_direct(p) {
             direct += 1;
         }
-        let is_l = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
+        let is_l = is_living(p);
         if is_l {
             living += 1;
         }
-        let g = p.get("gen").and_then(Value::as_i64).unwrap_or(0);
+        let g = person_gen(p, 0);
         max_gen = max_gen.max(g);
         let c = str_field(p, "confidence");
         *tiers.entry(c).or_insert(0) += 1;
         let ct = effective_chain_tier(p);
         *chain_tiers.entry(ct).or_insert(0) += 1;
-        let dc = p
-            .get("documents")
-            .and_then(Value::as_array)
-            .map(|a| a.len())
-            .unwrap_or(0);
+        let dc = doc_count(p);
         if dc > 0 {
             with_docs += 1;
             total_doc_links += dc;
@@ -1894,22 +1952,8 @@ fn tool_get_overview(tree: &Value, input: &Value) -> Value {
         "directAncestors": direct,
         "livingPeople": living,
         "maxGen": max_gen,
-        "effectiveChainTiers": {
-            "L": chain_tiers.get("L").copied().unwrap_or(0),
-            "S": chain_tiers.get("S").copied().unwrap_or(0),
-            "A": chain_tiers.get("A").copied().unwrap_or(0),
-            "B": chain_tiers.get("B").copied().unwrap_or(0),
-            "C": chain_tiers.get("C").copied().unwrap_or(0),
-            "D": chain_tiers.get("D").copied().unwrap_or(0),
-        },
-        "individualConfidenceTiers": {
-            "L": tiers.get("L").copied().unwrap_or(0),
-            "S": tiers.get("S").copied().unwrap_or(0),
-            "A": tiers.get("A").copied().unwrap_or(0),
-            "B": tiers.get("B").copied().unwrap_or(0),
-            "C": tiers.get("C").copied().unwrap_or(0),
-            "D": tiers.get("D").copied().unwrap_or(0),
-        },
+        "effectiveChainTiers": tier_counts_json(&chain_tiers),
+        "individualConfidenceTiers": tier_counts_json(&tiers),
         "peopleWithArchivedScans": with_docs,
         "archivedScanLinks": total_doc_links,
         "uniqueDocuments": tree.pointer("/meta/uniqueDocuments"),
@@ -1952,43 +1996,41 @@ fn tool_get_open_questions(tree: &Value, input: &Value) -> Value {
     }
 
     let mut leads: Vec<Value> = Vec::new();
-    if let Some(people) = tree.get("people").and_then(Value::as_array) {
-        for p in people {
-            if p.get("isLiving").and_then(Value::as_bool).unwrap_or(false) {
-                continue;
-            }
-            let conf = str_field(p, "confidence");
-            let de_kind = p
-                .pointer("/deadEnd/kind")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let generation = p.get("gen").and_then(Value::as_i64).unwrap_or(99);
-            let interesting = conf == "C"
-                || de_kind == "foia_or_offline"
-                || (generation <= 7 && de_kind == "unindexed_images");
-            if !interesting {
-                continue;
-            }
-            let name = str_field(p, "name");
-            let rel = str_field(p, "relationToArthur");
-            let de_desc = p
-                .pointer("/deadEnd/detail")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let hay = format!("{name} {rel} {de_desc} {}", str_field(p, "quadrant")).to_lowercase();
-            if !q.is_empty() && !hay.contains(&q) {
-                continue;
-            }
-            leads.push(json!({
-                "id": str_field(p, "id"),
-                "name": name,
-                "gen": generation,
-                "relation": rel,
-                "confidence": conf,
-                "deadEndKind": de_kind,
-                "deadEndDetail": de_desc
-            }));
+    for p in people_slice(tree) {
+        if is_living(p) {
+            continue;
         }
+        let conf = str_field(p, "confidence");
+        let de_kind = p
+            .pointer("/deadEnd/kind")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let generation = person_gen(p, 99);
+        let interesting = conf == "C"
+            || de_kind == "foia_or_offline"
+            || (generation <= 7 && de_kind == "unindexed_images");
+        if !interesting {
+            continue;
+        }
+        let name = str_field(p, "name");
+        let rel = str_field(p, "relationToArthur");
+        let de_desc = p
+            .pointer("/deadEnd/detail")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let hay = format!("{name} {rel} {de_desc} {}", str_field(p, "quadrant")).to_lowercase();
+        if !q.is_empty() && !hay.contains(&q) {
+            continue;
+        }
+        leads.push(json!({
+            "id": str_field(p, "id"),
+            "name": name,
+            "gen": generation,
+            "relation": rel,
+            "confidence": conf,
+            "deadEndKind": de_kind,
+            "deadEndDetail": de_desc
+        }));
     }
     leads.sort_by_key(|v| v.get("gen").and_then(Value::as_i64).unwrap_or(99));
     leads.truncate(12);
@@ -2186,21 +2228,15 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
     match action.as_str() {
         "reset" => {
             *action_out = Some(SiteAction {
-                kind: "reset".into(),
-                title: if title_in.is_empty() {
-                    "Reset to full tree".into()
-                } else {
-                    title_in
-                },
                 view: Some("tree".into()),
-                person_ids: None,
-                person_id: None,
-                open_document_index: None,
-                plate: None,
-                year: None,
-                generations: None,
-                quadrants: None,
-                fan_color_mode: None,
+                ..SiteAction::new(
+                    "reset",
+                    if title_in.is_empty() {
+                        "Reset to full tree".into()
+                    } else {
+                        title_in
+                    },
+                )
             });
             json!({ "applied": true, "action": "reset" })
         }
@@ -2214,16 +2250,12 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                 return json!({ "applied": false, "error": format!("person_id '{pid}' not found in tree") });
             };
             let pname = str_field(p, "name").to_owned();
-            let doc_count = p
-                .get("documents")
-                .and_then(Value::as_array)
-                .map(|a| a.len())
-                .unwrap_or(0);
+            // `doc_count` returns 0 for living people, preventing document scan opens on living records.
             let open_doc = input
                 .get("open_document_index")
                 .and_then(Value::as_u64)
                 .map(|i| i as usize)
-                .filter(|&i| i < doc_count);
+                .filter(|&i| i < doc_count(p));
             let title = if !title_in.is_empty() {
                 title_in
             } else if action == "isolate_branch" {
@@ -2234,17 +2266,10 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                 pname.clone()
             };
             *action_out = Some(SiteAction {
-                kind: action.clone(),
-                title: title.clone(),
                 view,
-                person_ids: None,
                 person_id: Some(pid.to_owned()),
                 open_document_index: open_doc,
-                plate: None,
-                year: None,
-                generations: None,
-                quadrants: None,
-                fan_color_mode: None,
+                ..SiteAction::new(action.clone(), title.clone())
             });
             json!({
                 "applied": true,
@@ -2307,26 +2332,18 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                 "Updated view".into()
             };
             *action_out = Some(SiteAction {
-                kind: "navigate".into(),
-                title: title.clone(),
                 view: eff_view,
-                person_ids: None,
-                person_id: None,
-                open_document_index: None,
                 plate,
                 year,
                 generations,
                 quadrants,
                 fan_color_mode,
+                ..SiteAction::new("navigate", title.clone())
             });
             json!({ "applied": true, "action": "navigate", "title": title })
         }
         "filter" => {
-            let people: &[Value] = tree
-                .get("people")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
+            let people = people_slice(tree);
             let valid_ids: HashSet<String> = people
                 .iter()
                 .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_owned))
@@ -2347,175 +2364,23 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
                 }
             }
 
-            // Server-side structured filter across the entire tree (fast, complete, never truncated)
-            let origin_q = input
-                .get("origin")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            let tier_f = input
-                .get("tier")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            let local_tier_f = input
-                .get("local_tier")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            let quad_f = input
-                .get("quadrant")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            let born_before = input.get("born_before").and_then(Value::as_i64);
-            let born_after = input.get("born_after").and_then(Value::as_i64);
-            let has_scans = input.get("has_scans").and_then(Value::as_bool);
-            let dead_end_f = input
-                .get("dead_end_type")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            let text_q = input
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-
-            let has_structured = !origin_q.is_empty()
-                || tier_f.is_some()
-                || local_tier_f.is_some()
-                || quad_f.is_some()
-                || born_before.is_some()
-                || born_after.is_some()
-                || has_scans.is_some()
-                || dead_end_f.is_some()
-                || !text_q.is_empty();
-
-            if has_structured {
-                let mut place_info: HashMap<String, String> = HashMap::new();
-                if let Some(places) = tree.get("places").and_then(Value::as_array) {
-                    for pl in places {
-                        if let Some(id) = pl.get("id").and_then(Value::as_str) {
-                            let hay =
-                                format!("{} {}", str_field(pl, "name"), str_field(pl, "country"))
-                                    .to_lowercase();
-                            place_info.insert(id.to_owned(), hay);
-                        }
-                    }
-                }
-                let origin_tokens: Vec<&str> = origin_q
-                    .split_whitespace()
-                    .filter(|t| !t.is_empty())
-                    .map(norm_origin)
-                    .collect();
-                let text_tokens: Vec<&str> = text_q.split_whitespace().collect();
+            // Server-side structured filter across the entire tree, sharing `PersonFilter`
+            // with `tool_search_people` so living-person privacy is enforced identically.
+            let filter = PersonFilter::from_input(input);
+            if filter.has_any_criteria() {
+                let places = places_index(tree);
+                let origin_tokens = tokenize_normalized(&filter.origin);
+                let text_tokens = tokenize_normalized(&filter.query);
 
                 for p in people {
                     let pid = str_field(p, "id");
                     if pid.is_empty() {
                         continue;
                     }
-                    let is_living = p.get("isLiving").and_then(Value::as_bool).unwrap_or(false);
-                    if let Some(qf) = quad_f
-                        && str_field(p, "quadrant") != qf
+                    if match_person_filter(p, &filter, &text_tokens, &origin_tokens, &places)
+                        .is_some()
+                        && seen.insert(pid.to_owned())
                     {
-                        continue;
-                    }
-                    if let Some(tf) = tier_f
-                        && effective_chain_tier(p) != tf
-                    {
-                        continue;
-                    }
-                    if let Some(ltf) = local_tier_f
-                        && str_field(p, "confidence") != ltf
-                    {
-                        continue;
-                    }
-                    if born_before.is_some() || born_after.is_some() {
-                        let Some(by) = approx_birth_year(p) else {
-                            continue;
-                        };
-                        if let Some(bb) = born_before
-                            && by > bb
-                        {
-                            continue;
-                        }
-                        if let Some(ba) = born_after
-                            && by < ba
-                        {
-                            continue;
-                        }
-                    }
-                    if let Some(hs) = has_scans {
-                        let cnt = p
-                            .get("documents")
-                            .and_then(Value::as_array)
-                            .map(|a| a.len())
-                            .unwrap_or(0);
-                        if hs != (cnt > 0) {
-                            continue;
-                        }
-                    }
-                    if let Some(de) = dead_end_f
-                        && p.pointer("/deadEnd/type").and_then(Value::as_str) != Some(de)
-                    {
-                        continue;
-                    }
-                    if !origin_tokens.is_empty() {
-                        if is_living {
-                            continue;
-                        }
-                        let mut place_hit = false;
-                        for ptr in ["/birth/placeId", "/marriage/placeId", "/death/placeId"] {
-                            if let Some(plid) = p.pointer(ptr).and_then(Value::as_str)
-                                && let Some(hay) = place_info.get(plid)
-                                && origin_tokens.iter().all(|t| hay.contains(t))
-                            {
-                                place_hit = true;
-                                break;
-                            }
-                        }
-                        if !place_hit
-                            && let Some(wps) = p.get("waypoints").and_then(Value::as_array)
-                        {
-                            for w in wps {
-                                if let Some(plid) = w.get("placeId").and_then(Value::as_str)
-                                    && let Some(hay) = place_info.get(plid)
-                                    && origin_tokens.iter().all(|t| hay.contains(t))
-                                {
-                                    place_hit = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if !place_hit {
-                            continue;
-                        }
-                    }
-                    if !text_tokens.is_empty() {
-                        let bpl = if is_living {
-                            ""
-                        } else {
-                            p.pointer("/birth/placeId")
-                                .and_then(Value::as_str)
-                                .and_then(|id| place_info.get(id))
-                                .map(String::as_str)
-                                .unwrap_or("")
-                        };
-                        let bio = if is_living { "" } else { str_field(p, "bio") };
-                        let hay = format!(
-                            "{} {} {} {} {}",
-                            str_field(p, "name"),
-                            str_field(p, "maidenName"),
-                            str_field(p, "relationToArthur"),
-                            bpl,
-                            bio
-                        )
-                        .to_lowercase();
-                        if !text_tokens.iter().all(|t| hay.contains(t)) {
-                            continue;
-                        }
-                    }
-                    if seen.insert(pid.to_owned()) {
                         matched_ids.push(pid.to_owned());
                     }
                 }
@@ -2532,16 +2397,16 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
             let count = matched_ids.len();
             let base_title = if !title_in.is_empty() {
                 title_in
-            } else if !origin_q.is_empty() {
-                let mut chars = origin_q.chars();
+            } else if !filter.origin.is_empty() {
+                let mut chars = filter.origin.chars();
                 let cap = match chars.next() {
                     Some(c) => c.to_uppercase().to_string() + chars.as_str(),
-                    None => origin_q.clone(),
+                    None => filter.origin.clone(),
                 };
                 format!("{cap} ancestors")
-            } else if let Some(tf) = tier_f {
+            } else if let Some(tf) = filter.tier {
                 format!("Tier {tf} ancestors")
-            } else if let Some(bb) = born_before {
+            } else if let Some(bb) = filter.born_before {
                 format!("Born before {bb}")
             } else {
                 "Filtered ancestors".into()
@@ -2553,17 +2418,9 @@ fn tool_control_atlas(tree: &Value, input: &Value, action_out: &mut Option<SiteA
             };
 
             *action_out = Some(SiteAction {
-                kind: "filter".into(),
-                title: title.clone(),
                 view: view.or_else(|| Some("tree".into())),
                 person_ids: Some(matched_ids),
-                person_id: None,
-                open_document_index: None,
-                plate: None,
-                year: None,
-                generations: None,
-                quadrants: None,
-                fan_color_mode: None,
+                ..SiteAction::new("filter", title.clone())
             });
             json!({
                 "applied": true,
@@ -2799,5 +2656,87 @@ mod tests {
         assert_eq!(a3.plate, Some(4));
         assert_eq!(a3.year, Some(1850));
         assert_eq!(a3.view.as_deref(), Some("map"));
+    }
+
+    #[test]
+    fn search_and_control_atlas_enforce_identical_living_privacy() {
+        let mut tree = sample_tree();
+        // Give the living person private birth/marriage/death/waypoint places, scans,
+        // a deadEnd, and a non-L confidence field to verify neither tool leaks them.
+        tree["places"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "portsmouth_us", "name": "Portsmouth, NH", "country": "USA" }));
+        tree["people"][0]["birth"]["placeId"] = json!("portsmouth_us");
+        tree["people"][0]["marriage"] = json!({ "year": 2018, "placeId": "portsmouth_us" });
+        tree["people"][0]["death"] = json!({ "year": 2099, "placeId": "nagasaki_jp" });
+        tree["people"][0]["waypoints"] = json!([{ "placeId": "portsmouth_us" }]);
+        tree["people"][0]["documents"] = json!([{ "label": "Private living doc" }]);
+        tree["people"][0]["deadEnd"] = json!({ "kind": "foia_or_offline" });
+
+        let private_probes = [
+            json!({ "query": "Secret" }),
+            json!({ "query": "Portsmouth" }),
+            json!({ "query": "1990" }),
+            json!({ "born_after": 1980 }),
+            json!({ "born_before": 2000 }),
+            json!({ "has_scans": true }),
+            json!({ "dead_end_type": "foia_or_offline" }),
+            json!({ "tier": "A" }),
+            json!({ "local_tier": "A" }),
+        ];
+
+        for probe in &private_probes {
+            let search = tool_search_people(&tree, probe);
+            let search_ids: Vec<&str> = search["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|m| m.get("id").and_then(Value::as_str))
+                .collect();
+            assert!(
+                !search_ids.contains(&"living_parent"),
+                "tool_search_people leaked living person for probe {probe}"
+            );
+
+            let mut atlas_in = probe.clone();
+            atlas_in["action"] = json!("filter");
+            let mut act = None;
+            let _ = tool_control_atlas(&tree, &atlas_in, &mut act);
+            let atlas_ids: Vec<String> = act.and_then(|a| a.person_ids).unwrap_or_default();
+            assert!(
+                !atlas_ids.iter().any(|id| id == "living_parent"),
+                "tool_control_atlas leaked living person for probe {probe}"
+            );
+            assert_eq!(
+                search_ids,
+                atlas_ids.iter().map(String::as_str).collect::<Vec<_>>(),
+                "tool_search_people and tool_control_atlas diverged on probe {probe}"
+            );
+        }
+
+        // Public identity fields remain findable identically in both tools.
+        let search_pub = tool_search_people(&tree, &json!({ "query": "Dylan" }));
+        assert_eq!(search_pub["matches"][0]["id"], "living_parent");
+        assert_eq!(search_pub["matches"][0]["chainTier"], "L");
+        let mut act_pub = None;
+        let atlas_pub = tool_control_atlas(
+            &tree,
+            &json!({ "action": "filter", "query": "Dylan" }),
+            &mut act_pub,
+        );
+        assert_eq!(atlas_pub["applied"], true);
+        assert_eq!(act_pub.unwrap().person_ids.unwrap(), vec!["living_parent"]);
+
+        // focus_person refuses to open document scans on a living person.
+        let mut focus_act = None;
+        let focus = tool_control_atlas(
+            &tree,
+            &json!({ "action": "focus_person", "person_id": "living_parent", "open_document_index": 0 }),
+            &mut focus_act,
+        );
+        assert_eq!(focus["applied"], true);
+        assert!(focus["openedDocumentIndex"].is_null());
+        assert_eq!(focus_act.unwrap().open_document_index, None);
     }
 }

@@ -18,7 +18,7 @@ PanelWindow {
 
     function dispatch(luaDispatcher: string): void {
         Hyprland.dispatch(luaDispatcher);
-        ViewMenuService.close();
+        BarModeService.closeIf("view");
     }
 
     function toggleFloatAll(): void {
@@ -40,7 +40,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: menu.implicitHeight + 10
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: ViewMenuService.isOpen(screenName)
+    visible: BarModeService.isOpen("view", screenName)
 
     anchors {
         top: true
@@ -61,15 +61,15 @@ PanelWindow {
         if (visible) {
             if (anchorWindow)
                 popupLeft = Math.round(anchorWindow.itemPosition(anchorItem).x);
-        } else if (ViewMenuService.isOpen(screenName)) {
-            ViewMenuService.close();
+        } else if (BarModeService.isOpen("view", screenName)) {
+            BarModeService.closeIf("view");
         }
     }
 
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: ViewMenuService.close()
+        onActivated: BarModeService.closeIf("view")
     }
 
     HyprlandFocusGrab {
@@ -77,7 +77,7 @@ PanelWindow {
         windows: root.anchorWindow
             ? [root, root.layoutWindow, root.anchorWindow]
             : [root, root.layoutWindow]
-        onCleared: ViewMenuService.close()
+        onCleared: BarModeService.closeIf("view")
     }
 
     PopupSurface {
@@ -95,7 +95,7 @@ PanelWindow {
             MenuItem {
                 width: parent.width
                 label: "Float All"
-                onHoveredChanged: if (hovered) ViewMenuService.hideLayout()
+                onHoveredChanged: if (hovered) BarModeService.hideSubMode("view")
                 onActivated: root.toggleFloatAll()
             }
 
@@ -105,8 +105,8 @@ PanelWindow {
                 width: parent.width
                 label: "Layout"
                 detail: "›"
-                onHoveredChanged: if (hovered) ViewMenuService.showLayout(root.screenName)
-                onActivated: ViewMenuService.showLayout(root.screenName)
+                onHoveredChanged: if (hovered) BarModeService.showSubMode("view", "layout", root.screenName)
+                onActivated: BarModeService.showSubMode("view", "layout", root.screenName)
             }
 
             Rectangle {
@@ -118,14 +118,14 @@ PanelWindow {
             MenuItem {
                 width: parent.width
                 label: "Overview"
-                onHoveredChanged: if (hovered) ViewMenuService.hideLayout()
-                onActivated: ViewMenuService.close()
+                onHoveredChanged: if (hovered) BarModeService.hideSubMode("view")
+                onActivated: BarModeService.closeIf("view")
             }
 
             MenuItem {
                 width: parent.width
                 label: "Magic Workspace"
-                onHoveredChanged: if (hovered) ViewMenuService.hideLayout()
+                onHoveredChanged: if (hovered) BarModeService.hideSubMode("view")
                 onActivated: root.dispatch(
                     "hl.dsp.workspace.toggle_special('magic')")
             }

@@ -14,7 +14,6 @@ QtObject {
     property var usage: ({})
     property bool historyLoaded: false
     property var pendingWindowActions: []
-    property string screenName: ""
 
     property Connections hyprlandEvents: Connections {
         target: Hyprland
@@ -147,27 +146,6 @@ QtObject {
             .slice(0, Math.max(1, limit));
     }
 
-    function open(targetScreen: string): void {
-        screenName = targetScreen;
-    }
-
-    function toggle(targetScreen: string): void {
-        if (screenName === targetScreen) {
-            BarModeService.close();
-            close();
-        } else {
-            open(targetScreen);
-        }
-    }
-
-    function close(): void {
-        screenName = "";
-    }
-
-    function isOpen(targetScreen: string): bool {
-        return screenName === targetScreen;
-    }
-
     function normalizeClass(value): string {
         return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
     }
@@ -256,7 +234,7 @@ QtObject {
         };
         usage = nextUsage;
         saveHistory();
-        close();
+        BarModeService.closeIf("find");
         launchCommand(command, mode || "normal", app.workingDirectory,
             app.startupClass);
     }

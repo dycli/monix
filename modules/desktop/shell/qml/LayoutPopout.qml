@@ -16,14 +16,14 @@ PanelWindow {
     function setLayout(layout: string): void {
         Hyprland.dispatch("function() hl.config({ general = { layout = "
             + JSON.stringify(layout) + " } }) end");
-        ViewMenuService.close();
+        BarModeService.closeIf("view");
     }
 
     color: "transparent"
     implicitWidth: 250
     implicitHeight: menu.implicitHeight + 10
     screen: targetScreen
-    visible: ViewMenuService.isOpen(screenName) && ViewMenuService.layoutOpen
+    visible: BarModeService.isSubModeOpen("view", "layout", screenName)
 
     anchors {
         top: true
@@ -43,7 +43,7 @@ PanelWindow {
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: ViewMenuService.close()
+        onActivated: BarModeService.closeIf("view")
     }
 
     PopupSurface {
