@@ -370,6 +370,13 @@ async fn manual(State(app): State<Arc<App>>, Json(m): Json<money::Manual>) -> Re
     .await
 }
 
+async fn loan(State(app): State<Arc<App>>, Json(l): Json<money::Loan>) -> Response {
+    write(app, move |c| {
+        money::loan(c, &l).map(|id| json!({ "id": id }))
+    })
+    .await
+}
+
 #[derive(Deserialize)]
 struct NotRecurring {
     merchant: String,
@@ -675,6 +682,7 @@ async fn main() {
         .route("/api/budget", put(budget))
         .route("/api/budget/line", post(budget_line))
         .route("/api/manual", post(manual))
+        .route("/api/loan", post(loan))
         .route("/api/recurring", post(not_recurring))
         .route("/api/link", post(link))
         .route("/api/linked", post(linked))

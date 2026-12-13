@@ -124,6 +124,27 @@ CREATE TABLE IF NOT EXISTS budget (
     renews TEXT,
     rank INTEGER NOT NULL
 );
+-- Tracked loans and promotional balance transfers. Separate from `accounts`
+-- so a balance transfer sitting on a linked card or manual loan never counts
+-- twice in net worth; `account_id` links them when one exists.
+CREATE TABLE IF NOT EXISTS loans (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    lender TEXT,
+    account_id TEXT,
+    balance REAL,
+    original REAL,
+    apr REAL,
+    promo_ends TEXT,
+    revert_apr REAL,
+    minimum REAL,
+    due_day INTEGER,
+    fee REAL,
+    opened TEXT,
+    notes TEXT,
+    updated TEXT NOT NULL DEFAULT (datetime('now'))
+);
 DROP VIEW IF EXISTS ledger;
 CREATE VIEW ledger AS
 SELECT t.transaction_id, t.account_id, t.date, t.name,
@@ -302,6 +323,11 @@ pub fn manual(c: &Connection, m: &Manual) -> Result<String, String> {
                 return Err(format!("no hand-kept account {id}"));
             }
             if m.remove {
+                t.execute(
+                    "UPDATE loans SET account_id = NULL WHERE account_id = ?1",
+                    params![id],
+                )
+                .map_err(e)?;
                 t.execute("DELETE FROM balances WHERE account_id = ?1", params![id])
                     .map_err(e)?;
                 t.execute("DELETE FROM accounts WHERE account_id = ?1", params![id])
@@ -364,6 +390,318 @@ pub fn manual(c: &Connection, m: &Manual) -> Result<String, String> {
     .map_err(e)?;
     t.commit().map_err(e)?;
     Ok(id)
+}
+
+const LOAN_KINDS: &[&str] = &[
+    "balance_transfer",
+    "auto",
+    "mortgage",
+    "student",
+    "personal",
+    "other",
+];
+
+fn patch_val<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(d).map(Some)
+}
+
+fn patch_text<'de, D>(d: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Option<String> = serde::Deserialize::deserialize(d)?;
+    Ok(Some(raw.and_then(|s| {
+        let t = s.trim();
+        (!t.is_empty()).then(|| t.to_owned())
+    })))
+}
+
+fn is_year_month(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7
+        && b[4] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || c.is_ascii_digit())
+        && (1..=12).contains(&s[5..7].parse::<u32>().unwrap_or(0))
+}
+
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && (1..=12).contains(&s[5..7].parse::<u32>().unwrap_or(0))
+        && (1..=31).contains(&s[8..10].parse::<u32>().unwrap_or(0))
+}
+
+fn valid_loan_date(s: &str, field: &str) -> Result<(), String> {
+    if is_year_month(s) || is_iso_date(s) {
+        Ok(())
+    } else {
+        Err(format!("{field} is YYYY-MM or YYYY-MM-DD"))
+    }
+}
+
+/// A loan or promotional balance transfer tracked on the Loans tab.
+#[derive(serde::Deserialize, Default)]
+pub struct Loan {
+    /// Left out to add one; given to change or remove it.
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// balance_transfer, auto, mortgage, student, personal or other.
+    pub kind: Option<String>,
+    #[serde(default, deserialize_with = "patch_text")]
+    pub lender: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch_text")]
+    pub account_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub balance: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub original: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub apr: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_text")]
+    pub promo_ends: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub revert_apr: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub minimum: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub due_day: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "patch_val")]
+    pub fee: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "patch_text")]
+    pub opened: Option<Option<String>>,
+    #[serde(default, deserialize_with = "patch_text")]
+    pub notes: Option<Option<String>>,
+    #[serde(default)]
+    pub remove: bool,
+}
+
+fn validate_loan(c: &Connection, l: &Loan) -> Result<(), String> {
+    if let Some(k) = l.kind.as_deref()
+        && !LOAN_KINDS.contains(&k)
+    {
+        return Err(format!("kind is {}, not {k}", LOAN_KINDS.join(", ")));
+    }
+    if let Some(Some(d)) = l.due_day
+        && !(1..=31).contains(&d)
+    {
+        return Err("due_day is between 1 and 31".into());
+    }
+    if let Some(Some(d)) = l.promo_ends.as_ref() {
+        valid_loan_date(d, "promo_ends")?;
+    }
+    if let Some(Some(d)) = l.opened.as_ref() {
+        valid_loan_date(d, "opened")?;
+    }
+    if let Some(Some(acct)) = l.account_id.as_ref() {
+        let ok = c
+            .query_row(
+                "SELECT 1 FROM accounts WHERE account_id = ?1",
+                params![acct],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if ok.is_none() {
+            return Err(format!("no account {acct}"));
+        }
+    }
+    Ok(())
+}
+
+struct LoanRow {
+    name: String,
+    kind: String,
+    lender: Option<String>,
+    account_id: Option<String>,
+    balance: Option<f64>,
+    original: Option<f64>,
+    apr: Option<f64>,
+    promo_ends: Option<String>,
+    revert_apr: Option<f64>,
+    minimum: Option<f64>,
+    due_day: Option<i64>,
+    fee: Option<f64>,
+    opened: Option<String>,
+    notes: Option<String>,
+}
+
+/// Adds, changes or removes a tracked loan or balance transfer; answers its id.
+pub fn loan(c: &Connection, l: &Loan) -> Result<String, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let t = c.unchecked_transaction().map_err(e)?;
+    let id = match l.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => {
+            let cur: Option<LoanRow> = t
+                .query_row(
+                    "SELECT name, kind, lender, account_id, balance, original, apr, promo_ends,
+                     revert_apr, minimum, due_day, fee, opened, notes
+                     FROM loans WHERE id = ?1",
+                    params![id],
+                    |r| {
+                        Ok(LoanRow {
+                            name: r.get(0)?,
+                            kind: r.get(1)?,
+                            lender: r.get(2)?,
+                            account_id: r.get(3)?,
+                            balance: r.get(4)?,
+                            original: r.get(5)?,
+                            apr: r.get(6)?,
+                            promo_ends: r.get(7)?,
+                            revert_apr: r.get(8)?,
+                            minimum: r.get(9)?,
+                            due_day: r.get(10)?,
+                            fee: r.get(11)?,
+                            opened: r.get(12)?,
+                            notes: r.get(13)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(e)?;
+            let Some(cur) = cur else {
+                return Err(format!("no loan {id}"));
+            };
+            if l.remove {
+                t.execute("DELETE FROM loans WHERE id = ?1", params![id])
+                    .map_err(e)?;
+                t.commit().map_err(e)?;
+                return Ok(id.to_owned());
+            }
+            validate_loan(&t, l)?;
+            let name = match l.name.as_deref() {
+                Some(n) if !n.trim().is_empty() => n.trim().to_owned(),
+                Some(_) => return Err("name cannot be empty".into()),
+                None => cur.name,
+            };
+            let kind = l.kind.clone().unwrap_or(cur.kind);
+            let lender = l.lender.clone().unwrap_or(cur.lender);
+            let account_id = l.account_id.clone().unwrap_or(cur.account_id);
+            let balance = l.balance.unwrap_or(cur.balance);
+            let original = l.original.unwrap_or(cur.original);
+            let apr = l.apr.unwrap_or(cur.apr);
+            let promo_ends = l.promo_ends.clone().unwrap_or(cur.promo_ends);
+            let revert_apr = l.revert_apr.unwrap_or(cur.revert_apr);
+            let minimum = l.minimum.unwrap_or(cur.minimum);
+            let due_day = l.due_day.unwrap_or(cur.due_day);
+            let fee = l.fee.unwrap_or(cur.fee);
+            let opened = l.opened.clone().unwrap_or(cur.opened);
+            let notes = l.notes.clone().unwrap_or(cur.notes);
+            t.execute(
+                "UPDATE loans SET name = ?2, kind = ?3, lender = ?4, account_id = ?5,
+                 balance = ?6, original = ?7, apr = ?8, promo_ends = ?9, revert_apr = ?10,
+                 minimum = ?11, due_day = ?12, fee = ?13, opened = ?14, notes = ?15,
+                 updated = datetime('now') WHERE id = ?1",
+                params![
+                    id, name, kind, lender, account_id, balance, original, apr, promo_ends,
+                    revert_apr, minimum, due_day, fee, opened, notes
+                ],
+            )
+            .map_err(e)?;
+            id.to_owned()
+        }
+        None => {
+            if l.remove {
+                return Err("remove needs id".into());
+            }
+            validate_loan(&t, l)?;
+            let Some(name) = l.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+                return Err("a new loan needs name and kind".into());
+            };
+            let Some(kind) = l.kind.as_deref() else {
+                return Err("a new loan needs name and kind".into());
+            };
+            let n: i64 = t
+                .query_row("SELECT count(*) FROM loans", [], |r| r.get(0))
+                .map_err(e)?;
+            let id = (n + 1..)
+                .map(|i| format!("loan-{i}"))
+                .find(|id| {
+                    t.query_row("SELECT 1 FROM loans WHERE id = ?1", params![id], |_| Ok(()))
+                        .optional()
+                        .is_ok_and(|x| x.is_none())
+                })
+                .unwrap();
+            t.execute(
+                "INSERT INTO loans (id, name, kind, lender, account_id, balance, original, apr,
+                 promo_ends, revert_apr, minimum, due_day, fee, opened, notes, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, datetime('now'))",
+                params![
+                    id,
+                    name,
+                    kind,
+                    l.lender.clone().flatten(),
+                    l.account_id.clone().flatten(),
+                    l.balance.flatten(),
+                    l.original.flatten(),
+                    l.apr.flatten(),
+                    l.promo_ends.clone().flatten(),
+                    l.revert_apr.flatten(),
+                    l.minimum.flatten(),
+                    l.due_day.flatten(),
+                    l.fee.flatten(),
+                    l.opened.clone().flatten(),
+                    l.notes.clone().flatten(),
+                ],
+            )
+            .map_err(e)?;
+            id
+        }
+    };
+    t.commit().map_err(e)?;
+    Ok(id)
+}
+
+/// Every tracked loan and balance transfer, promo-ending soonest first.
+pub fn loans(c: &Connection) -> Result<Vec<Value>, String> {
+    rows(
+        c,
+        "SELECT l.id, l.name, l.kind, l.lender, l.account_id,
+                coalesce(l.balance, a.current), l.balance, a.current, a.name, a.mask,
+                l.original, l.apr, l.promo_ends, l.revert_apr, l.minimum, l.due_day,
+                l.fee, l.opened, l.notes, l.updated
+         FROM loans l
+         LEFT JOIN accounts a ON a.account_id = l.account_id
+         ORDER BY CASE WHEN l.kind = 'balance_transfer' THEN 0 ELSE 1 END,
+                  CASE WHEN l.promo_ends IS NULL THEN 1 ELSE 0 END,
+                  l.promo_ends ASC,
+                  coalesce(l.balance, a.current, 0) DESC",
+        &[],
+        |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "kind": r.get::<_, String>(2)?,
+                "lender": r.get::<_, Option<String>>(3)?,
+                "account_id": r.get::<_, Option<String>>(4)?,
+                "balance": r.get::<_, Option<f64>>(5)?,
+                "own_balance": r.get::<_, Option<f64>>(6)?,
+                "account_balance": r.get::<_, Option<f64>>(7)?,
+                "account_name": r.get::<_, Option<String>>(8)?,
+                "account_mask": r.get::<_, Option<String>>(9)?,
+                "original": r.get::<_, Option<f64>>(10)?,
+                "apr": r.get::<_, Option<f64>>(11)?,
+                "promo_ends": r.get::<_, Option<String>>(12)?,
+                "revert_apr": r.get::<_, Option<f64>>(13)?,
+                "minimum": r.get::<_, Option<f64>>(14)?,
+                "due_day": r.get::<_, Option<i64>>(15)?,
+                "fee": r.get::<_, Option<f64>>(16)?,
+                "opened": r.get::<_, Option<String>>(17)?,
+                "notes": r.get::<_, Option<String>>(18)?,
+                "updated": r.get::<_, String>(19)?,
+            }))
+        },
+    )
 }
 
 /// Marks a recurring find as not a bill (or a bill again). No account
@@ -719,6 +1057,7 @@ pub fn page(c: &Connection, month: &str) -> Result<Value, String> {
         "budget": budget,
         "flows": flows,
         "fees": fees,
+        "loans": loans(c)?,
         "recurring": recurring(c)?,
     }))
 }
@@ -1246,5 +1585,143 @@ mod tests {
             .iter()
             .map(|x| x["monthly"].as_f64().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn loans_and_balance_transfers_link_patch_and_unlink() {
+        let dir = std::env::temp_dir().join(format!("money-loans-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = Store::prepare(&dir).unwrap();
+        let c = &s.finance;
+
+        let acct = super::manual(
+            c,
+            &super::Manual {
+                id: None,
+                name: Some("BoA balance transfer".into()),
+                kind: Some("loan".into()),
+                balance: Some(15000.0),
+                remove: false,
+            },
+        )
+        .unwrap();
+
+        let id = super::loan(
+            c,
+            &super::Loan {
+                name: Some("BoA Customized Cash".into()),
+                kind: Some("balance_transfer".into()),
+                lender: Some(Some("Bank of America".into())),
+                account_id: Some(Some(acct.clone())),
+                apr: Some(Some(0.0)),
+                promo_ends: Some(Some("2027-06".into())),
+                revert_apr: Some(Some(24.99)),
+                minimum: Some(Some(163.0)),
+                due_day: Some(Some(10)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(id, "loan-1");
+
+        // Falls back to the linked account's balance when own balance is unset.
+        let list = super::loans(c).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["balance"], 15000.0);
+        assert_eq!(list[0]["own_balance"], serde_json::Value::Null);
+        assert_eq!(list[0]["promo_ends"], "2027-06");
+
+        // Partial update keeps unspecified fields and clears explicitly null ones.
+        super::loan(
+            c,
+            &super::Loan {
+                id: Some(id.clone()),
+                balance: Some(Some(15441.65)),
+                notes: Some(Some("Card ending 9877".into())),
+                revert_apr: Some(None),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let list = super::loans(c).unwrap();
+        assert_eq!(list[0]["balance"], 15441.65);
+        assert_eq!(list[0]["promo_ends"], "2027-06");
+        assert_eq!(list[0]["revert_apr"], serde_json::Value::Null);
+        assert_eq!(list[0]["notes"], "Card ending 9877");
+
+        // Validation catches bad kind, bad dates, bad due_day, missing account.
+        assert!(
+            super::loan(
+                c,
+                &super::Loan {
+                    name: Some("Bad".into()),
+                    kind: Some("shark".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            super::loan(
+                c,
+                &super::Loan {
+                    id: Some(id.clone()),
+                    due_day: Some(Some(35)),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            super::loan(
+                c,
+                &super::Loan {
+                    id: Some(id.clone()),
+                    promo_ends: Some(Some("October 2027".into())),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            super::loan(
+                c,
+                &super::Loan {
+                    id: Some(id.clone()),
+                    account_id: Some(Some("no-such-acct".into())),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+
+        // Removing the linked manual account unlinks the loan rather than deleting it.
+        super::manual(
+            c,
+            &super::Manual {
+                id: Some(acct),
+                name: None,
+                kind: None,
+                balance: None,
+                remove: true,
+            },
+        )
+        .unwrap();
+        let list = super::loans(c).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["account_id"], serde_json::Value::Null);
+
+        // Removing the loan deletes it.
+        super::loan(
+            c,
+            &super::Loan {
+                id: Some(id),
+                remove: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(super::loans(c).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

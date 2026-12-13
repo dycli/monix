@@ -276,6 +276,11 @@ impl Store {
             )
             .map_err(e)?;
         }
+        t.execute(
+            &format!("UPDATE loans SET account_id = NULL WHERE account_id IN {mine}"),
+            params![item],
+        )
+        .map_err(e)?;
         t.execute("DELETE FROM accounts WHERE item_id = ?1", params![item])
             .map_err(e)?;
         t.execute("DELETE FROM items WHERE item_id = ?1", params![item])
