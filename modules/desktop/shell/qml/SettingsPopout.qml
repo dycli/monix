@@ -33,15 +33,15 @@ PanelWindow {
     }
 
     function ensureSection(): void {
-        if (!sections.some(section => section.key === SettingsPanelService.section))
-            SettingsPanelService.section = sections.length > 0 ? sections[0].key : "sound";
+        if (!sections.some(section => section.key === BarModeService.settingsSection))
+            BarModeService.settingsSection = sections.length > 0 ? sections[0].key : "sound";
     }
 
     color: "transparent"
     implicitWidth: 512
     implicitHeight: Math.min(680, maximumHeight)
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: SettingsPanelService.isOpen(screenName)
+    visible: BarModeService.isOpen("settings", screenName)
 
     anchors {
         top: true
@@ -59,8 +59,8 @@ PanelWindow {
     onVisibleChanged: {
         if (visible)
             ensureSection();
-        else if (SettingsPanelService.isOpen(screenName))
-            SettingsPanelService.close();
+        else if (BarModeService.isOpen("settings", screenName))
+            BarModeService.closeIf("settings");
     }
 
     onSectionsChanged: ensureSection()
@@ -68,13 +68,13 @@ PanelWindow {
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: SettingsPanelService.close()
+        onActivated: BarModeService.closeIf("settings")
     }
 
     HyprlandFocusGrab {
         active: root.visible
         windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
-        onCleared: SettingsPanelService.close()
+        onCleared: BarModeService.closeIf("settings")
     }
 
     PopupSurface {
@@ -126,7 +126,7 @@ PanelWindow {
                         anchors.fill: parent
                         anchors.margins: -8
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: SettingsPanelService.close()
+                        onClicked: BarModeService.closeIf("settings")
                     }
                 }
             }
@@ -161,10 +161,10 @@ PanelWindow {
                                 required property var modelData
 
                                 width: navigation.width
-                                active: SettingsPanelService.section === modelData.key
+                                active: BarModeService.settingsSection === modelData.key
                                 icon: modelData.icon
                                 label: modelData.label
-                                onActivated: SettingsPanelService.section = modelData.key
+                                onActivated: BarModeService.settingsSection = modelData.key
                             }
                         }
                     }
@@ -205,7 +205,7 @@ PanelWindow {
                         height: item ? item.implicitHeight : 0
                         onSourceComponentChanged: pageScroll.contentY = 0
                         sourceComponent: {
-                            switch (SettingsPanelService.section) {
+                            switch (BarModeService.settingsSection) {
                             case "network": return networkPage;
                             case "bluetooth": return bluetoothPage;
                             case "sound": return soundPage;
@@ -226,7 +226,7 @@ PanelWindow {
 
         SettingsNetworkSection {
             width: pageLoader.width
-            panelVisible: root.visible && SettingsPanelService.section === "network"
+            panelVisible: root.visible && BarModeService.settingsSection === "network"
         }
     }
 
@@ -235,7 +235,7 @@ PanelWindow {
 
         SettingsBluetoothSection {
             width: pageLoader.width
-            panelVisible: root.visible && SettingsPanelService.section === "bluetooth"
+            panelVisible: root.visible && BarModeService.settingsSection === "bluetooth"
         }
     }
 
@@ -252,7 +252,7 @@ PanelWindow {
 
         SettingsDisplaySection {
             width: pageLoader.width
-            panelVisible: root.visible && SettingsPanelService.section === "display"
+            panelVisible: root.visible && BarModeService.settingsSection === "display"
         }
     }
 

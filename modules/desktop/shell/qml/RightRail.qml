@@ -17,10 +17,10 @@ Item {
     readonly property bool ownsMode: BarModeService.isActive(screenName)
     readonly property string transientMode: BarModeService.transientFor(screenName)
     readonly property bool transientVisible: BarModeService.transientVisibleFor(screenName)
-    readonly property bool settingsOpen: SettingsPanelService.isOpen(screenName)
+    readonly property bool settingsOpen: BarModeService.isOpen("settings", screenName)
     readonly property bool lowBatteryOpen: PowerService.hasBattery
         && PowerService.percentage <= 15 && !PowerService.charging
-    readonly property bool detailVisible: ownsMode && BarModeService.activeMode === "session"
+    readonly property bool detailVisible: ownsMode
     // A flash alone shows just the flashed control. transientMode outlives
     // transientVisible by the close animation, so the popout keeps its one
     // control while it slides away.
@@ -29,7 +29,7 @@ Item {
     // Low battery alone shows just the battery, like a flash would.
     readonly property bool batteryOnly: lowBatteryOpen && !hoverOpen && !settingsOpen
         && transientMode === ""
-    readonly property bool popoutVisible: !detailVisible && BarModeService.activeMode === ""
+    readonly property bool popoutVisible: !detailVisible && !BarModeService.barModeActive
         && (hoverOpen || transientVisible || settingsOpen || lowBatteryOpen)
     readonly property real mediaLead: media.visible ? media.width + gap : 0
     readonly property real trayLead: tray.width > 0 ? tray.width + gap : 0
@@ -54,15 +54,9 @@ Item {
     property real popoutProgress: popoutVisible ? 1 : 0
     property real detailProgress: detailVisible ? 1 : 0
 
-    function closeOthers(): void {
+    function openSettings(section: string): void {
         hoverOpen = false;
-        SystemMenuService.close();
-        ToolsMenuService.close();
-        ViewMenuService.close();
-        LauncherService.close();
-        BarModeService.close();
-        ClockPanelService.close();
-        ClipboardPanelService.close();
+        BarModeService.openSettingsSection(root.screenName, section);
     }
 
     width: restingWidth + detailProgress * (detailWidth - restingWidth)
@@ -93,7 +87,7 @@ Item {
         onHoveredChanged: {
             if (hovered) {
                 hoverCloseTimer.stop();
-                if (!root.detailVisible && BarModeService.activeMode === "")
+                if (!root.detailVisible && !BarModeService.barModeActive)
                     root.hoverOpen = true;
             } else {
                 hoverCloseTimer.restart();
@@ -150,14 +144,8 @@ Item {
                 visible: root.flashOnly !== "profile" && !root.batteryOnly
                 only: root.flashOnly
                 settingsOpen: root.settingsOpen
-                onSettingsRequested: section => {
-                    root.closeOthers();
-                    SettingsPanelService.openSection(root.screenName, section);
-                }
-                onDisplayRequested: {
-                    root.closeOthers();
-                    SettingsPanelService.openDisplay(root.screenName);
-                }
+                onSettingsRequested: section => root.openSettings(section)
+                onDisplayRequested: root.openSettings("display")
             }
 
             PowerOverviewCarousel {
@@ -174,10 +162,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        root.closeOthers();
-                        SettingsPanelService.openPower(root.screenName);
-                    }
+                    onClicked: root.openSettings("power")
                 }
             }
         }
@@ -216,10 +201,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: (root.popoutLead + root.mediaLead + root.trayLead + root.privacyLead)
             * (1 - root.detailProgress)
-        onPowerActivated: {
-            root.closeOthers();
-            SettingsPanelService.openPower(root.screenName);
-        }
+        onPowerActivated: root.openSettings("power")
     }
 
     Item {
@@ -252,8 +234,8 @@ Item {
         x: root.width - clock.width - root.gap - width
             + root.detailProgress * (clock.width + root.gap + width + root.gap)
         onMenuToggleRequested: {
-            root.closeOthers();
-            SettingsPanelService.toggle(root.screenName);
+            root.hoverOpen = false;
+            BarModeService.toggle("settings", root.screenName, false);
         }
     }
 
@@ -266,14 +248,7 @@ Item {
         format: "ddd MMM d h:mm AP"
         onClicked: {
             root.hoverOpen = false;
-            SystemMenuService.close();
-            ToolsMenuService.close();
-            ViewMenuService.close();
-            LauncherService.close();
-            BarModeService.close();
-            ClipboardPanelService.close();
-            SettingsPanelService.close();
-            ClockPanelService.toggle(root.screenName);
+            BarModeService.toggle("clock", root.screenName, false);
         }
     }
 

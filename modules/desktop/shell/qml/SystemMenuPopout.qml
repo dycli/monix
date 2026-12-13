@@ -17,7 +17,7 @@ PanelWindow {
     readonly property bool sleepAllowed: Quickshell.env("KESTREL_ALLOW_SLEEP") === "true"
 
     function closeAndRun(action): void {
-        SystemMenuService.close();
+        BarModeService.closeIf("system");
         action();
     }
 
@@ -25,7 +25,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: menu.implicitHeight + 10
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: SystemMenuService.isOpen(screenName)
+    visible: BarModeService.isOpen("system", screenName)
 
     anchors {
         top: true
@@ -46,21 +46,21 @@ PanelWindow {
         if (visible) {
             if (anchorWindow)
                 popupLeft = Math.round(anchorWindow.itemPosition(anchorItem).x);
-        } else if (SystemMenuService.isOpen(screenName)) {
-            SystemMenuService.close();
+        } else if (BarModeService.isOpen("system", screenName)) {
+            BarModeService.closeIf("system");
         }
     }
 
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: SystemMenuService.close()
+        onActivated: BarModeService.closeIf("system")
     }
 
     HyprlandFocusGrab {
         active: root.visible
         windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
-        onCleared: SystemMenuService.close()
+        onCleared: BarModeService.closeIf("system")
     }
 
     PopupSurface {
@@ -96,7 +96,7 @@ PanelWindow {
             MenuItem {
                 width: parent.width
                 label: "System Settings…"
-                onActivated: root.closeAndRun(() => SettingsPanelService.toggle(root.screenName))
+                onActivated: root.closeAndRun(() => BarModeService.toggle("settings", root.screenName, false))
             }
 
             Rectangle {

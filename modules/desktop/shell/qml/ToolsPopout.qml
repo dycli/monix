@@ -16,7 +16,7 @@ PanelWindow {
     readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
 
     function closeAndLaunch(command: var): void {
-        ToolsMenuService.close();
+        BarModeService.closeIf("tools");
         LauncherService.launchCommand(command, "normal", "", "");
     }
 
@@ -24,7 +24,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: menu.implicitHeight + 10
     screen: anchorWindow ? anchorWindow.screen : null
-    visible: ToolsMenuService.isOpen(screenName)
+    visible: BarModeService.isOpen("tools", screenName)
 
     anchors {
         top: true
@@ -45,21 +45,21 @@ PanelWindow {
         if (visible) {
             if (anchorWindow)
                 popupLeft = Math.round(anchorWindow.itemPosition(anchorItem).x);
-        } else if (ToolsMenuService.isOpen(screenName)) {
-            ToolsMenuService.close();
+        } else if (BarModeService.isOpen("tools", screenName)) {
+            BarModeService.closeIf("tools");
         }
     }
 
     Shortcut {
         enabled: root.visible
         sequence: "Escape"
-        onActivated: ToolsMenuService.close()
+        onActivated: BarModeService.closeIf("tools")
     }
 
     HyprlandFocusGrab {
         active: root.visible
         windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
-        onCleared: ToolsMenuService.close()
+        onCleared: BarModeService.closeIf("tools")
     }
 
     PopupSurface {

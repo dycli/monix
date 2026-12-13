@@ -1,6 +1,6 @@
 # The assistants' code runners (assistant-computer.mod.nix), their own network
 # (assistant-network.mod.nix) and the assistant that drives them
-# (libri.mod.nix) agree on these.
+# (modules/ai/libri/) agree on these.
 lib:
 let
   inherit (lib.attrsets) listToAttrs nameValuePair;

@@ -1,15 +1,16 @@
 # The atlas at https://atlas.<domain>: a visual map of everything in the git
-# mirror, drawn to scale. The site is built here; the data it draws is
-# written by `atlas-scan` every hour from the mirror, plus what Nix knows
-# about monix (hosts, services, routes, which module configures which),
-# evaluated at build time by atlas/extract.nix. The guided tours live in
-# atlas/tours.toml, and a check fails the build when a tour names a file
-# that is gone.
+# mirror, drawn to scale. The site is built here; the data it draws is written
+# by `atlas-scan` every hour from the mirror, deriving monix's host, module,
+# service, route, secret and option topology directly from the mirrored tree
+# (so building Water never forces evaluating every host's full NixOS config).
+# The full Nix-evaluated snapshot stays available via `packages.atlas-system`.
+# The guided tours live in atlas/tours.toml, and a check fails the build when
+# a tour names a file that is gone.
 { self, lib, ... }:
 let
   inherit (lib.meta) getExe';
 
-  # Evaluated from every host, so it changes with each commit to monix.
+  # On-demand Nix-evaluated snapshot across every host (not referenced by Water).
   system =
     pkgs:
     pkgs.writeText "atlas-system.json" (
@@ -86,7 +87,7 @@ in
           Type = "oneshot";
           User = "atlas";
           Group = "atlas";
-          ExecStart = "${getExe' pkgs.python3 "python3"} -I ${./atlas/atlas.py} scan --mirrors ${mirror} --system ${system pkgs} --out ${dir}/data/atlas.json --cache ${dir}/cache";
+          ExecStart = "${getExe' pkgs.python3 "python3"} -I ${./atlas/atlas.py} scan --mirrors ${mirror} --out ${dir}/data/atlas.json --cache ${dir}/cache";
           ReadWritePaths = singleton dir;
           ReadOnlyPaths = singleton mirror;
           UMask = "0027";
@@ -108,9 +109,11 @@ in
   perSystem =
     { pkgs, ... }:
     {
+      packages.atlas-system = system pkgs;
+
       checks.atlas-tours = pkgs.runCommand "atlas-tours" { } ''
         ${getExe' pkgs.python3 "python3"} -I ${./atlas/atlas.py} check \
-          --tree ${self} --tours ${./atlas/tours.toml} --system ${system pkgs}
+          --tree ${self} --tours ${./atlas/tours.toml}
         touch $out
       '';
     };

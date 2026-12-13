@@ -42,14 +42,7 @@ ShellRoot {
         target: "launcher"
 
         function toggle(): void {
-            SystemMenuService.close();
-            SettingsPanelService.close();
-            ClipboardPanelService.close();
-            ClockPanelService.close();
-            ToolsMenuService.close();
-            ViewMenuService.close();
-            BarModeService.close();
-            LauncherService.toggle(OsdService.focusedScreenName);
+            BarModeService.toggle("find", OsdService.focusedScreenName, false);
         }
     }
 
@@ -57,13 +50,6 @@ ShellRoot {
         target: "session"
 
         function toggle(): void {
-            SystemMenuService.close();
-            LauncherService.close();
-            SettingsPanelService.close();
-            ClipboardPanelService.close();
-            ClockPanelService.close();
-            ToolsMenuService.close();
-            ViewMenuService.close();
             BarModeService.toggle("session", OsdService.focusedScreenName, true);
         }
     }
@@ -72,14 +58,7 @@ ShellRoot {
         target: "clipboard"
 
         function toggle(): void {
-            SystemMenuService.close();
-            LauncherService.close();
-            BarModeService.close();
-            ClockPanelService.close();
-            SettingsPanelService.close();
-            ToolsMenuService.close();
-            ViewMenuService.close();
-            ClipboardPanelService.toggleClipboard(OsdService.focusedScreenName);
+            BarModeService.toggleSubMode("edit", "clipboard", OsdService.focusedScreenName);
         }
     }
 }

@@ -20,8 +20,7 @@ PanelWindow {
     implicitWidth: 250
     implicitHeight: 300
     screen: targetScreen
-    visible: ClipboardPanelService.isOpen(screenName)
-        && ClipboardPanelService.clipboardOpen
+    visible: BarModeService.isSubModeOpen("edit", "clipboard", screenName)
 
     anchors {
         top: true
@@ -58,7 +57,7 @@ PanelWindow {
         enabled: root.visible
         context: Qt.ApplicationShortcut
         sequence: "Escape"
-        onActivated: ClipboardPanelService.close()
+        onActivated: BarModeService.closeIf("edit")
     }
 
     PopupSurface {
