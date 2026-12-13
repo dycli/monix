@@ -77,11 +77,22 @@
   td.num, th.num { text-align: right; }
   .warn { color: var(--accent); font-size: 13px; }
   .tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--lift); font-size: 12px; vertical-align: 4px; letter-spacing: .04em; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--edge); background: var(--paper); color: var(--mid); font-size: 12px; white-space: nowrap; }
+  .pill.soon { border-color: var(--accent); background: transparent; color: var(--accent); }
+  .loan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+  .loan-form label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--mid); }
+  .loan-form label.full { grid-column: 1 / -1; }
+  .loan-form input, .loan-form select { width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px; }
+  .loan-form .form-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .loan-form .form-actions .spacer { flex: 1; }
+  button.quiet { padding: 3px 9px; font-size: 13px; color: var(--mid); }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
   #error { color: var(--accent); min-height: 1.4em; margin: 0; }
   [hidden] { display: none !important; }
   @media (max-width: 600px) {
     .tiles { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .loan-form { grid-template-columns: 1fr; }
     .tile .value { font-size: 18px; }
     .hero { font-size: 32px; }
     .bars .bar { grid-template-columns: 112px 1fr 76px; }
@@ -107,6 +118,7 @@
       <a href="#spending">Spending</a>
       <a href="#networth">Net worth</a>
       <a href="#debt">Debt</a>
+      <a href="#loans">Loans</a>
       <a href="#recurring">Recurring</a>
       <a href="#investments">Investments</a>
       <a href="#banks">Banks</a>
@@ -170,6 +182,19 @@
       <div id="debtflow"></div>
     </div>
     <div id="debtcards"></div>
+  </section>
+
+  <section id="loans" data-tab hidden>
+    <div class="card"><div class="tiles" id="loantiles"></div></div>
+    <div class="actions">
+      <button class="main" id="addloan">Add loan or balance transfer</button>
+    </div>
+    <div class="card" id="loanformcard" hidden>
+      <h2 id="loanformtitle">Add loan or balance transfer</h2>
+      <form class="loan-form" id="loanform"></form>
+    </div>
+    <div class="card" id="btcard"><h2>Balance transfers</h2><div id="btlist"></div></div>
+    <div class="card" id="loancard"><h2>Loans</h2><div id="loanlist"></div></div>
   </section>
 
   <section id="recurring" data-tab hidden>
@@ -307,6 +332,10 @@ function details(a) {
     if (a.statement != null) bits.push(`statement ${usd(a.statement)}`);
     if (a.apr != null) bits.push(`${a.apr}% APR`);
     if (a.limit) bits.push(`${Math.round(100 * (a.balance || 0) / a.limit)}% of ${usd(a.limit, false)}`);
+    const linked = (data.loans || []).filter((l) => l.account_id === a.id);
+    for (const l of linked) {
+      if (l.promo_ends) bits.push(`${l.apr != null ? l.apr + "% " : ""}promo ends ${fmtPromoDate(l.promo_ends)}`);
+    }
   } else if (a.subtype) bits.push(a.subtype);
   return bits.filter(Boolean).join(" · ");
 }
@@ -692,17 +721,213 @@ function debt() {
   $("#debtcards").replaceChildren(...cards.map((a) => {
     const t = of(a.id, current);
     const fees = data.fees.filter((f) => f.account === a.id);
+    const hasActivity = a.subtype !== "manual" || t.charges > 0 || t.payments > 0;
     return el("div", { className: "card" },
       el("div", { style: "display:flex;align-items:baseline;gap:10px" },
         el("h2", { style: "flex:1;margin:0", textContent: `${a.name || "Account"}${a.mask ? " ··" + a.mask : ""}` }),
         el("span", { className: "money" + (a.balance ? " out" : ""), style: "font:400 22px Georgia,serif", textContent: usd(a.balance) })),
       el("div", { className: "mid small", textContent: details(a) }),
-      el("div", { className: "small", style: "margin-top:6px", textContent:
-        `This month: charged ${usd(t.charges, false)}, paid ${usd(t.payments, false)}` }),
+      hasActivity ? el("div", { className: "small", style: "margin-top:6px", textContent:
+        `This month: charged ${usd(t.charges, false)}, paid ${usd(t.payments, false)}` }) : null,
       ...fees.map((f) => el("div", { className: /late/i.test(f.name || "") ? "warn" : "soft small",
         textContent: `${day(f.date)}: ${f.name} ${usd(f.amount)}` })));
   }));
 }
+
+// --- Loans & balance transfers ----------------------------------------
+
+const LOAN_KINDS = [
+  ["balance_transfer", "Balance transfer"],
+  ["auto", "Auto loan"],
+  ["mortgage", "Mortgage"],
+  ["student", "Student loan"],
+  ["personal", "Personal loan"],
+  ["other", "Other loan"],
+];
+const LOAN_KIND_LABEL = Object.fromEntries(LOAN_KINDS);
+
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+function fmtPromoDate(s) {
+  if (!s) return "";
+  if (s.length === 7) return new Date(s + "-15T12:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  return new Date(s + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function promoEndDate(s) {
+  if (!s) return null;
+  if (s.length === 7) {
+    const [y, m] = s.split("-").map(Number);
+    return new Date(y, m, 0, 23, 59, 59); // end of that month
+  }
+  return new Date(s + "T23:59:59");
+}
+
+function promoMeta(l) {
+  if (!l.promo_ends) return null;
+  const end = promoEndDate(l.promo_ends);
+  const now = new Date();
+  const daysLeft = Math.ceil((end - now) / 86400000);
+  const monthsLeft = Math.max(0, (end.getFullYear() - now.getFullYear()) * 12 + (end.getMonth() - now.getMonth()));
+  const soon = daysLeft <= 60;
+  const label = daysLeft < 0 ? `ended ${fmtPromoDate(l.promo_ends)}`
+    : daysLeft <= 45 ? `${daysLeft}d left · ends ${fmtPromoDate(l.promo_ends)}`
+    : `${monthsLeft} mo left · ends ${fmtPromoDate(l.promo_ends)}`;
+  const perMonth = daysLeft > 0 && (l.balance || 0) > 0 ? l.balance / Math.max(1, monthsLeft) : null;
+  return { end, daysLeft, monthsLeft, soon, label, perMonth };
+}
+
+function loans() {
+  const list = data.loans || [];
+  const total = list.reduce((n, l) => n + (l.balance || 0), 0);
+  const promoZero = list.filter((l) => l.apr === 0 && (!l.promo_ends || promoMeta(l).daysLeft >= 0))
+    .reduce((n, l) => n + (l.balance || 0), 0);
+  const dated = list.filter((l) => l.promo_ends).map((l) => ({ l, p: promoMeta(l) }))
+    .sort((a, b) => a.p.end - b.p.end);
+  const next = dated[0];
+  tiles($("#loantiles"), [
+    ["Total tracked", usd(total, false), total > 0],
+    ["At 0% promo", usd(promoZero, false), false],
+    ["Next promo ends", next ? fmtPromoDate(next.l.promo_ends) : "–", next ? next.p.soon : false],
+  ]);
+
+  const bts = list.filter((l) => l.kind === "balance_transfer");
+  const others = list.filter((l) => l.kind !== "balance_transfer");
+
+  const renderRow = (l) => {
+    const p = promoMeta(l);
+    const rateBits = [];
+    if (l.apr != null) rateBits.push(`${l.apr}% APR`);
+    else if (l.kind === "balance_transfer") rateBits.push("APR TBD");
+    if (p) {
+      rateBits.push(p.label);
+      if (l.revert_apr != null) rateBits.push(`then ${l.revert_apr}%`);
+      if (p.perMonth != null && l.apr === 0) rateBits.push(`~${usd(p.perMonth, false)}/mo to clear`);
+    } else if (l.kind === "balance_transfer") {
+      rateBits.push("promo end TBD");
+    }
+
+    const metaBits = [];
+    if (l.kind !== "balance_transfer") metaBits.push(LOAN_KIND_LABEL[l.kind] || l.kind);
+    if (l.lender) metaBits.push(l.lender);
+    if (l.minimum != null) metaBits.push(`${usd(l.minimum)}/mo min`);
+    if (l.due_day != null) metaBits.push(`due ${ordinal(l.due_day)}`);
+    if (l.original != null && l.balance != null && l.original > 0) {
+      if (l.kind === "balance_transfer") metaBits.push(`${usd(l.original, false)} transferred`);
+      else if (l.original > l.balance) metaBits.push(`${Math.round(100 * (1 - l.balance / l.original))}% paid off of ${usd(l.original, false)}`);
+    }
+    if (l.fee != null) metaBits.push(`${usd(l.fee)} fee`);
+    if (l.opened) metaBits.push(`started ${fmtPromoDate(l.opened)}`);
+    if (l.account_id && l.own_balance != null && l.account_balance != null && Math.abs(l.own_balance - l.account_balance) > 1) {
+      const aname = l.account_name || "account";
+      const amask = l.account_mask && !aname.includes(l.account_mask) ? " ··" + l.account_mask : "";
+      metaBits.push(`linked ${aname}${amask} at ${usd(l.account_balance)}`);
+    }
+    if (l.notes) metaBits.push(l.notes);
+
+    const title = `${l.name}${l.account_mask && !l.name.includes(l.account_mask) ? " ··" + l.account_mask : ""}`;
+    return el("div", { className: "row" },
+      el("div", { className: "grow" },
+        el("div", { className: "loan-head" },
+          el("span", { textContent: title }),
+          p ? el("span", { className: "pill" + (p.soon ? " soon" : ""), textContent: p.daysLeft < 0 ? "Promo ended" : `Ends ${fmtPromoDate(l.promo_ends)}` }) : null),
+        el("div", { className: p?.soon ? "warn" : "mid small", textContent: rateBits.join(" · ") }),
+        metaBits.length ? el("div", { className: "sub", textContent: metaBits.join(" · ") }) : null),
+      el("div", { style: "display:flex;align-items:baseline;gap:8px" },
+        el("span", { className: "money" + ((l.balance || 0) > 0 ? " out" : ""), textContent: usd(l.balance) }),
+        el("button", { className: "quiet", textContent: "Edit", onclick: () => openLoanForm(l) })));
+  };
+
+  $("#btcard").hidden = !bts.length && others.length > 0;
+  $("#btlist").replaceChildren(...(bts.length ? bts.map(renderRow)
+    : [el("p", { className: "soft small", style: "margin:0", textContent: "No balance transfers tracked yet." })]));
+  $("#loancard").hidden = !others.length;
+  $("#loanlist").replaceChildren(...others.map(renderRow));
+}
+
+function openLoanForm(existing = null) {
+  const card = $("#loanformcard");
+  const form = $("#loanform");
+  $("#loanformtitle").textContent = existing ? `Edit ${existing.name}` : "Add loan or balance transfer";
+
+  const field = (label, name, opts = {}) => {
+    const inp = opts.type === "select"
+      ? el("select", { name }, ...opts.options.map(([v, text]) => el("option", { value: v, textContent: text, selected: String(opts.value ?? "") === String(v) })))
+      : el("input", { name, type: opts.type || "text", value: opts.value ?? "", placeholder: opts.placeholder || "", step: opts.step || "", min: opts.min ?? "", max: opts.max ?? "", required: !!opts.required });
+    return el("label", { className: opts.full ? "full" : "" }, label, inp);
+  };
+
+  const acctOpts = [["", "(None — standalone)"], ...(data?.accounts || []).map((a) => [
+    a.id, `${a.name || "Account"}${a.mask ? " ··" + a.mask : ""} (${usd(a.balance, false)})`
+  ])];
+
+  form.replaceChildren(
+    field("Name", "name", { value: existing?.name, placeholder: "e.g. Fidelity Balance Transfer", required: true }),
+    field("Kind", "kind", { type: "select", value: existing?.kind || "balance_transfer", options: LOAN_KINDS }),
+    field("Lender", "lender", { value: existing?.lender, placeholder: "e.g. Fidelity, Bank of America" }),
+    field("Linked account (optional)", "account_id", { type: "select", value: existing?.account_id || "", options: acctOpts }),
+    field("Current balance ($)", "balance", { type: "number", step: "0.01", value: existing?.own_balance ?? (existing?.account_id ? "" : existing?.balance), placeholder: "Blank uses linked account" }),
+    field("Original amount ($)", "original", { type: "number", step: "0.01", value: existing?.original, placeholder: "Optional" }),
+    field("Current APR (%)", "apr", { type: "number", step: "0.01", value: existing?.apr, placeholder: "e.g. 0" }),
+    field("Promo ends (YYYY-MM or YYYY-MM-DD)", "promo_ends", { value: existing?.promo_ends, placeholder: "e.g. 2027-10" }),
+    field("Revert APR (%)", "revert_apr", { type: "number", step: "0.01", value: existing?.revert_apr, placeholder: "e.g. 21.99" }),
+    field("Monthly minimum ($)", "minimum", { type: "number", step: "0.01", value: existing?.minimum, placeholder: "Optional" }),
+    field("Due day of month (1-31)", "due_day", { type: "number", min: 1, max: 31, value: existing?.due_day, placeholder: "Optional" }),
+    field("Transfer / origination fee ($)", "fee", { type: "number", step: "0.01", value: existing?.fee, placeholder: "Optional" }),
+    field("Started (YYYY-MM-DD)", "opened", { value: existing?.opened, placeholder: "e.g. 2026-12-13" }),
+    field("Notes", "notes", { value: existing?.notes, placeholder: "e.g. 10 billing cycles, from Citi 6520", full: true }),
+    el("div", { className: "form-actions" },
+      el("button", { type: "submit", className: "main", textContent: existing ? "Save changes" : "Save" }),
+      el("button", { type: "button", textContent: "Cancel", onclick: () => { card.hidden = true; } }),
+      el("span", { className: "spacer" }),
+      existing ? el("button", { type: "button", className: "warn", textContent: "Delete", onclick: async () => {
+        if (!confirm(`Delete ${existing.name}?`)) return;
+        $("#error").textContent = "";
+        try { await api("/api/loan", { id: existing.id, remove: true }); card.hidden = true; await load(); }
+        catch (e) { $("#error").textContent = e.message; }
+      } }) : null),
+  );
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    $("#error").textContent = "";
+    const fd = new FormData(form);
+    const num = (k) => { const v = fd.get(k).trim(); return v === "" ? null : Number(v); };
+    const str = (k) => { const v = fd.get(k).trim(); return v === "" ? null : v; };
+    const body = {
+      name: fd.get("name").trim(),
+      kind: fd.get("kind"),
+      lender: str("lender"),
+      account_id: str("account_id"),
+      balance: num("balance"),
+      original: num("original"),
+      apr: num("apr"),
+      promo_ends: str("promo_ends"),
+      revert_apr: num("revert_apr"),
+      minimum: num("minimum"),
+      due_day: num("due_day"),
+      fee: num("fee"),
+      opened: str("opened"),
+      notes: str("notes"),
+    };
+    if (existing) body.id = existing.id;
+    try {
+      await api("/api/loan", body);
+      card.hidden = true;
+      await load();
+    } catch (e) {
+      $("#error").textContent = e.message;
+    }
+  };
+
+  card.hidden = false;
+  form.querySelector("input[name=name]").focus();
+}
+
+$("#addloan").onclick = () => openLoanForm(null);
 
 // --- Net worth --------------------------------------------------------
 
@@ -862,6 +1087,7 @@ async function load() {
   spending();
   networth();
   debt();
+  loans();
   recurring();
   investments();
 }

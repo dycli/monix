@@ -82,7 +82,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": {} },
         "serverInfo": { "name": "money", "title": "Money", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "The household's money, from the banks Plaid links (synced every six hours) and accounts kept by hand: net worth, accounts, spending by category against the budget, transactions, investments and recurring bills. Amounts are US dollars. In transactions, positive is money out and negative is money in. Changes here reach only how the money page files and plans things; nothing can move money.",
+        "instructions": "The household's money, from the banks Plaid links (synced every six hours) and accounts kept by hand: net worth, accounts, spending by category against the budget, transactions, investments, recurring bills, and loans/balance transfers. Amounts are US dollars. In transactions, positive is money out and negative is money in. Changes here reach only how the money page files and plans things; nothing can move money.",
     })
 }
 
@@ -153,6 +153,12 @@ fn tools() -> Vec<Value> {
             "Recurring payments found in the history (subscriptions, bills, loans), biggest monthly cost first, with how often each comes and when the next is due.",
             json!({}),
         ),
+        read(
+            "loans",
+            "Loans and balance transfers",
+            "Tracked loans and promotional balance transfers: balance, APR, promotional APR end date, revert APR, minimum payment, due day, fee, linked account, and notes.",
+            json!({}),
+        ),
         change(
             "categorize",
             "File a transaction",
@@ -201,6 +207,30 @@ fn tools() -> Vec<Value> {
                 "not": { "type": "boolean" },
             }),
             &["merchant"],
+        ),
+        change(
+            "loan",
+            "Track a loan or balance transfer",
+            "Adds, updates, or removes a loan or promotional balance transfer on the Loans tab. Leave out `id` to add one; answers its id. Optionally link `account_id` to an existing card or manual account without double-counting net worth.",
+            json!({
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "kind": { "type": "string", "enum": ["balance_transfer", "auto", "mortgage", "student", "personal", "other"] },
+                "lender": { "type": ["string", "null"] },
+                "account_id": { "type": ["string", "null"], "description": "Optional account id from `accounts`." },
+                "balance": { "type": ["number", "null"], "description": "Current dollars owed; falls back to linked account balance when omitted." },
+                "original": { "type": ["number", "null"], "description": "Original principal or transfer amount." },
+                "apr": { "type": ["number", "null"], "description": "Current APR percentage (e.g. 0 for 0%)." },
+                "promo_ends": { "type": ["string", "null"], "description": "YYYY-MM or YYYY-MM-DD when a promotional APR ends." },
+                "revert_apr": { "type": ["number", "null"], "description": "APR percentage after the promo ends." },
+                "minimum": { "type": ["number", "null"], "description": "Monthly payment or minimum due." },
+                "due_day": { "type": ["integer", "null"], "minimum": 1, "maximum": 31 },
+                "fee": { "type": ["number", "null"], "description": "Transfer or origination fee paid." },
+                "opened": { "type": ["string", "null"], "description": "YYYY-MM-DD or YYYY-MM started." },
+                "notes": { "type": ["string", "null"] },
+                "remove": { "type": "boolean" },
+            }),
+            &[],
         ),
     ]
 }
@@ -292,6 +322,7 @@ fn run(state: &Path, name: &str, args: &Value) -> Result<Value, String> {
         }
         "holdings" => Ok(json!({ "holdings": page()?["holdings"] })),
         "recurring" => Ok(json!({ "recurring": money::recurring(c)? })),
+        "loans" => Ok(json!({ "loans": money::loans(c)? })),
         "categorize" => {
             let scope: money::Scope = serde_json::from_value(args["scope"].clone())
                 .map_err(|_| "scope is one, merchant or amount".to_owned())?;
@@ -315,6 +346,10 @@ fn run(state: &Path, name: &str, args: &Value) -> Result<Value, String> {
             let not = args["not"].as_bool().unwrap_or(true);
             money::not_recurring(c, &merchant, text("account").as_deref(), not)?;
             Ok(json!({ "done": true }))
+        }
+        "loan" => {
+            let l: money::Loan = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            Ok(json!({ "id": money::loan(c, &l)? }))
         }
         other => Err(format!("no tool {other}")),
     }
@@ -469,6 +504,30 @@ mod tests {
         assert_eq!(
             tool(&dir, "not_recurring", json!({ "merchant": "Wegmans" }))["isError"],
             Value::Null
+        );
+        let loan = tool(
+            &dir,
+            "loan",
+            json!({
+                "name": "Fidelity BT",
+                "kind": "balance_transfer",
+                "lender": "Fidelity",
+                "account_id": "a1",
+                "balance": 7349.30,
+                "apr": 0.0,
+                "promo_ends": "2027-10",
+                "revert_apr": 21.99
+            }),
+        );
+        assert_eq!(loan["isError"], Value::Null, "{loan}");
+        let loans = tool(&dir, "loans", json!({}));
+        assert_eq!(
+            loans["structuredContent"]["loans"][0]["name"],
+            "Fidelity BT"
+        );
+        assert_eq!(
+            loans["structuredContent"]["loans"][0]["promo_ends"],
+            "2027-10"
         );
         assert_eq!(
             tool(&dir, "transactions", json!({ "month": "October" }))["isError"],
