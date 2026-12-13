@@ -12,10 +12,17 @@
     in
     {
       shipProxy.routes.labs.root = dir;
-      systemd.tmpfiles.settings.labs.${dir}.d = {
-        user = lib.ship.topology.seat.user;
-        group = "nginx";
-        mode = "2750";
+      users.groups.labs = { };
+      users.users.nginx.extraGroups = lib.lists.singleton "labs";
+      systemd.tmpfiles.settings.labs.${dir} = {
+        d = {
+          user = lib.ship.topology.seat.user;
+          group = "labs";
+          mode = "2750";
+        };
+        Z = {
+          group = "labs";
+        };
       };
     };
 }

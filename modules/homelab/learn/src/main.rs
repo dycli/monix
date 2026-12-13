@@ -60,7 +60,7 @@ async fn main() {
     );
 
     {
-        let store = Store::open(&state_dir).expect("open learn sqlite");
+        let store = Store::init(&state_dir).expect("open learn sqlite");
         seed::seed_if_empty(&store).expect("seed learn curriculum");
         seed::seed_cards_if_empty(&store).expect("seed d286 starter deck");
     }
@@ -154,28 +154,31 @@ async fn api_workspace_events(
     let mut rx = app.updates_tx.subscribe();
     let stream = async_stream(move |tx| async move {
         loop {
-            match rx.recv().await {
-                Ok(reason) => {
-                    let payload = json!({ "reason": reason }).to_string();
-                    if tx
-                        .send(Ok(Event::default().event("workspace").data(payload)))
-                        .await
-                        .is_err()
-                    {
-                        break;
+            tokio::select! {
+                _ = tx.closed() => break,
+                res = rx.recv() => match res {
+                    Ok(reason) => {
+                        let payload = json!({ "reason": reason }).to_string();
+                        if tx
+                            .send(Ok(Event::default().event("workspace").data(payload)))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
-                }
-                Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let payload = json!({ "reason": "resync" }).to_string();
-                    if tx
-                        .send(Ok(Event::default().event("workspace").data(payload)))
-                        .await
-                        .is_err()
-                    {
-                        break;
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let payload = json!({ "reason": "resync" }).to_string();
+                        if tx
+                            .send(Ok(Event::default().event("workspace").data(payload)))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -962,7 +965,7 @@ mod tests {
     #[test]
     fn seed_creates_wgu_and_14_d286_labs() {
         let dir = std::env::temp_dir().join(format!("learn-test-{}", uuid::Uuid::new_v4()));
-        let store = Store::open(&dir).unwrap();
+        let store = Store::init(&dir).unwrap();
         seed::seed_if_empty(&store).unwrap();
         let snap = store.snapshot().unwrap();
         assert_eq!(snap["active_track"]["slug"], "wgu-bscs");
@@ -989,6 +992,21 @@ mod tests {
         let out = runner::execute("python", "main.py", &files, "test", "", &tests).await;
         assert!(out.ok, "unexpected failure: {:?}", out.output);
         assert_eq!(out.summary, "1/1 tests passed");
+    }
+
+    #[tokio::test]
+    async fn runner_clears_parent_env_and_rejects_leading_dash_filename() {
+        assert!(crate::store::sanitize_filename("-evil.py").is_err());
+        assert!(crate::store::sanitize_filename("ok-file.py").is_ok());
+        let mut files = BTreeMap::new();
+        files.insert(
+            "check_env.py".into(),
+            "import os\nprint(','.join(sorted(k for k in os.environ if k.startswith('LEARN_'))))\n"
+                .into(),
+        );
+        let out = runner::execute("python", "check_env.py", &files, "run", "", &[]).await;
+        assert!(out.ok, "env check failed: {:?}", out.output);
+        assert_eq!(out.output["stdout"].as_str(), Some("\n"));
     }
 
     #[tokio::test]
@@ -1019,7 +1037,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_tools_list_and_state_work() {
         let dir = std::env::temp_dir().join(format!("learn-mcp-{}", uuid::Uuid::new_v4()));
-        let store = Store::open(&dir).unwrap();
+        let store = Store::init(&dir).unwrap();
         seed::seed_if_empty(&store).unwrap();
         drop(store);
         let (tx, _) = broadcast::channel(8);
@@ -1084,7 +1102,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = Store::open(&dir).unwrap();
+        let store = Store::init(&dir).unwrap();
         seed::seed_if_empty(&store).unwrap();
         let d286 = store.set_course_target_date("D286", "2026-12-14").unwrap();
         assert_eq!(d286.target_date, "2026-12-14");
@@ -1098,7 +1116,7 @@ mod tests {
     #[test]
     fn fsrs_cards_seed_review_interleave_and_undo() {
         let dir = std::env::temp_dir().join(format!("learn-cards-{}", uuid::Uuid::new_v4()));
-        let store = Store::open(&dir).unwrap();
+        let store = Store::init(&dir).unwrap();
         seed::seed_if_empty(&store).unwrap();
         seed::seed_cards_if_empty(&store).unwrap();
         // Second seed call must be idempotent.

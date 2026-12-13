@@ -13,10 +13,12 @@
 mod chat;
 mod store;
 
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -37,12 +39,70 @@ const COOKIE: &str = "abtree_session";
 const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 /// One year: relatives sign in once on their phone and stay signed in.
 const SESSION_MAX_AGE: u32 = 365 * 24 * 3600;
+const LOGIN_RATE_WINDOW: Duration = Duration::from_secs(60);
+const LOGIN_RATE_PER_IP: usize = 10;
+const LOGIN_RATE_GLOBAL: usize = 40;
+const LOGIN_RATE_MAX_KEYS: usize = 1024;
+
+#[derive(Default)]
+struct LoginRateState {
+    per_ip: HashMap<String, VecDeque<Instant>>,
+    global: VecDeque<Instant>,
+}
+
+struct LoginLimiter {
+    state: Mutex<LoginRateState>,
+}
+
+impl LoginLimiter {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(LoginRateState::default()),
+        }
+    }
+
+    fn allow(&self, ip_key: &str) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        while let Some(&front) = st.global.front() {
+            if now.duration_since(front) > LOGIN_RATE_WINDOW {
+                st.global.pop_front();
+            } else {
+                break;
+            }
+        }
+        st.per_ip.retain(|_, q| {
+            while let Some(&front) = q.front() {
+                if now.duration_since(front) > LOGIN_RATE_WINDOW {
+                    q.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !q.is_empty()
+        });
+        if st.global.len() >= LOGIN_RATE_GLOBAL {
+            return false;
+        }
+        if !st.per_ip.contains_key(ip_key) && st.per_ip.len() >= LOGIN_RATE_MAX_KEYS {
+            return false;
+        }
+        let q = st.per_ip.entry(ip_key.to_owned()).or_default();
+        if q.len() >= LOGIN_RATE_PER_IP {
+            return false;
+        }
+        q.push_back(now);
+        st.global.push_back(now);
+        true
+    }
+}
 
 #[derive(Clone)]
 struct AppState {
     store: Arc<Mutex<Store>>,
     site_dir: Arc<PathBuf>,
     chat: Arc<ChatEngine>,
+    login_limiter: Arc<LoginLimiter>,
 }
 
 fn env(name: &str) -> String {
@@ -65,20 +125,46 @@ fn err_response(e: Error) -> Response {
 }
 
 fn forwarded_prefix(headers: &HeaderMap) -> String {
-    match headers
+    let Some(raw) = headers
         .get("x-forwarded-prefix")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
-    {
-        Some(p) if p.starts_with('/') && !p.contains("..") => p.trim_end_matches('/').to_owned(),
-        _ => String::new(),
+    else {
+        return String::new();
+    };
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return String::new();
     }
+    let Some(seg) = trimmed.strip_prefix('/') else {
+        return String::new();
+    };
+    if seg.is_empty()
+        || seg.len() > 64
+        || !seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return String::new();
+    }
+    format!("/{seg}")
 }
 
 /// First-run bootstrap (before an admin password is set) is only permitted on
 /// the direct tailnet vhost (`abtree.su.is`, no `X-Forwarded-Prefix`).
 fn is_tailnet_direct(headers: &HeaderMap) -> bool {
-    forwarded_prefix(headers).is_empty()
+    !headers.contains_key("x-forwarded-prefix")
+}
+
+fn client_ip_key(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .unwrap_or("direct")
+        .to_owned()
 }
 
 fn session_cookie(headers: &HeaderMap) -> Option<String> {
@@ -131,6 +217,8 @@ async fn security_headers(req: Request, next: Next) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("same-origin"),
     );
+    h.entry(header::CACHE_CONTROL)
+        .or_insert_with(|| HeaderValue::from_static("private, no-store"));
     res
 }
 
@@ -195,13 +283,41 @@ async fn sign_in(
     headers: HeaderMap,
     Form(f): Form<PasswordForm>,
 ) -> Response {
-    let res = app
-        .store
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .sign_in(&f.password);
-    match res {
-        Ok(Some((tok, _role))) => {
+    let ip_key = client_ip_key(&headers);
+    if !app.login_limiter.allow(&ip_key) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            login_page(Some(
+                "Too many login attempts. Please wait a minute and try again.",
+            )),
+        )
+            .into_response();
+    }
+    let hashes = {
+        let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
+        match store.password_hashes() {
+            Ok(h) => h,
+            Err(e) => return err_response(e),
+        }
+    };
+    let password = f.password;
+    let matched =
+        match tokio::task::spawn_blocking(move || store::verify_password(&hashes, &password)).await
+        {
+            Ok(role) => role,
+            Err(_) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, "auth worker failed").into_response();
+            }
+        };
+    match matched {
+        Some(role) => {
+            let tok = {
+                let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
+                match store.create_session(role) {
+                    Ok(t) => t,
+                    Err(e) => return err_response(e),
+                }
+            };
             let prefix = forwarded_prefix(&headers);
             let target = if prefix.is_empty() {
                 "/".to_owned()
@@ -214,7 +330,7 @@ async fn sign_in(
             )
                 .into_response()
         }
-        Ok(None) => {
+        None => {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             (
                 StatusCode::UNAUTHORIZED,
@@ -222,7 +338,6 @@ async fn sign_in(
             )
                 .into_response()
         }
-        Err(e) => err_response(e),
     }
 }
 
@@ -642,6 +757,24 @@ async fn delete_submission(State(app): State<AppState>, AxumPath(id): AxumPath<i
     }
 }
 
+fn safe_disposition_filename(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| {
+            c.is_ascii()
+                && !c.is_ascii_control()
+                && !matches!(c, '"' | '\\' | ';' | '/' | '\r' | '\n')
+        })
+        .take(140)
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        "attachment".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 async fn download_submission_file(
     State(app): State<AppState>,
     AxumPath(id): AxumPath<i64>,
@@ -661,18 +794,23 @@ async fn download_submission_file(
         Ok(b) => b,
         Err(_) => return (StatusCode::NOT_FOUND, "attachment missing").into_response(),
     };
-    let disp = if sub.file_mime.starts_with("image/") || sub.file_mime == "application/pdf" {
-        format!("inline; filename=\"{}\"", sub.file_orig_name)
+    let safe_name = safe_disposition_filename(&sub.file_orig_name);
+    let disp_kind = if sub.file_mime.starts_with("image/") || sub.file_mime == "application/pdf" {
+        "inline"
     } else {
-        format!("attachment; filename=\"{}\"", sub.file_orig_name)
+        "attachment"
     };
+    let disp_val = HeaderValue::from_str(&format!("{disp_kind}; filename=\"{safe_name}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment; filename=\"attachment\""));
+    let mime_val = HeaderValue::from_str(&sub.file_mime)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, sub.file_mime)
-        .header(header::CONTENT_DISPOSITION, disp)
+        .header(header::CONTENT_TYPE, mime_val)
+        .header(header::CONTENT_DISPOSITION, disp_val)
         .header(header::CONTENT_SECURITY_POLICY, "sandbox")
         .body(Body::from(bytes))
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response())
 }
 
 #[derive(Deserialize)]
@@ -811,14 +949,14 @@ fn serve_static_file(site_dir: &Path, rel: &str, has_version_query: bool) -> Res
     let cache = if has_version_query {
         "private, max-age=31536000, immutable"
     } else {
-        "no-cache"
+        "private, no-store"
     };
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, static_mime(&resolved))
         .header(header::CACHE_CONTROL, cache)
         .body(Body::from(bytes))
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response())
 }
 
 async fn serve_index(State(app): State<AppState>, req: Request) -> Response {
@@ -874,6 +1012,7 @@ async fn main() {
         store: Arc::new(Mutex::new(store)),
         site_dir: Arc::new(site_dir),
         chat,
+        login_limiter: Arc::new(LoginLimiter::new()),
     };
 
     let family_api = Router::new()
@@ -914,7 +1053,10 @@ async fn main() {
 
 #[cfg(test)]
 mod upload_security_tests {
-    use super::verify_upload_bytes;
+    use super::{
+        forwarded_prefix, is_tailnet_direct, safe_disposition_filename, verify_upload_bytes,
+    };
+    use axum::http::{HeaderMap, HeaderValue};
 
     #[test]
     fn accepts_valid_headers_and_rejects_spoofed_or_scripted_files() {
@@ -934,5 +1076,29 @@ mod upload_security_tests {
         );
         assert!(verify_upload_bytes("txt", b"Grandma Kiyomi notes").is_ok());
         assert!(verify_upload_bytes("txt", b"<script>alert(1)</script>").is_err());
+    }
+
+    #[test]
+    fn validates_forwarded_prefix_and_disposition_filename() {
+        let mut h = HeaderMap::new();
+        assert_eq!(forwarded_prefix(&h), "");
+        assert!(is_tailnet_direct(&h));
+
+        h.insert("x-forwarded-prefix", HeaderValue::from_static("/abtree"));
+        assert_eq!(forwarded_prefix(&h), "/abtree");
+        assert!(!is_tailnet_direct(&h));
+
+        for bad in ["//evil.com", "/a/b", "/abtree;path=/", "/ab tree", "abtree"] {
+            h.insert("x-forwarded-prefix", HeaderValue::from_str(bad).unwrap());
+            assert_eq!(forwarded_prefix(&h), "", "should reject {bad}");
+            assert!(!is_tailnet_direct(&h));
+        }
+
+        assert_eq!(
+            safe_disposition_filename("photo_1961.jpg"),
+            "photo_1961.jpg"
+        );
+        assert_eq!(safe_disposition_filename("bad\";\r\n日本語.pdf"), "bad.pdf");
+        assert_eq!(safe_disposition_filename("日本語"), "attachment");
     }
 }

@@ -61,6 +61,7 @@
           description = "Mint Libri core credential for learn.su.is";
           wantedBy = singleton "multi-user.target";
           after = singleton "libri-core.service";
+          wants = singleton "libri-core.service";
           before = singleton "learn.service";
           unitConfig = {
             ConditionFileIsExecutable = core;

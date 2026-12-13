@@ -16,8 +16,10 @@
 
 mod store;
 
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::{Form, Path, Query, Request, State};
@@ -30,16 +32,78 @@ use serde_json::json;
 
 use store::{CoverIn, DefaultIn, Error, OffIn, PersonIn, Role, Rules, ShiftIn, Store};
 
+const LOGIN_RATE_WINDOW: Duration = Duration::from_secs(60);
+const LOGIN_RATE_PER_IP: usize = 10;
+const LOGIN_RATE_GLOBAL: usize = 40;
+const LOGIN_RATE_MAX_KEYS: usize = 1024;
+
+#[derive(Default)]
+struct LoginRateState {
+    per_ip: HashMap<String, VecDeque<Instant>>,
+    global: VecDeque<Instant>,
+}
+
+struct LoginLimiter {
+    state: Mutex<LoginRateState>,
+}
+
+impl LoginLimiter {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(LoginRateState::default()),
+        }
+    }
+
+    fn allow(&self, ip_key: &str) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        while let Some(&front) = st.global.front() {
+            if now.duration_since(front) > LOGIN_RATE_WINDOW {
+                st.global.pop_front();
+            } else {
+                break;
+            }
+        }
+        st.per_ip.retain(|_, q| {
+            while let Some(&front) = q.front() {
+                if now.duration_since(front) > LOGIN_RATE_WINDOW {
+                    q.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !q.is_empty()
+        });
+        if st.global.len() >= LOGIN_RATE_GLOBAL {
+            return false;
+        }
+        if !st.per_ip.contains_key(ip_key) && st.per_ip.len() >= LOGIN_RATE_MAX_KEYS {
+            return false;
+        }
+        let q = st.per_ip.entry(ip_key.to_owned()).or_default();
+        if q.len() >= LOGIN_RATE_PER_IP {
+            return false;
+        }
+        q.push_back(now);
+        st.global.push_back(now);
+        true
+    }
+}
+
 /// One connection behind a lock: a handful of people use this, and every
 /// request is a few small queries.
-type App = Arc<Mutex<Store>>;
+#[derive(Clone)]
+struct App {
+    store: Arc<Mutex<Store>>,
+    login_limiter: Arc<LoginLimiter>,
+}
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
 }
 
 fn reply<T: Serialize>(app: &App, f: impl FnOnce(&Store) -> Result<T, Error>) -> Response {
-    let store = app.lock().unwrap_or_else(|p| p.into_inner());
+    let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
     match f(&store) {
         Ok(v) => Json(v).into_response(),
         Err(Error::Bad(why)) => (StatusCode::BAD_REQUEST, why).into_response(),
@@ -213,15 +277,27 @@ fn session(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn client_ip_key(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .unwrap_or("direct")
+        .to_owned()
+}
+
+fn login_page_msg(msg: Option<&str>) -> Html<String> {
+    let block = match msg {
+        Some(m) => format!("<p class=\"wrong\">{m}</p>"),
+        None => String::new(),
+    };
+    Html(LOGIN.replace("<!--wrong-->", &block))
+}
+
 fn login_page(wrong: bool) -> Html<String> {
-    Html(LOGIN.replace(
-        "<!--wrong-->",
-        if wrong {
-            "<p class=\"wrong\">That's not it. Try again.</p>"
-        } else {
-            ""
-        },
-    ))
+    login_page_msg(wrong.then_some("That's not it. Try again."))
 }
 
 fn signed(token: &str) -> [(header::HeaderName, String); 1] {
@@ -236,25 +312,63 @@ struct Password {
     password: String,
 }
 
-async fn sign_in(State(app): State<App>, Form(f): Form<Password>) -> Response {
-    let t = app
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .sign_in(&f.password);
-    match t {
-        Ok(Some((t, _))) => (signed(&t), Redirect::to("/")).into_response(),
-        Ok(None) => {
+async fn sign_in(State(app): State<App>, headers: HeaderMap, Form(f): Form<Password>) -> Response {
+    let ip_key = client_ip_key(&headers);
+    if !app.login_limiter.allow(&ip_key) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            login_page_msg(Some("Too many attempts. Wait a minute and try again.")),
+        )
+            .into_response();
+    }
+    let hashes = {
+        let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
+        match store.password_hashes() {
+            Ok(h) => h,
+            Err(e) => {
+                drop(store);
+                return reply::<()>(&app, |_| Err(e));
+            }
+        }
+    };
+    let password = f.password;
+    let matched =
+        match tokio::task::spawn_blocking(move || store::verify_password(&hashes, &password)).await
+        {
+            Ok(role) => role,
+            Err(_) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, "auth worker failed").into_response();
+            }
+        };
+    match matched {
+        Some(role) => {
+            let tok = {
+                let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
+                match store.create_session(role) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        drop(store);
+                        return reply::<()>(&app, |_| Err(e));
+                    }
+                }
+            };
+            (signed(&tok), Redirect::to("/")).into_response()
+        }
+        None => {
             // Slows guessing; the lock is not held while waiting.
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             (StatusCode::UNAUTHORIZED, login_page(true)).into_response()
         }
-        Err(e) => reply::<()>(&app, |_| Err(e)),
     }
 }
 
 async fn sign_out(State(app): State<App>, headers: HeaderMap) -> Response {
     if let Some(t) = session(&headers) {
-        let done = app.lock().unwrap_or_else(|p| p.into_inner()).sign_out(&t);
+        let done = app
+            .store
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .sign_out(&t);
         if let Err(e) = done {
             return reply::<()>(&app, |_| Err(e));
         }
@@ -275,7 +389,7 @@ struct NewPassword {
 /// Sets one of the two passwords. The manager who changed their own stays
 /// signed in.
 async fn set_password(State(app): State<App>, Json(b): Json<NewPassword>) -> Response {
-    let store = app.lock().unwrap_or_else(|p| p.into_inner());
+    let store = app.store.lock().unwrap_or_else(|p| p.into_inner());
     let done = store.set_password(b.role, &b.password).and_then(|()| {
         if b.role == Role::Admin {
             store.sign_in(&b.password)
@@ -298,7 +412,8 @@ async fn passwords(State(app): State<App>) -> Response {
 }
 
 fn role(app: &App, headers: &HeaderMap) -> Result<Option<Role>, Error> {
-    app.lock()
+    app.store
+        .lock()
         .unwrap_or_else(|p| p.into_inner())
         .role(session(headers).as_deref())
 }
@@ -326,7 +441,10 @@ async fn main() {
     let state = PathBuf::from(env("ENDGRAIN_STATE"));
     std::fs::create_dir_all(&state).unwrap_or_else(|e| panic!("{}: {e}", state.display()));
     let store = Store::open(&state.join("endgrain.db")).unwrap_or_else(|e| panic!("{e:?}"));
-    let app: App = Arc::new(Mutex::new(store));
+    let app = App {
+        store: Arc::new(Mutex::new(store)),
+        login_limiter: Arc::new(LoginLimiter::new()),
+    };
 
     let board_routes = Router::new()
         .route("/api/board", get(board))

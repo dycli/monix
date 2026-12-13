@@ -321,18 +321,25 @@ impl LibriBridge {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(64);
         let mut upstream = resp.into_body();
         tokio::spawn(async move {
-            let mut buf = String::new();
-            while let Some(frame_res) = upstream.frame().await {
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                let frame_res = tokio::select! {
+                    _ = tx.closed() => break,
+                    next = upstream.frame() => match next {
+                        Some(res) => res,
+                        None => break,
+                    },
+                };
                 let Ok(frame) = frame_res else {
                     break;
                 };
                 let Ok(chunk) = frame.into_data() else {
                     continue;
                 };
-                buf.push_str(&String::from_utf8_lossy(&chunk));
-                while let Some(nl) = buf.find('\n') {
-                    let line = buf[..nl].trim().to_string();
-                    buf.drain(..=nl);
+                buf.extend_from_slice(&chunk);
+                while let Some(nl) = buf.iter().position(|&b| b == b'\n') {
+                    let raw_line: Vec<u8> = buf.drain(..=nl).collect();
+                    let line = String::from_utf8_lossy(&raw_line[..nl]).trim().to_string();
                     if line.is_empty() {
                         continue;
                     }

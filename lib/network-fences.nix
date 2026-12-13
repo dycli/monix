@@ -23,9 +23,14 @@ in
     "fe80::/10"
   ];
 
+  # Denies local/private/tailnet and loopback by default; systemd evaluates
+  # IPAddressAllow before IPAddressDeny, so callers that need 127.0.0.0/24 or
+  # DNS stubs pair this with IPAddressAllow = fences.loopback (or 127.0.0.53/32).
   internetOnlyDeny = [
     "link-local"
     "multicast"
+    "127.0.0.0/8"
+    "::1/128"
     "10.0.0.0/8"
     "172.16.0.0/12"
     "192.168.0.0/16"

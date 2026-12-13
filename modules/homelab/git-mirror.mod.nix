@@ -105,7 +105,11 @@
           ReadWritePaths = singleton dir;
           # The seat reads the mirror through the group.
           UMask = "0027";
-          # GitHub only; the house stays out of reach.
+          # GitHub only (plus resolved's DNS stubs); the house stays out of reach.
+          IPAddressAllow = [
+            "127.0.0.53/32"
+            "127.0.0.54/32"
+          ];
           IPAddressDeny = fences.internetOnlyDeny;
         };
       };

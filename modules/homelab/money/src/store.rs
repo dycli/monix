@@ -3,9 +3,10 @@
 //! banks said, with no secret in it, so the household's assistants read it
 //! through the group.
 
+use std::cell::OnceCell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -95,7 +96,8 @@ CREATE TABLE IF NOT EXISTS credit (
 );";
 
 pub struct Store {
-    pub vault: Connection,
+    vault: OnceCell<Connection>,
+    vault_path: PathBuf,
     pub finance: Connection,
 }
 
@@ -103,15 +105,39 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str()
 }
 
+fn open_conn(path: &Path, label: &str) -> Result<Connection, String> {
+    let c = Connection::open(path).map_err(|e| format!("{label}: {e}"))?;
+    c.busy_timeout(std::time::Duration::from_secs(10))
+        .map_err(|e| format!("{label}: {e}"))?;
+    Ok(c)
+}
+
 impl Store {
+    /// Lightweight per-request open (assumes `Store::prepare` ran at startup).
+    /// Opens only `finance.db`; `vault/vault.db` is opened lazily if a vault
+    /// method is called.
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let open = |name: &str, schema: &str| -> Result<Connection, String> {
-            let c = Connection::open(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
-            c.busy_timeout(std::time::Duration::from_secs(10))
-                .and_then(|()| c.execute_batch(schema))
-                .map_err(|e| format!("{name}: {e}"))?;
-            Ok(c)
-        };
+        let finance = open_conn(&dir.join("finance.db"), "finance.db")?;
+        Ok(Self {
+            vault: OnceCell::new(),
+            vault_path: dir.join("vault").join("vault.db"),
+            finance,
+        })
+    }
+
+    fn vault(&self) -> Result<&Connection, String> {
+        if let Some(c) = self.vault.get() {
+            return Ok(c);
+        }
+        let c = open_conn(&self.vault_path, "vault/vault.db")?;
+        let _ = self.vault.set(c);
+        Ok(self.vault.get().expect("vault initialized"))
+    }
+
+    /// One-time startup initialization: sets directory/file permissions,
+    /// migrates `finance.db` and `vault/vault.db`, and brings the money page's
+    /// tables, view, and category list up to this build.
+    pub fn prepare(dir: &Path) -> Result<Self, String> {
         // The group may enter the state folder but not the vault folder;
         // SQLite's journals sit beside their database, so the tokens' journal
         // stays private too.
@@ -120,41 +146,48 @@ impl Store {
                 .map_err(|e| format!("{}: {e}", path.display()))
         };
         mode(dir, 0o750)?;
-        let vault = dir.join("vault");
-        fs::create_dir_all(&vault).map_err(|e| format!("{}: {e}", vault.display()))?;
-        mode(&vault, 0o700)?;
+        let vault_dir = dir.join("vault");
+        fs::create_dir_all(&vault_dir).map_err(|e| format!("{}: {e}", vault_dir.display()))?;
+        mode(&vault_dir, 0o700)?;
         // Before the vault had its own folder it sat beside finance.db.
-        if dir.join("vault.db").exists() && !vault.join("vault.db").exists() {
-            fs::rename(dir.join("vault.db"), vault.join("vault.db")).map_err(|e| e.to_string())?;
+        if dir.join("vault.db").exists() && !vault_dir.join("vault.db").exists() {
+            fs::rename(dir.join("vault.db"), vault_dir.join("vault.db"))
+                .map_err(|e| e.to_string())?;
         }
-        let finance = open("finance.db", FINANCE)?;
+
+        let finance = open_conn(&dir.join("finance.db"), "finance.db")?;
+        finance
+            .execute_batch(FINANCE)
+            .map_err(|e| format!("finance.db: {e}"))?;
         // A rollback journal, not WAL: a WAL reader needs write access to
         // the shared-memory file, and readers here only get to read.
         finance
             .pragma_update(None, "journal_mode", "delete")
             .map_err(|e| e.to_string())?;
         mode(&dir.join("finance.db"), 0o640)?;
+        finance
+            .execute_batch(crate::money::SCHEMA)
+            .map_err(|e| format!("finance.db: {e}"))?;
+        crate::money::seed(&finance)?;
+
+        let vault_path = vault_dir.join("vault.db");
+        let vault_conn = open_conn(&vault_path, "vault/vault.db")?;
+        vault_conn
+            .execute_batch(VAULT)
+            .map_err(|e| format!("vault/vault.db: {e}"))?;
+        let vault = OnceCell::new();
+        let _ = vault.set(vault_conn);
+
         Ok(Self {
-            vault: open("vault/vault.db", VAULT)?,
+            vault,
+            vault_path,
             finance,
         })
     }
 
-    /// Opens the databases and brings the money page's tables, view and
-    /// category list up to this build. Once at start, not per request:
-    /// rebuilding the view is a write.
-    pub fn prepare(dir: &Path) -> Result<Self, String> {
-        let s = Self::open(dir)?;
-        s.finance
-            .execute_batch(crate::money::SCHEMA)
-            .map_err(|e| format!("finance.db: {e}"))?;
-        crate::money::seed(&s.finance)?;
-        Ok(s)
-    }
-
     /// Every Item ever linked; on the Trial plan this is the count of used slots.
     pub fn slots(&self) -> Result<i64, String> {
-        self.vault
+        self.vault()?
             .query_row("SELECT count(*) FROM items", [], |r| r.get(0))
             .map_err(|e| e.to_string())
     }
@@ -188,7 +221,7 @@ impl Store {
     }
 
     pub fn add(&self, item: &str, token: &str) -> Result<(), String> {
-        self.vault
+        self.vault()?
             .execute(
                 "INSERT OR REPLACE INTO items (item_id, access_token) VALUES (?1, ?2)",
                 params![item, token],
@@ -205,7 +238,7 @@ impl Store {
 
     pub fn items(&self) -> Result<Vec<String>, String> {
         let mut q = self
-            .vault
+            .vault()?
             .prepare(
                 "SELECT item_id FROM items WHERE item_id NOT IN (SELECT item_id FROM gone)
                  ORDER BY created",
@@ -248,13 +281,14 @@ impl Store {
         t.execute("DELETE FROM items WHERE item_id = ?1", params![item])
             .map_err(e)?;
         t.commit().map_err(e)?;
-        self.vault
+        let vault = self.vault()?;
+        vault
             .execute(
                 "INSERT OR IGNORE INTO gone (item_id) VALUES (?1)",
                 params![item],
             )
             .and_then(|_| {
-                self.vault.execute(
+                vault.execute(
                     "UPDATE items SET access_token = '', cursor = NULL WHERE item_id = ?1",
                     params![item],
                 )
@@ -264,7 +298,7 @@ impl Store {
     }
 
     pub fn token(&self, item: &str) -> Result<(String, Option<String>), String> {
-        self.vault
+        self.vault()?
             .query_row(
                 "SELECT access_token, cursor FROM items WHERE item_id = ?1",
                 params![item],
@@ -389,7 +423,7 @@ impl Store {
             }
         }
         t.commit().map_err(|e| e.to_string())?;
-        self.vault
+        self.vault()?
             .execute(
                 "UPDATE items SET cursor = ?2 WHERE item_id = ?1",
                 params![item, cursor],

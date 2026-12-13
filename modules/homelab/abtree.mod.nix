@@ -45,8 +45,9 @@
         users.users.abtree = {
           isSystemUser = true;
           group = "abtree";
-          # /var/lib/labs is 2750 bridge:nginx; joining nginx grants read access to the atlas.
-          extraGroups = singleton "nginx";
+          # /var/lib/labs is 2750 bridge:labs; joining labs grants read access to the atlas
+          # without exposing nginx-readable secrets such as /var/lib/acme keys.
+          extraGroups = singleton "labs";
         };
         users.groups.abtree.members = singleton topology.seat.user;
 
@@ -71,6 +72,7 @@
             StateDirectoryMode = "0750";
             UMask = "0027";
             ReadOnlyPaths = singleton siteDir;
+            InaccessiblePaths = singleton "/var/lib/acme";
             LoadCredential = optional (cfg.anthropicKeyFile != null) "anthropic-key:${cfg.anthropicKeyFile}";
             ExecStart = getExe abtree;
             Restart = "on-failure";

@@ -179,7 +179,9 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+    /// One-time startup initialization: creates directories, enables WAL,
+    /// runs schema migrations, and seeds starter sources/watches if empty.
+    pub fn init(path: &Path) -> rusqlite::Result<Self> {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -194,6 +196,17 @@ impl Store {
         store.migrate()?;
         store.seed_if_empty()?;
         Ok(store)
+    }
+
+    /// Lightweight per-request connection open (assumes `Store::init` already ran).
+    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;",
+        )?;
+        Ok(Self { conn })
     }
 
     fn migrate(&self) -> rusqlite::Result<()> {
@@ -796,7 +809,24 @@ impl Store {
         Ok(())
     }
 
+    pub fn active_watches(&self) -> rusqlite::Result<Vec<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, terms FROM watches WHERE enabled = 1")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    }
+
     pub fn upsert_item(&self, item: &NewItem) -> rusqlite::Result<(i64, bool)> {
+        let watches = self.active_watches()?;
+        self.upsert_item_with_watches(item, &watches)
+    }
+
+    pub fn upsert_item_with_watches(
+        &self,
+        item: &NewItem,
+        watches: &[(i64, String)],
+    ) -> rusqlite::Result<(i64, bool)> {
         let now = Utc::now().to_rfc3339();
         let existing: Option<i64> = self
             .conn
@@ -833,7 +863,7 @@ impl Store {
             ],
         )?;
         let id = self.conn.last_insert_rowid();
-        self.apply_watches_to_item(id, &item.title, &item.summary, &item.content_text)?;
+        self.apply_watches_with(id, &item.title, &item.summary, &item.content_text, watches)?;
         Ok((id, true))
     }
 
@@ -1262,21 +1292,29 @@ impl Store {
         summary: &str,
         body: &str,
     ) -> rusqlite::Result<()> {
-        let watches = self.list_watches()?;
+        let watches = self.active_watches()?;
+        self.apply_watches_with(item_id, title, summary, body, &watches)
+    }
+
+    fn apply_watches_with(
+        &self,
+        item_id: i64,
+        title: &str,
+        summary: &str,
+        body: &str,
+        watches: &[(i64, String)],
+    ) -> rusqlite::Result<()> {
         let body_prefix: String = body.chars().take(6000).collect();
         let hay = format!("{title} {summary} {body_prefix}").to_lowercase();
         self.conn.execute(
             "DELETE FROM item_watches WHERE item_id = ?1",
             params![item_id],
         )?;
-        for w in watches {
-            if !w.enabled {
-                continue;
-            }
-            if watch_matches(&w.terms, &hay) {
+        for (watch_id, terms) in watches {
+            if watch_matches(terms, &hay) {
                 self.conn.execute(
                     "INSERT OR IGNORE INTO item_watches (item_id, watch_id) VALUES (?1, ?2)",
-                    params![item_id, w.id],
+                    params![item_id, watch_id],
                 )?;
             }
         }
@@ -1434,7 +1472,7 @@ impl Store {
 
         // Seed clusters by high-signal tokens appearing in 2..=18 recent items across >= 2 sources
         let mut used_items: HashSet<i64> = HashSet::new();
-        let mut candidates: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut candidates: Vec<(String, Vec<usize>, usize)> = Vec::new();
         for (tok, &cnt) in &freq {
             if !(2..=18).contains(&cnt) || tok.len() < 4 {
                 continue;
@@ -1448,19 +1486,13 @@ impl Store {
             let distinct_sources: HashSet<i64> =
                 idxs.iter().map(|&idx| recent[idx].source_id).collect();
             if distinct_sources.len() >= 2 {
-                candidates.push((tok.clone(), idxs));
+                candidates.push((tok.clone(), idxs, distinct_sources.len()));
             }
         }
-        candidates.sort_by(|a, b| {
-            let sa: HashSet<i64> = a.1.iter().map(|&i| recent[i].source_id).collect();
-            let sb: HashSet<i64> = b.1.iter().map(|&i| recent[i].source_id).collect();
-            sb.len()
-                .cmp(&sa.len())
-                .then_with(|| b.1.len().cmp(&a.1.len()))
-        });
+        candidates.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.len().cmp(&a.1.len())));
 
         let mut clusters = Vec::new();
-        for (tok, idxs) in candidates {
+        for (tok, idxs, _) in candidates {
             if clusters.len() >= 8 {
                 break;
             }
@@ -2111,7 +2143,7 @@ mod tests {
     fn schema_fts_watch_and_clustering() {
         let dir = std::env::temp_dir().join(format!("news-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let store = Store::open(&dir.join("news.db")).expect("open store");
+        let store = Store::init(&dir.join("news.db")).expect("open store");
         let sources = store.list_sources().expect("sources");
         assert!(sources.len() >= 20, "starter sources seeded");
 

@@ -8,11 +8,31 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::store::{TestCaseSpec, sanitize_filename};
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    if let Ok(pgid) = i32::try_from(pid)
+        && pgid > 0
+    {
+        // SAFETY: sending SIGKILL (9) to the child's own process group created via process_group(0).
+        unsafe {
+            let _ = kill(-pgid, 9);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(_pid: u32) {}
 
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(15);
 const RUN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -283,6 +303,29 @@ struct ProcOut {
     spawn_err: Option<String>,
 }
 
+async fn read_bounded<R: AsyncRead + Unpin>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if out.len() < limit {
+                    let take = (limit - out.len()).min(n);
+                    out.extend_from_slice(&buf[..take]);
+                    if take < n {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+    }
+    (out, truncated)
+}
+
 async fn run_process(
     cwd: &Path,
     bin: &str,
@@ -291,12 +334,23 @@ async fn run_process(
     timeout: Duration,
 ) -> ProcOut {
     let mut cmd = Command::new(bin);
+    cmd.env_clear();
+    if let Some(path) = std::env::var_os("PATH") {
+        cmd.env("PATH", path);
+    }
+    cmd.env("HOME", cwd)
+        .env("TMPDIR", cwd)
+        .env("LANG", "C.UTF-8")
+        .env("LC_ALL", "C.UTF-8");
     cmd.args(args)
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -309,6 +363,7 @@ async fn run_process(
             };
         }
     };
+    let child_pid = child.id();
 
     if let Some(mut stdin_pipe) = child.stdin.take() {
         let bytes = stdin_data.as_bytes().to_vec();
@@ -318,37 +373,90 @@ async fn run_process(
         });
     }
 
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(Ok(out)) => ProcOut {
-            exit_code: out.status.code(),
-            stdout: clamp_utf8(&out.stdout),
-            stderr: clamp_utf8(&out.stderr),
-            timed_out: false,
-            spawn_err: None,
-        },
-        Ok(Err(e)) => ProcOut {
-            exit_code: None,
-            stdout: String::new(),
-            stderr: String::new(),
-            timed_out: false,
-            spawn_err: Some(e.to_string()),
-        },
-        Err(_) => ProcOut {
-            exit_code: None,
-            stdout: String::new(),
-            stderr: String::new(),
-            timed_out: true,
-            spawn_err: None,
-        },
+    let stdout_task = child
+        .stdout
+        .take()
+        .map(|p| tokio::spawn(read_bounded(p, MAX_OUTPUT_BYTES)));
+    let stderr_task = child
+        .stderr
+        .take()
+        .map(|p| tokio::spawn(read_bounded(p, MAX_OUTPUT_BYTES)));
+
+    match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(Ok(status)) => {
+            if let Some(pid) = child_pid {
+                kill_process_group(pid);
+            }
+            let (out_bytes, out_trunc) = match stdout_task {
+                Some(t) => tokio::time::timeout(Duration::from_millis(500), t)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default(),
+                None => (Vec::new(), false),
+            };
+            let (err_bytes, err_trunc) = match stderr_task {
+                Some(t) => tokio::time::timeout(Duration::from_millis(500), t)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default(),
+                None => (Vec::new(), false),
+            };
+            ProcOut {
+                exit_code: status.code(),
+                stdout: format_clamped(&out_bytes, out_trunc),
+                stderr: format_clamped(&err_bytes, err_trunc),
+                timed_out: false,
+                spawn_err: None,
+            }
+        }
+        Ok(Err(e)) => {
+            if let Some(pid) = child_pid {
+                kill_process_group(pid);
+            }
+            if let Some(t) = stdout_task {
+                t.abort();
+            }
+            if let Some(t) = stderr_task {
+                t.abort();
+            }
+            ProcOut {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: String::new(),
+                timed_out: false,
+                spawn_err: Some(e.to_string()),
+            }
+        }
+        Err(_) => {
+            if let Some(pid) = child_pid {
+                kill_process_group(pid);
+            }
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            if let Some(t) = stdout_task {
+                t.abort();
+            }
+            if let Some(t) = stderr_task {
+                t.abort();
+            }
+            ProcOut {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: String::new(),
+                timed_out: true,
+                spawn_err: None,
+            }
+        }
     }
 }
 
-fn clamp_utf8(bytes: &[u8]) -> String {
-    if bytes.len() <= MAX_OUTPUT_BYTES {
-        return String::from_utf8_lossy(bytes).into_owned();
+fn format_clamped(bytes: &[u8], truncated: bool) -> String {
+    let mut s = String::from_utf8_lossy(bytes).into_owned();
+    if truncated {
+        s.push_str("\n...[output truncated]");
     }
-    let mut s = String::from_utf8_lossy(&bytes[..MAX_OUTPUT_BYTES]).into_owned();
-    s.push_str("\n...[output truncated]");
     s
 }
 
