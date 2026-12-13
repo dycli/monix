@@ -11,7 +11,12 @@
 {
   flake.nixosModules.hyprland = self.nixosModules.kde-integration;
   flake.nixosModules.kde-integration =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       inherit (lib.lists) singleton;
       inherit (lib.meta) getExe;
@@ -63,6 +68,7 @@
 
       systemd.user.services.xembed-sni-proxy = {
         description = "Bridge legacy XEmbed tray icons to StatusNotifier";
+        unitConfig.ConditionUser = config.primaryUser;
         partOf = singleton "graphical-session.target";
         after = [
           "graphical-session.target"

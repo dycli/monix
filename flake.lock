@@ -425,11 +425,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796434808,
-        "narHash": "sha256-jJfXYJSTmUugsF3zd1Du9JVNakWiv8XeeChjW3vaxFI=",
+        "lastModified": 1797170996,
+        "narHash": "sha256-P3cdjzCW8VdOkcToRPSyncjr9XvV66Ckfowz484hvCM=",
         "ref": "main",
-        "rev": "402ef83ff057293d4f243373fcf319fbe13b483e",
-        "revCount": 31,
+        "rev": "e3389b9c59a42294f66221a9e585f8aa88d1baee",
+        "revCount": 32,
         "type": "git",
         "url": "https://github.com/dycli/hippo2"
       },
@@ -446,11 +446,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796751699,
-        "narHash": "sha256-lvUYNXk+Bd/EHmTtp+2zpPMFr7/+L2tCD7p9jFsbS5w=",
+        "lastModified": 1797170758,
+        "narHash": "sha256-jdiLMoOavDi/hv952E8YGubaXGSMZBLcrmtLzEyq6uM=",
         "ref": "main",
-        "rev": "357560b4f31333797d09e3823408e1bf941b7a93",
-        "revCount": 8,
+        "rev": "5f85b05eed108f8f8aa7a73d36b658940354dba9",
+        "revCount": 9,
         "type": "git",
         "url": "https://github.com/dycli/hob"
       },

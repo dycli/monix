@@ -30,6 +30,7 @@
       # systemd user units do not inherit the session's XDG_DATA_DIRS.
       systemd.user.services.ship-shell = {
         description = "Kestrel desktop shell";
+        unitConfig.ConditionUser = config.primaryUser;
         path = [
           pkgs.bluez-tools
           pkgs.brightnessctl
