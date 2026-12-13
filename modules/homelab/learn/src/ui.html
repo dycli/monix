@@ -244,14 +244,38 @@ textarea.code[readonly] { opacity: 0.82; }
   border-radius: 4px; background: rgba(0,0,0,0.22);
 }
 
-details.stdin-drawer { margin-top: 10px; }
-details.stdin-drawer summary {
-  cursor: pointer; font-size: 12px; font-weight: 600; color: var(--dim); user-select: none;
+.stdin-panel {
+  margin-top: 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); overflow: hidden;
 }
+.stdin-panel:focus-within { border-color: var(--accent); }
+.stdin-hd {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.stdin-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+.stdin-title strong {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg);
+}
+.stdin-hint { font-size: 11.5px; color: var(--dim); }
+.stdin-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stdin-pill {
+  border: 1px solid var(--line); background: var(--surface); color: var(--dim);
+  border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.stdin-pill:hover { color: var(--fg); border-color: var(--dim); }
 .stdin-box {
-  width: 100%; margin-top: 6px; min-height: 64px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 8px;
-  background: var(--bg); color: var(--fg); font: 12.5px/1.45 var(--mono); resize: vertical;
+  display: block; width: 100%; min-height: 56px; height: 74px; padding: 8px 10px;
+  border: 0; outline: none; background: transparent; color: var(--fg);
+  font: 12.5px/1.45 var(--mono); resize: vertical;
+}
+.run-io-grid {
+  display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr); gap: 8px;
+}
+.run-tip {
+  margin-top: 8px; padding: 7px 10px; border-radius: 6px;
+  background: var(--amber-bg); color: var(--amber); font: 12px/1.45 var(--sans);
 }
 
 /* Output & whitespace diff */
@@ -545,7 +569,7 @@ details.stdin-drawer summary {
   .tutor-pane { width: 100%; max-width: none; }
   .shell[data-mobile-pane="work"] .tutor-pane { display: none; }
   .shell[data-mobile-pane="tutor"] .work-pane { display: none; }
-  .io-grid, .diff-grid, .form-grid { grid-template-columns: 1fr; }
+  .io-grid, .diff-grid, .form-grid, .run-io-grid { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rate-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-row { grid-template-columns: 1fr 56px; }
@@ -625,11 +649,19 @@ details.stdin-drawer summary {
 </div>
 
 <script>
+function loadSavedStdins() {
+  try {
+    const raw = localStorage.getItem("learn.stdin.v1");
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return {}; }
+}
+
 const state = {
   snap: null,
   view: "work",
   activeFile: null,
-  customStdin: "",
+  stdinByItem: loadSavedStdins(),
   running: false,
   saveStatus: "Saved",
   saveTimer: null,
@@ -729,6 +761,20 @@ async function api(path, opts) {
   return data;
 }
 
+function getCustomStdin(item) {
+  if (!item) return "";
+  const key = String(item.id);
+  if (Object.prototype.hasOwnProperty.call(state.stdinByItem, key)) {
+    return state.stdinByItem[key];
+  }
+  return item.tests?.[0]?.input || "";
+}
+
+function setCustomStdin(itemId, value) {
+  state.stdinByItem[String(itemId)] = value;
+  try { localStorage.setItem("learn.stdin.v1", JSON.stringify(state.stdinByItem)); } catch {}
+}
+
 /* ---------- Workspace loading & rendering ---------- */
 async function loadWorkspace(preserveEditorFocus = false) {
   const snap = await api("/api/workspace");
@@ -736,17 +782,18 @@ async function loadWorkspace(preserveEditorFocus = false) {
   state.snap = snap;
   if (snap.active_item?.id !== prevItemId) {
     state.activeFile = null;
-    state.customStdin = "";
   }
   renderHeader();
   renderQuickChips();
+  const focusedId = document.activeElement?.id || "";
+  const editingText = focusedId === "codeEditor" || focusedId === "stdinBox" || focusedId === "quizInput";
   if (state.view === "review") {
     if (!preserveEditorFocus) {
       await loadReviewQueue(true);
     } else {
       renderHeader();
     }
-  } else if (!preserveEditorFocus || document.activeElement?.id !== "codeEditor") {
+  } else if (!preserveEditorFocus || !editingText) {
     renderWorkPane();
   } else {
     // Still refresh output panel / header badges without clobbering cursor.
@@ -904,6 +951,12 @@ function renderWorkPane() {
     const lineCount = Math.max(1, content.split("\n").length);
     const gutterText = Array.from({ length: lineCount }, (_, i) => i + 1).join("\n");
 
+    const stdinVal = getCustomStdin(item);
+    const sampleButtons = (item.tests || [])
+      .map((t, idx) => ({ t, idx }))
+      .filter(({ t }) => (t.input || "").length > 0)
+      .slice(0, 4);
+
     html += `<div class="card">
       <div class="file-bar">
         <div class="file-tabs">
@@ -915,10 +968,23 @@ function renderWorkPane() {
         <div class="gutter" id="codeGutter">${gutterText}</div>
         <textarea class="code" id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" ${cur && !cur.editable ? "readonly" : ""}>${esc(content)}</textarea>
       </div>
+      <div class="stdin-panel">
+        <div class="stdin-hd">
+          <div class="stdin-title">
+            <strong>Program input</strong>
+            <span class="stdin-hint">(optional — values for Scanner / stdin)</span>
+          </div>
+          <div class="stdin-presets">
+            ${sampleButtons.map(({ t, idx }) => `<button type="button" class="stdin-pill" data-fill-stdin="${idx}" title="Load input from test: ${esc(t.name)}">${esc(t.name)}</button>`).join("")}
+            <button type="button" class="stdin-pill" id="clearStdinBtn" title="Clear program input">Clear</button>
+          </div>
+        </div>
+        <textarea class="stdin-box" id="stdinBox" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Enter your own input values here (one per line or space-separated). Press Ctrl+Enter here to run with this input…">${esc(stdinVal)}</textarea>
+      </div>
       <div class="actions">
         <div class="btn-grp">
-          <button class="btn good" id="testBtn" ${state.running ? "disabled" : ""}>▶ Run Tests <span class="kbd">Ctrl+↵</span></button>
-          <button class="btn primary" id="runBtn" ${state.running ? "disabled" : ""}>▶ Run Custom</button>
+          <button class="btn primary" id="runBtn" ${state.running ? "disabled" : ""} title="Develop mode: run with your Program input above">▶ Run Program <span class="kbd">Ctrl+⇧+↵</span></button>
+          <button class="btn good" id="testBtn" ${state.running ? "disabled" : ""} title="Submit mode: run all grading test cases">✓ Run Tests <span class="kbd">Ctrl+↵</span></button>
           <button class="btn" id="askTutorBtn">Ask Tutor</button>
           <button class="btn" id="makeCardFromLabBtn" title="Capture a mistake or pattern from this lab as an FSRS flashcard">+ Card</button>
         </div>
@@ -926,10 +992,6 @@ function renderWorkPane() {
           <button class="btn subtle" id="resetBtn">Reset Template</button>
         </div>
       </div>
-      <details class="stdin-drawer" ${state.customStdin ? "open" : ""}>
-        <summary>Custom stdin input</summary>
-        <textarea class="stdin-box" id="stdinBox" placeholder="Optional stdin lines for Run Custom…">${esc(state.customStdin || (item.tests?.[0]?.input || ""))}</textarea>
-      </details>
       <div id="outputMount">${renderOutputPanel(snap.latest_run)}</div>
     </div>`;
   } else if (item.kind === "quiz") {
@@ -965,7 +1027,7 @@ function renderOutputPanel(run) {
   const hdClass = run.ok ? "pass" : "fail";
   const label = run.mode === "test"
     ? (run.ok ? `ALL TESTS PASSED ✓ · ${run.summary}` : `TESTS FAILED · ${run.summary}`)
-    : (run.ok ? `RUN OUTPUT · ${run.summary}` : `ERROR · ${run.summary}`);
+    : (run.ok ? `PROGRAM OUTPUT · ${run.summary}` : `ERROR · ${run.summary}`);
   let body = "";
   if (Array.isArray(out.cases) && out.cases.length) {
     body = out.cases.map(c => `<div class="case ${c.ok ? "ok" : "bad"}">
@@ -982,6 +1044,20 @@ function renderOutputPanel(run) {
         }
       </div>
     </div>`).join("");
+  } else if (out.stage === "run") {
+    const usedStdin = out.stdin ?? "";
+    const stdout = out.stdout ?? "";
+    const stderr = out.stderr ?? "";
+    let tip = "";
+    if (stderr.includes("NoSuchElementException")) {
+      tip = `<div class="run-tip">Tip: Scanner tried to read another value, but Program input ran out. Add the missing input line(s) above and click Run Program.</div>`;
+    } else if (stderr.includes("InputMismatchException")) {
+      tip = `<div class="run-tip">Tip: Scanner expected a different type (for example, an int or double instead of text). Check the order and format of your Program input above.</div>`;
+    }
+    body = `<div class="run-io-grid">
+      <div class="diff-col"><div class="dk">Program Input</div><pre>${usedStdin ? esc(usedStdin) : '<span style="color:var(--dim)">(empty)</span>'}</pre></div>
+      <div class="diff-col"><div class="dk">Program Output</div><pre>${stdout ? esc(stdout) : '<span style="color:var(--dim)">(no output)</span>'}</pre>${stderr ? `<div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);color:var(--red)">stderr:\n${esc(stderr)}</div>` : ""}</div>
+    </div>${tip}`;
   } else {
     body = esc(out.output || "(no output)");
   }
@@ -1903,7 +1979,16 @@ function wireEditor() {
   }
   const sb = document.getElementById("stdinBox");
   if (sb) {
-    sb.addEventListener("input", () => { state.customStdin = sb.value; });
+    sb.addEventListener("input", () => {
+      const item = state.snap?.active_item;
+      if (item) setCustomStdin(item.id, sb.value);
+    });
+    sb.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        runActiveItem("run");
+      }
+    });
   }
   const qi = document.getElementById("quizInput");
   if (qi) {
@@ -1930,7 +2015,8 @@ async function runActiveItem(mode) {
     mount.innerHTML = `<div class="out-panel"><div class="out-hd"><span>Running ${esc(item.language)}…</span></div><div class="out-body">Compiling and executing…</div></div>`;
   }
   try {
-    const stdin = document.getElementById("stdinBox")?.value ?? state.customStdin ?? "";
+    const sb = document.getElementById("stdinBox");
+    const stdin = sb ? sb.value : getCustomStdin(item);
     const res = await api(`/api/items/${item.id}/run`, {
       method: "POST",
       body: JSON.stringify({
@@ -1940,6 +2026,7 @@ async function runActiveItem(mode) {
       }),
     });
     state.snap.latest_run = res.run;
+    const newlyPassed = Boolean(res.passed) && !item.passed;
     if (res.passed) {
       item.passed = true;
       const listMatch = (state.snap.items || []).find(i => i.id === item.id);
@@ -1947,7 +2034,7 @@ async function runActiveItem(mode) {
     }
     setSavePill("Saved ✓", "ok");
     if (mount) mount.innerHTML = renderOutputPanel(res.run);
-    if (res.passed) renderWorkPane();
+    if (newlyPassed) renderWorkPane();
   } catch (err) {
     if (mount) {
       mount.innerHTML = `<div class="out-panel"><div class="out-hd fail"><span>RUNNER ERROR</span></div><div class="out-body">${esc(err.message)}</div></div>`;
@@ -2496,6 +2583,23 @@ document.addEventListener("click", async e => {
     return;
   }
 
+  const fillBtn = e.target.closest("[data-fill-stdin]");
+  if (fillBtn) {
+    const item = state.snap?.active_item;
+    const idx = Number(fillBtn.dataset.fillStdin);
+    const val = item?.tests?.[idx]?.input ?? "";
+    if (item) setCustomStdin(item.id, val);
+    const sb = document.getElementById("stdinBox");
+    if (sb) { sb.value = val; sb.focus(); }
+    return;
+  }
+  if (e.target.closest("#clearStdinBtn")) {
+    const item = state.snap?.active_item;
+    if (item) setCustomStdin(item.id, "");
+    const sb = document.getElementById("stdinBox");
+    if (sb) { sb.value = ""; sb.focus(); }
+    return;
+  }
   if (e.target.closest("#testBtn")) { runActiveItem("test"); return; }
   if (e.target.closest("#runBtn")) { runActiveItem("run"); return; }
   if (e.target.closest("#askTutorBtn")) {
