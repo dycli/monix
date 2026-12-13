@@ -111,6 +111,10 @@
           ExecStart = lib.meta.getExe publish;
           # The seat's home holds nothing this needs.
           ProtectHome = true;
+          IPAddressAllow = [
+            "127.0.0.53/32"
+            "127.0.0.54/32"
+          ];
           IPAddressDeny = fences.internetOnlyDeny;
           # Every APK goes up when Cloudflare holds none of them.
           TimeoutStartSec = "30min";
