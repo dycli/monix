@@ -23,6 +23,7 @@
         agents.t3code
         agents.claude-desktop
         agents.chatgpt
+        agents.grok-bot
         agents.opencode2-desktop
       ]
       ++ lib.lists.optional pkgs.stdenv.hostPlatform.isLinux agents.paseo-desktop;
