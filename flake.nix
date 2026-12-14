@@ -141,11 +141,6 @@
     inputs.home-manager.follows = "home-manager";
   };
 
-  inputs.paseo = {
-    url = "github:getpaseo/paseo";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
   # Not following our nixpkgs keeps numtide's builds reproducible as published.
   inputs.llm-agents.url = "github:numtide/llm-agents.nix";
 

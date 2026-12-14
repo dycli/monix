@@ -161,18 +161,6 @@
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
 
-        # The chats' own cargo and evaluators run in paseo, outside the
-        # daemon's fence; paseo has peaked at 16G with 11G in zram.
-        # MemoryHigh only slows it past 24G; no MemoryMax, so a chat is
-        # never killed for a build beside it.
-        # A deploy never restarts it: that would end every chat and its long
-        # runs. A new paseo takes over at the next manual restart or boot.
-        systemd.services.paseo = {
-          serviceConfig.MemoryHigh = "24G";
-          serviceConfig.Slice = "work.slice";
-          restartIfChanged = false;
-        };
-
         keyProxy.users = [
           seat.user
           "suki"

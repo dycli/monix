@@ -20,7 +20,6 @@
           self.nixosModules.radeon-7900xtx
           self.nixosModules.inference-radeon-24gb
           self.nixosModules.inference-client
-          self.nixosModules.paseo
         ];
 
         primaryUser = "zuko";
@@ -28,11 +27,6 @@
         services.displayManager.autoLogin = {
           enable = true;
           user = config.primaryUser;
-        };
-
-        services.paseo = {
-          user = config.primaryUser;
-          group = config.users.users.${config.primaryUser}.group;
         };
 
         nixpkgs.hostPlatform = "x86_64-linux";

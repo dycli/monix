@@ -959,26 +959,6 @@
         "type": "github"
       }
     },
-    "paseo": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797262970,
-        "narHash": "sha256-29PsPulRcoxSBNb7iAYkyKu9ckbXqXf6V92S6uEQTHc=",
-        "owner": "getpaseo",
-        "repo": "paseo",
-        "rev": "ba17cddc1b3166dbc133aac5dba36b3bbd0798dc",
-        "type": "github"
-      },
-      "original": {
-        "owner": "getpaseo",
-        "repo": "paseo",
-        "type": "github"
-      }
-    },
     "pre-commit-hooks": {
       "inputs": {
         "flake-compat": [
@@ -1059,7 +1039,6 @@
         "nix4nvchad": "nix4nvchad",
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs_3",
-        "paseo": "paseo",
         "whitesur-kde": "whitesur-kde"
       }
     },

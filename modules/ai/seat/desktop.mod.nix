@@ -179,7 +179,6 @@ in
           serviceConfig = seatRuntimeAccess;
         };
         tern-remote = session;
-        paseo = session;
 
         seat-vnc = {
           description = "VNC to the seat's session, on the tailnet";
