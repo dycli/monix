@@ -170,11 +170,11 @@ it cannot reach the LAN or the tailnet, and reaches the local model server
 only through its own address on the seat plane.
 
 Its home is composed in Nix, and one set of managed settings applies to every
-launcher, Paseo included, so an agent started from a phone has the same rules
+launcher, so an agent started from a phone has the same rules
 as one in a terminal. It can push to this repo; only the captain switches a
 host onto a commit. Its own graphical session is a headless sway under its
 systemd user manager (`seat/desktop.mod.nix`), whose display and session bus
-Libri, Tern and Paseo share.
+Libri and Tern share.
 
 ### hippo2
 
