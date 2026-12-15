@@ -50,6 +50,10 @@
         # pix.su.is rides a Cloudflare tunnel to the share-only door; the
         # tailnet gets the whole app at Water.
         resolver.records."pix.su.is" = lib.ship.topology.hostTailnetAddr;
+        # Air runs with --accept-dns=false (to avoid looping back to itself as
+        # the tailnet resolver), so give Unbound Water's MagicDNS record
+        # directly so Air can pull from Water's Harmonia binary cache.
+        resolver.records.${lib.ship.topology.hostMagicDnsName} = lib.ship.topology.hostTailnetAddr;
 
         # Vultr instances boot SeaBIOS, so grub carries the BIOS-boot
         # partition below; /boot lives on the root btrfs.
