@@ -1,6 +1,7 @@
 -- Calmarchy's fixed frames leave room for bars and a 12-pixel gutter.
 local enabled = {}
 local was_floating = {}
+local prev_frame = {}
 local gap = 12
 floating_panes = {}
 
@@ -33,7 +34,6 @@ local function frames(monitor)
   local right, bottom = x + cw + gap, y + ch + gap
   return {
     full = {x, y, w, h}, left = {x, y, cw, h}, right = {right, y, w - cw - gap, h},
-    top = {x, y, w, ch}, bottom = {x, bottom, w, h - ch - gap},
     tl = {x, y, cw, ch}, tr = {right, y, w - cw - gap, ch},
     bl = {x, bottom, cw, h - ch - gap}, br = {right, bottom, w - cw - gap, h - ch - gap},
   }
@@ -57,12 +57,78 @@ local function overlap(a, b)
     * math.max(0, math.min(a[2] + a[4], b[2] + b[4]) - math.max(a[2], b[2]))
 end
 
-local function snap(window, name)
-  local f = frames(window.monitor)[name]
+local function set_rect(window, rect)
   hl.dispatch(hl.dsp.window.fullscreen({action = "unset", window = window}))
   hl.dispatch(hl.dsp.window.float({action = "enable", window = window}))
-  hl.dispatch(hl.dsp.window.resize({x = f[3], y = f[4], relative = false, window = window}))
-  hl.dispatch(hl.dsp.window.move({x = f[1], y = f[2], relative = false, window = window}))
+  hl.dispatch(hl.dsp.window.resize({x = rect[3], y = rect[4], relative = false, window = window}))
+  hl.dispatch(hl.dsp.window.move({x = rect[1], y = rect[2], relative = false, window = window}))
+end
+
+local function snap(window, name)
+  local f = frames(window.monitor)[name]
+  if not f then return end
+  if name == "full" then
+    local cur = frame_name(window)
+    if cur ~= "full" then
+      prev_frame[window.address] = { name = cur, rect = rectangle(window) }
+    end
+  end
+  set_rect(window, f)
+end
+
+-- Places a floating window at a predictable centered size inside the monitor's
+-- usable area (respecting bar reservations) so floating windows never start
+-- off-screen. When force_size is true (tiled -> floating), resets to 55% x 60%;
+-- when false (opened floating), keeps smaller dialogs compact and caps huge ones.
+local function default_float(window, force_size)
+  if not window or not window.monitor or window.hidden or window.pinned or is_popup(window) then return end
+  local m = window.monitor
+  local r, p, s = m.reserved, m.position, m.mode
+  local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
+  local uw, uh = s.width - r.left - r.right - 2 * gap, s.height - r.top - r.bottom - 2 * gap
+  local dw, dh = math.floor(uw * 0.55), math.floor(uh * 0.60)
+  local w, h = dw, dh
+  if not force_size and window.size.x > 0 and window.size.y > 0 then
+    w = math.min(window.size.x, dw)
+    h = math.min(window.size.y, dh)
+  end
+  local x = x0 + math.floor((uw - w) / 2)
+  local y = y0 + math.floor((uh - h) / 2)
+  hl.dispatch(hl.dsp.window.resize({x = w, y = h, relative = false, window = window}))
+  hl.dispatch(hl.dsp.window.move({x = x, y = y, relative = false, window = window}))
+end
+
+local function restore_from_full(window)
+  local prev = prev_frame[window.address]
+  prev_frame[window.address] = nil
+  if prev and prev.name and prev.name ~= "full" then
+    snap(window, prev.name)
+  elseif prev and prev.rect then
+    set_rect(window, prev.rect)
+  else
+    default_float(window, true)
+  end
+end
+
+local function build_panes(workspace, active)
+  local panes, current = {}, nil
+  for _, window in ipairs(windows(workspace)) do
+    local rect, pane = rectangle(window), nil
+    for _, candidate in ipairs(panes) do
+      -- Both rectangles must be substantially shared; a half is not a full pane.
+      local area = overlap(rect, candidate.rect)
+      if area >= 0.8 * math.max(rect[3] * rect[4], candidate.rect[3] * candidate.rect[4]) then
+        pane = candidate; break
+      end
+    end
+    if not pane then
+      pane = {rect = rect, members = {}, monitor = window.monitor}
+      table.insert(panes, pane)
+    end
+    table.insert(pane.members, window)
+    if window == active then current = pane end
+  end
+  return panes, current
 end
 
 local function place(window)
@@ -95,17 +161,23 @@ function floating_panes.enable()
   enabled[workspace.addressable_name] = true
   -- Leave scrolling's visual profile when entering a floating workspace.
   hl.config({general = {layout = "dwindle"}})
-  for _, window in ipairs(windows(workspace)) do snap(window, "full") end
+  for _, window in ipairs(windows(workspace)) do
+    snap(window, "full")
+    prev_frame[window.address] = nil
+  end
 end
 
 function floating_panes.tile(layout)
-  local workspace = hl.get_active_workspace()
-  if workspace and enabled[workspace.addressable_name] then
-    enabled[workspace.addressable_name] = nil
-    for _, window in ipairs(windows(workspace)) do
-      hl.dispatch(hl.dsp.window.float({action = "disable", window = window}))
+  for _, workspace in ipairs(hl.get_workspaces()) do
+    if enabled[workspace.addressable_name] then
+      enabled[workspace.addressable_name] = nil
+      for _, window in ipairs(windows(workspace)) do
+        hl.dispatch(hl.dsp.window.float({action = "disable", window = window}))
+      end
     end
   end
+  enabled = {}
+  prev_frame = {}
   hl.config({general = {layout = layout}})
 end
 
@@ -118,12 +190,91 @@ function floating_panes.move(direction)
   local window = hl.get_active_window()
   if not window then return end
   local name = frame_name(window)
-  local side = ({left = "l", right = "r"})[name]
-  if direction == "l" then name = "left"
-  elseif direction == "r" then name = "right"
-  elseif direction == "u" then name = side and ("t" .. side) or "full"
-  else name = side and ("b" .. side) or "bottom" end
-  snap(window, name)
+  if direction == "l" then
+    snap(window, "left")
+  elseif direction == "r" then
+    snap(window, "right")
+  elseif direction == "u" then
+    if name == "left" or name == "bl" then
+      snap(window, "tl")
+    elseif name == "right" or name == "br" then
+      snap(window, "tr")
+    else
+      snap(window, "full")
+    end
+  elseif direction == "d" then
+    if name == "left" or name == "tl" then
+      snap(window, "bl")
+    elseif name == "right" or name == "tr" then
+      snap(window, "br")
+    elseif name == "full" then
+      restore_from_full(window)
+    elseif name ~= "bl" and name ~= "br" then
+      default_float(window, true)
+    end
+  end
+end
+
+function floating_panes.toggle_maximize()
+  local window = hl.get_active_window()
+  if not window then return end
+  if frame_name(window) == "full" then
+    restore_from_full(window)
+  else
+    snap(window, "full")
+  end
+end
+
+function floating_panes.stack_with_previous()
+  local active = hl.get_active_window()
+  if not active or not active.workspace then return end
+  local active_rect = rectangle(active)
+  local active_area = active_rect[3] * active_rect[4]
+  local has_other = false
+  for _, candidate in ipairs(windows(active.workspace)) do
+    if candidate ~= active and candidate.monitor == active.monitor then
+      has_other = true
+      local cand_rect = rectangle(candidate)
+      local area = overlap(active_rect, cand_rect)
+      if area < 0.8 * math.max(active_area, cand_rect[3] * cand_rect[4]) then
+        local target_name = frame_name(candidate)
+        if target_name then snap(active, target_name) else set_rect(active, cand_rect) end
+        return
+      end
+    end
+  end
+  if has_other then
+    local name = frame_name(active)
+    if name == "left" or name == "tl" or name == "bl" then
+      snap(active, "right")
+    elseif name == "right" or name == "tr" or name == "br" then
+      snap(active, "left")
+    end
+  end
+end
+
+function floating_panes.stack_direction(direction)
+  local active = hl.get_active_window()
+  if not active or not active.workspace then return end
+  local panes, current = build_panes(active.workspace, active)
+  if not current then return end
+  local cx = current.rect[1] + current.rect[3] / 2
+  local best, best_dist = nil, math.huge
+  for _, pane in ipairs(panes) do
+    if pane ~= current and pane.monitor == active.monitor then
+      local px = pane.rect[1] + pane.rect[3] / 2
+      local delta = direction == "l" and (cx - px) or (px - cx)
+      if delta > 8 and delta < best_dist then
+        best, best_dist = pane, delta
+      end
+    end
+  end
+  if best then
+    local target_name = frame_name(best.members[1])
+    if target_name then snap(active, target_name) else set_rect(active, best.rect) end
+  else
+    snap(active, direction == "l" and "left" or "right")
+  end
 end
 
 local function focus(window)
@@ -134,23 +285,7 @@ end
 function floating_panes.cycle(next, stack_only)
   local active = hl.get_active_window()
   if not active then return end
-  local panes, current = {}, nil
-  for _, window in ipairs(windows(active.workspace)) do
-    local rect, pane = rectangle(window), nil
-    for _, candidate in ipairs(panes) do
-      -- Both rectangles must be substantially shared; a half is not a full pane.
-      local area = overlap(rect, candidate.rect)
-      if area >= 0.8 * math.max(rect[3] * rect[4], candidate.rect[3] * candidate.rect[4]) then
-        pane = candidate; break
-      end
-    end
-    if not pane then
-      pane = {rect = rect, members = {}, monitor = window.monitor}
-      table.insert(panes, pane)
-    end
-    table.insert(pane.members, window)
-    if window == active then current = pane end
-  end
+  local panes, current = build_panes(active.workspace, active)
   if not current then return end
   if stack_only or #panes == 1 then
     -- Focus history changes on every selection, so rotate by stable address.
@@ -172,28 +307,6 @@ function floating_panes.cycle(next, stack_only)
   end
 end
 
--- Places a floating window at a predictable centered size inside the monitor's
--- usable area (respecting bar reservations) so floating windows never start
--- off-screen. When force_size is true (tiled -> floating), resets to 70% x 75%;
--- when false (opened floating), keeps smaller dialogs compact and caps huge ones.
-local function default_float(window, force_size)
-  if not window or not window.monitor or window.hidden or window.pinned or is_popup(window) then return end
-  local m = window.monitor
-  local r, p, s = m.reserved, m.position, m.mode
-  local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
-  local uw, uh = s.width - r.left - r.right - 2 * gap, s.height - r.top - r.bottom - 2 * gap
-  local dw, dh = math.floor(uw * 0.70), math.floor(uh * 0.75)
-  local w, h = dw, dh
-  if not force_size and window.size.x > 0 and window.size.y > 0 then
-    w = math.min(window.size.x, dw)
-    h = math.min(window.size.y, dh)
-  end
-  local x = x0 + math.floor((uw - w) / 2)
-  local y = y0 + math.floor((uh - h) / 2)
-  hl.dispatch(hl.dsp.window.resize({x = w, y = h, relative = false, window = window}))
-  hl.dispatch(hl.dsp.window.move({x = x, y = y, relative = false, window = window}))
-end
-
 for _, window in ipairs(hl.get_windows({ mapped = true })) do
   was_floating[window.address] = window.floating
 end
@@ -208,7 +321,25 @@ hl.on("window.open", function(window)
   end
 end)
 
+hl.on("window.update_state", function(window, changes)
+  if not window then return end
+  local prev = was_floating[window.address]
+  local is_float = window.floating
+  if changes and changes.float ~= nil then
+    is_float = changes.float == true
+  elseif changes and changes.floating ~= nil then
+    is_float = changes.floating == true
+  end
+  was_floating[window.address] = is_float
+  if prev ~= true and is_float then
+    if not (window.workspace and enabled[window.workspace.addressable_name]) then
+      default_float(window, true)
+    end
+  end
+end)
+
 hl.on("window.update_rules", function(window)
+  if not window then return end
   local prev = was_floating[window.address]
   was_floating[window.address] = window.floating
   if prev == false and window.floating then
@@ -219,9 +350,15 @@ hl.on("window.update_rules", function(window)
 end)
 
 hl.on("window.close", function(window)
-  if window then was_floating[window.address] = nil end
+  if window then
+    was_floating[window.address] = nil
+    prev_frame[window.address] = nil
+  end
 end)
 
 hl.on("window.destroy", function(window)
-  if window then was_floating[window.address] = nil end
+  if window then
+    was_floating[window.address] = nil
+    prev_frame[window.address] = nil
+  end
 end)

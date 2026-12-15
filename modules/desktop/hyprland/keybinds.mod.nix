@@ -13,6 +13,7 @@
       inherit (lib.lists) concatMap range;
       inherit (lib.attrsets) recursiveUpdate;
       inherit (lib.meta) getExe getExe';
+      inherit (lib.modules) mkOrder;
 
       hexDictation = "${getExe' config.programs.hex.package "hex"} dictation toggle";
 
@@ -25,39 +26,6 @@
         ];
       };
 
-      focusDirection = direction: ''
-        function()
-          if hl.plugin.hy3 and hl.get_config("general.layout") == "hy3" then
-            hl.plugin.hy3.move_focus("${direction}")()
-          else
-            hl.dispatch(hl.dsp.focus({ direction = "${direction}" }))
-          end
-        end
-      '';
-
-      moveDirection = direction: ''
-        function()
-          if floating_panes.active() then
-            floating_panes.move("${direction}")
-          elseif hl.plugin.hy3 and hl.get_config("general.layout") == "hy3" then
-            hl.plugin.hy3.move_window("${direction}")()
-          else
-            hl.dispatch(hl.dsp.window.move({ direction = "${direction}" }))
-          end
-        end
-      '';
-
-      cycleWindow = next: stackOnly: ''
-        function()
-          if floating_panes.active() then
-            floating_panes.cycle(${lib.trivial.boolToString next}, ${lib.trivial.boolToString stackOnly})
-          else
-            hl.dispatch(hl.dsp.window.cycle_next({ next = ${lib.trivial.boolToString next} }))
-            hl.dispatch(hl.dsp.window.bring_to_top())
-          end
-        end
-      '';
-
       terminal = getExe config.desktopApps.terminal.package;
       browser = getExe config.desktopApps.browser.package;
       messenger = getExe config.desktopApps.messenger.package;
@@ -67,6 +35,209 @@
       inherit (config.desktopApps) editor;
     in
     {
+      wayland.windowManager.hyprland.extraConfig = mkOrder 960 ''
+        layout_dispatch = {}
+        local scrolling_prev_width = {}
+
+        local function current_layout()
+          return hl.get_config("general.layout")
+        end
+
+        local function scrolling_column(win)
+          if not win or not win.workspace then return {} end
+          local col = {}
+          for _, candidate in ipairs(hl.get_windows({ workspace = win.workspace, mapped = true })) do
+            if not candidate.hidden and not candidate.floating and candidate.monitor == win.monitor
+              and math.abs(candidate.at.x - win.at.x) <= 8
+              and math.abs(candidate.size.x - win.size.x) <= 8
+            then
+              table.insert(col, candidate)
+            end
+          end
+          table.sort(col, function(a, b)
+            if a.at.y ~= b.at.y then return a.at.y < b.at.y end
+            return a.address < b.address
+          end)
+          return col
+        end
+
+        local function nearest_scrolling_preset(ratio)
+          local best, best_diff = nil, 0.05
+          for _, preset in ipairs({ 0.333, 0.5, 0.667 }) do
+            local diff = math.abs(ratio - preset)
+            if diff < best_diff then
+              best, best_diff = preset, diff
+            end
+          end
+          if best then return best end
+          return math.max(0.15, math.min(0.85, math.floor(ratio * 1000 + 0.5) / 1000))
+        end
+
+        function layout_dispatch.move(direction)
+          if floating_panes.active() then
+            floating_panes.move(direction)
+          elseif hl.plugin.hy3 and current_layout() == "hy3" then
+            hl.plugin.hy3.move_window(direction)()
+          else
+            hl.dispatch(hl.dsp.window.move({ direction = direction }))
+          end
+        end
+
+        function layout_dispatch.focus(direction)
+          if not floating_panes.active() and hl.plugin.hy3 and current_layout() == "hy3" then
+            hl.plugin.hy3.move_focus(direction)()
+          else
+            hl.dispatch(hl.dsp.focus({ direction = direction }))
+          end
+        end
+
+        function layout_dispatch.cycle(next)
+          if floating_panes.active() then
+            floating_panes.cycle(next, false)
+          else
+            hl.dispatch(hl.dsp.window.cycle_next({ next = next }))
+            hl.dispatch(hl.dsp.window.bring_to_top())
+          end
+        end
+
+        function layout_dispatch.cycle_stack(next)
+          if floating_panes.active() then
+            floating_panes.cycle(next, true)
+            return
+          end
+          local layout = current_layout()
+          if layout == "hy3" and hl.plugin.hy3 then
+            hl.plugin.hy3.focus_tab({ direction = next and "right" or "left", wrap = true })()
+            return
+          end
+          local win = hl.get_active_window()
+          if win and win.group then
+            hl.dispatch(next and hl.dsp.group.next() or hl.dsp.group.prev())
+            return
+          end
+          if layout == "scrolling" and win and not win.floating then
+            local col = scrolling_column(win)
+            if #col > 1 then
+              for i, candidate in ipairs(col) do
+                if candidate == win then
+                  local target = col[(i - 1 + (next and 1 or -1)) % #col + 1]
+                  hl.dispatch(hl.dsp.focus({ window = target }))
+                  return
+                end
+              end
+            end
+            return
+          end
+          hl.dispatch(next and hl.dsp.group.next() or hl.dsp.group.prev())
+        end
+
+        function layout_dispatch.resize_x(delta)
+          if not floating_panes.active() and current_layout() == "scrolling" then
+            local win = hl.get_active_window()
+            if not (win and win.floating) then
+              hl.dispatch(hl.dsp.layout(delta > 0 and "colresize +conf" or "colresize -conf"))
+              return
+            end
+          end
+          hl.dispatch(hl.dsp.window.resize({ x = delta, y = 0, relative = true }))
+        end
+
+        function layout_dispatch.maximize()
+          if floating_panes.active() then
+            floating_panes.toggle_maximize()
+            return
+          end
+          if current_layout() == "scrolling" then
+            local win = hl.get_active_window()
+            if win and not win.floating and win.monitor then
+              local m = win.monitor
+              local uw = m.mode.width - m.reserved.left - m.reserved.right
+              if uw > 0 and win.size.x >= uw * 0.90 then
+                local prev = scrolling_prev_width[win.address] or 0.5
+                scrolling_prev_width[win.address] = nil
+                hl.dispatch(hl.dsp.layout("colresize " .. tostring(prev)))
+              else
+                if uw > 0 then
+                  scrolling_prev_width[win.address] = nearest_scrolling_preset(win.size.x / uw)
+                end
+                hl.dispatch(hl.dsp.layout("colresize 1.0"))
+              end
+              return
+            end
+          end
+          hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized" }))
+        end
+
+        function layout_dispatch.toggle_split()
+          if floating_panes.active() then return end
+          local layout = current_layout()
+          if layout == "dwindle" then
+            hl.dispatch(hl.dsp.layout("togglesplit"))
+          elseif layout == "hy3" and hl.plugin.hy3 then
+            hl.plugin.hy3.change_group("opposite")()
+          elseif layout == "scrolling" then
+            local win = hl.get_active_window()
+            if win and not win.floating and #scrolling_column(win) <= 1 then
+              local has_left, has_right = false, false
+              for _, candidate in ipairs(hl.get_windows({ workspace = win.workspace, mapped = true })) do
+                if candidate ~= win and not candidate.hidden and not candidate.floating and candidate.monitor == win.monitor then
+                  if candidate.at.x + 8 < win.at.x then has_left = true end
+                  if candidate.at.x > win.at.x + 8 then has_right = true end
+                end
+              end
+              if has_left then
+                hl.dispatch(hl.dsp.layout("consume_or_expel prev"))
+                return
+              elseif has_right then
+                hl.dispatch(hl.dsp.layout("consume_or_expel next"))
+                return
+              end
+            end
+            hl.dispatch(hl.dsp.layout("promote"))
+          end
+        end
+
+        function layout_dispatch.toggle_group()
+          if floating_panes.active() then
+            floating_panes.stack_with_previous()
+            return
+          end
+          if current_layout() == "hy3" and hl.plugin.hy3 then
+            hl.plugin.hy3.change_group("toggletab")()
+          else
+            hl.dispatch(hl.dsp.group.toggle())
+          end
+        end
+
+        function layout_dispatch.neighbor_stack(direction)
+          if floating_panes.active() then
+            floating_panes.stack_direction(direction)
+            return
+          end
+          local layout = current_layout()
+          if layout == "scrolling" then
+            hl.dispatch(hl.dsp.layout(direction == "l" and "consume_or_expel prev" or "consume_or_expel next"))
+          elseif layout == "hy3" and hl.plugin.hy3 then
+            hl.plugin.hy3.move_window(direction, { once = true })()
+          else
+            local win = hl.get_active_window()
+            if win and win.group then
+              hl.dispatch(hl.dsp.window.move({ out_of_group = direction }))
+            else
+              hl.dispatch(hl.dsp.window.move({ into_or_create_group = direction }))
+            end
+          end
+        end
+
+        hl.on("window.close", function(window)
+          if window then scrolling_prev_width[window.address] = nil end
+        end)
+
+        hl.on("window.destroy", function(window)
+          if window then scrolling_prev_width[window.address] = nil end
+        end)
+      '';
+
       wayland.windowManager.hyprland.settings.bind = [
         (mkBind "SUPER + RETURN" ''hl.dsp.exec_cmd("${terminal}")'' "Open terminal" { })
         (mkBind "SUPER + SHIFT + RETURN"
@@ -132,17 +303,11 @@
           { }
         )
 
-        (mkBind "SUPER + B"
-          ''function() if hl.plugin.hy3 then hl.plugin.hy3.make_group("opposite")() end end''
-          "Create opposite-direction group"
+        (mkBind "SUPER + T" "function() layout_dispatch.toggle_split() end"
+          "Flip split or stack orientation"
           { }
         )
-        (mkBind "SUPER + T" ''hl.dsp.layout("togglesplit")'' "Toggle split direction" { })
-        (mkBind "SUPER + G"
-          ''function() if hl.plugin.hy3 then hl.plugin.hy3.change_group("toggletab")() end end''
-          "Toggle tabbed group"
-          { }
-        )
+        (mkBind "SUPER + G" "function() layout_dispatch.toggle_group() end" "Toggle tab or stack group" { })
         # hl.config called outside config parsing applies immediately and
         # schedules the layout refresh.
         (mkBind "SUPER + A" ''
@@ -161,71 +326,61 @@
           end
         '' "Switch to dwindle layout" { })
         (mkBind "SUPER + ALT + A" "function() floating_panes.enable() end" "Switch to floating panes" { })
-        (mkBind "SUPER + GRAVE" (cycleWindow true true) "Next window in pane" { })
-        (mkBind "SUPER + SHIFT + GRAVE" (cycleWindow false true) "Previous window in pane" { })
-        (mkBind "SUPER + ALT + UP"
-          ''function() if floating_panes.active() then floating_panes.snap("top") end end''
-          "Snap window to top half"
+        (mkBind "SUPER + GRAVE" "function() layout_dispatch.cycle_stack(true) end" "Next window in stack"
           { }
         )
-        (mkBind "SUPER + ALT + DOWN"
-          ''function() if floating_panes.active() then floating_panes.snap("bottom") end end''
-          "Snap window to bottom half"
+        (mkBind "SUPER + SHIFT + GRAVE" "function() layout_dispatch.cycle_stack(false) end"
+          "Previous window in stack"
           { }
         )
-        # colresize is a scrolling-layout message; no-op under dwindle.
-        (mkBind "SUPER + CTRL + H" ''hl.dsp.layout("colresize all 0.333")'' "Set all columns to 1/3 width"
+        (mkBind "SUPER + BRACKETLEFT" ''function() layout_dispatch.neighbor_stack("l") end''
+          "Pull into or pop out of left stack"
           { }
         )
-        (mkBind "SUPER + CTRL + L" ''hl.dsp.layout("colresize all 0.5")'' "Set all columns to 1/2 width"
+        (mkBind "SUPER + BRACKETRIGHT" ''function() layout_dispatch.neighbor_stack("r") end''
+          "Pull into or pop out of right stack"
           { }
         )
-        (mkBind "SUPER + BRACKETLEFT" ''hl.dsp.layout("consume_or_expel prev")''
-          "Consume or expel window left"
-          { }
-        )
-        (mkBind "SUPER + BRACKETRIGHT" ''hl.dsp.layout("consume_or_expel next")''
-          "Consume or expel window right"
-          { }
-        )
-        (mkBind "SUPER + APOSTROPHE" ''hl.dsp.layout("colresize +conf")'' "Cycle column width up" { })
-        (mkBind "SUPER + SEMICOLON" ''hl.dsp.layout("colresize -conf")'' "Cycle column width down" { })
-        (mkBind "SUPER + M" ''hl.dsp.layout("colresize 1.0")'' "Maximize column width" { })
-        (mkBind "SUPER + P" "hl.dsp.window.pseudo()" "Toggle pseudotile" { })
+        (mkBind "SUPER + M" "function() layout_dispatch.maximize() end" "Toggle maximize" { })
         (mkBind "SUPER + SHIFT + F" "hl.dsp.window.float()" "Toggle floating" { })
         (mkBind "SUPER + F" ''hl.dsp.window.fullscreen({ mode = "fullscreen" })'' "Toggle fullscreen" { })
 
-        (mkBind "SUPER + LEFT" (moveDirection "l") "Move window left" { })
-        (mkBind "SUPER + RIGHT" (moveDirection "r") "Move window right" { })
-        (mkBind "SUPER + UP" (moveDirection "u") "Move window up" { })
-        (mkBind "SUPER + DOWN" (moveDirection "d") "Move window down" { })
+        (mkBind "SUPER + LEFT" ''function() layout_dispatch.move("l") end'' "Move window left" { })
+        (mkBind "SUPER + DOWN" ''function() layout_dispatch.move("d") end'' "Move window down" { })
+        (mkBind "SUPER + UP" ''function() layout_dispatch.move("u") end'' "Move window up" { })
+        (mkBind "SUPER + RIGHT" ''function() layout_dispatch.move("r") end'' "Move window right" { })
 
-        (mkBind "SUPER + H" (focusDirection "l") "Focus window left" { })
-        (mkBind "SUPER + L" (focusDirection "r") "Focus window right" { })
-        (mkBind "SUPER + K" (focusDirection "u") "Focus window up" { })
-        (mkBind "SUPER + J" (focusDirection "d") "Focus window down" { })
+        (mkBind "SUPER + H" ''function() layout_dispatch.move("l") end'' "Move window left" { })
+        (mkBind "SUPER + J" ''function() layout_dispatch.move("d") end'' "Move window down" { })
+        (mkBind "SUPER + K" ''function() layout_dispatch.move("u") end'' "Move window up" { })
+        (mkBind "SUPER + L" ''function() layout_dispatch.move("r") end'' "Move window right" { })
+
+        (mkBind "SUPER + SHIFT + LEFT" ''function() layout_dispatch.focus("l") end'' "Focus window left"
+          { }
+        )
+        (mkBind "SUPER + SHIFT + DOWN" ''function() layout_dispatch.focus("d") end'' "Focus window down"
+          { }
+        )
+        (mkBind "SUPER + SHIFT + UP" ''function() layout_dispatch.focus("u") end'' "Focus window up" { })
+        (mkBind "SUPER + SHIFT + RIGHT" ''function() layout_dispatch.focus("r") end'' "Focus window right"
+          { }
+        )
+
+        (mkBind "SUPER + SHIFT + H" ''function() layout_dispatch.focus("l") end'' "Focus window left" { })
+        (mkBind "SUPER + SHIFT + J" ''function() layout_dispatch.focus("d") end'' "Focus window down" { })
+        (mkBind "SUPER + SHIFT + K" ''function() layout_dispatch.focus("u") end'' "Focus window up" { })
+        (mkBind "SUPER + SHIFT + L" ''function() layout_dispatch.focus("r") end'' "Focus window right" { })
 
         # Cycle like the Mac's Cmd+Tab, through the windows of this
         # workspace; a floating window comes up over the others.
-        (mkBind "SUPER + TAB" (cycleWindow true false) "Next window" { })
-        (mkBind "SUPER + SHIFT + TAB" (cycleWindow false false) "Previous window" { })
+        (mkBind "SUPER + TAB" "function() layout_dispatch.cycle(true) end" "Next window" { })
+        (mkBind "SUPER + SHIFT + TAB" "function() layout_dispatch.cycle(false) end" "Previous window" { })
 
         (mkBind "SUPER + COMMA" ''hl.dsp.focus({ workspace = "-1" })'' "Previous workspace" { })
         (mkBind "SUPER + PERIOD" ''hl.dsp.focus({ workspace = "+1" })'' "Next workspace" { })
 
-        (mkBind "SUPER + SHIFT + H" (moveDirection "l") "Move window left" { })
-        (mkBind "SUPER + SHIFT + L" (moveDirection "r") "Move window right" { })
-        (mkBind "SUPER + SHIFT + K" (moveDirection "u") "Move window up" { })
-        (mkBind "SUPER + SHIFT + J" (moveDirection "d") "Move window down" { })
-
-        (mkBind "SUPER + MINUS" "hl.dsp.window.resize({ x = -100, y = 0, relative = true })"
-          "Shrink window width"
-          { }
-        )
-        (mkBind "SUPER + EQUAL" "hl.dsp.window.resize({ x = 100, y = 0, relative = true })"
-          "Grow window width"
-          { }
-        )
+        (mkBind "SUPER + MINUS" "function() layout_dispatch.resize_x(-100) end" "Shrink window width" { })
+        (mkBind "SUPER + EQUAL" "function() layout_dispatch.resize_x(100) end" "Grow window width" { })
         (mkBind "SUPER + SHIFT + MINUS" "hl.dsp.window.resize({ x = 0, y = -100, relative = true })"
           "Shrink window height"
           { }
