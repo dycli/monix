@@ -14,6 +14,13 @@
 
         primaryUser = "aang";
 
+        # Let the seat's deploy account trigger plain (non-fenced) deploys on Air.
+        switcharoo.users = [
+          config.primaryUser
+          "deploy"
+        ];
+        users.users.deploy.extraGroups = lib.lists.singleton "systemd-journal";
+
         # Rotate with `mkpasswd -m yescrypt` into the .age file.
         secrets.aang-password.file = ./aang-password.age;
         users.users.${config.primaryUser}.hashedPasswordFile = config.secrets.aang-password.path;
