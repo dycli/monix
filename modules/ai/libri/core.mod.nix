@@ -73,6 +73,12 @@
           url = "http://127.0.0.1:${toString config.learn.mcpPort}/mcp";
         };
       };
+      grokbotMcp = optionalAttrs (config.systemd.services ? bridge-mcp) {
+        grokbot = {
+          type = "http";
+          url = "http://127.0.0.1:${toString config.bridgeMcp.localMcpPort}/mcp";
+        };
+      };
       seatServers =
         removeAttrs config.seat.mcpServers [
           "web"
@@ -86,7 +92,8 @@
         }
         // moneyMcp
         // newsMcp
-        // learnMcp;
+        // learnMcp
+        // grokbotMcp;
       seatCoreServers =
         (
           seatServers

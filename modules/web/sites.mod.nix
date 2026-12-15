@@ -61,6 +61,21 @@
               add_header X-Robots-Tag "noindex, nofollow" always;
             '';
           };
+          # Bearer-authenticated Streamable HTTP MCP bridge running on Water
+          # (Grok Bot, Claude, and other remote MCP clients).
+          locations."= /mcp" = {
+            proxyPass = "https://${lib.ship.topology.hostTailnetAddr}/mcp";
+            extraConfig = ''
+              proxy_ssl_server_name on;
+              proxy_ssl_name mcp.su.is;
+              proxy_set_header Host mcp.su.is;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto https;
+              proxy_buffering off;
+              proxy_read_timeout 300s;
+              add_header X-Robots-Tag "noindex, nofollow" always;
+            '';
+          };
         };
         # lfish writes each file's page as <path>.html and content-hashes
         # everything under /_/.
