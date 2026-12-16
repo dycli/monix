@@ -104,6 +104,11 @@
             ignore_alpha = 0;
             no_anim = true;
           }
+          {
+            match.namespace = "^(parasail-overlay)$";
+            no_screen_share = true;
+            no_anim = true;
+          }
         ];
       };
     };

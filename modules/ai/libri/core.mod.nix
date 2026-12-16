@@ -92,6 +92,30 @@
           };
         };
       };
+      parasailMcp =
+        optionalAttrs
+          (
+            config.services ? parasail
+            && config.services.parasail.enable
+            && config.services.parasail.bridgeHeadlessMcp
+          )
+          {
+            parasail = {
+              command = [
+                (getExe config.services.parasail.package)
+                "mcp"
+              ];
+              env = {
+                PARASAIL_MODE = "autonomous";
+                WAYLAND_DISPLAY = "wayland-1";
+                SWAYSOCK = "/run/user/${toString seat.uid}/sway-ipc.sock";
+                XDG_RUNTIME_DIR = "/run/user/${toString seat.uid}";
+              }
+              // optionalAttrs (config.services.parasail.geminiKeyFile != null) {
+                GEMINI_API_KEY_FILE = config.services.parasail.geminiKeyFile;
+              };
+            };
+          };
       seatServers =
         removeAttrs config.seat.mcpServers [
           "web"
@@ -134,7 +158,8 @@
             };
           };
         }
-        // chuteMcp;
+        // chuteMcp
+        // parasailMcp;
 
       mkCore =
         _: assistant:

@@ -115,6 +115,12 @@ in
       group = "chute";
       mode = "0440";
     };
+    gemini-api-key = {
+      file = ./secrets/gemini-api-key.age;
+      owner = config.primaryUser;
+      group = "parasail";
+      mode = "0440";
+    };
   };
 
   # This agenix pin has no restartUnits, so each encrypted source is an
@@ -136,4 +142,5 @@ in
   libri.assistants.bridge.addons.search.environment = searchSockets;
   libri.assistants.suki.addons.search.environment = searchSockets;
   nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
+  services.parasail.geminiKeyFile = config.secrets.gemini-api-key.path;
 }

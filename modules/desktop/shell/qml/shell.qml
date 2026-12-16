@@ -14,6 +14,7 @@ ShellRoot {
     }
 
     Bar {}
+    ParasailOverlay {}
 
     IpcHandler {
         target: "power"
@@ -59,6 +60,18 @@ ShellRoot {
 
         function toggle(): void {
             BarModeService.toggleSubMode("edit", "clipboard", OsdService.focusedScreenName);
+        }
+    }
+
+    IpcHandler {
+        target: "parasail"
+
+        function connect(): void {
+            ParasailState.connectNow();
+        }
+
+        function openSteerPrompt(): void {
+            ParasailState.openSteerPrompt();
         }
     }
 }

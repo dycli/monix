@@ -5,17 +5,21 @@
     {
       config,
       lib,
+      osConfig,
       pkgs,
       ...
     }:
     let
       inherit (lib.generators) mkLuaInline;
-      inherit (lib.lists) concatMap range;
+      inherit (lib.lists) concatMap optionals range;
       inherit (lib.attrsets) recursiveUpdate;
       inherit (lib.meta) getExe getExe';
       inherit (lib.modules) mkOrder;
 
       hexDictation = "${getExe' config.programs.hex.package "hex"} dictation toggle";
+      parasailEnabled = osConfig.services ? parasail && osConfig.services.parasail.enable;
+      parasailBin = getExe osConfig.services.parasail.package;
+      parasailToggle = getExe osConfig.services.parasail.togglePackage;
 
       # One hl.bind call per element; opts merges over the description.
       mkBind = keys: dispatcherLua: description: opts: {
@@ -508,6 +512,18 @@
         (mkBind "SUPER + SHIFT + 0" "hl.dsp.window.move({ workspace = 10 })" "Move window to workspace 10"
           { }
         )
+      ]
+      ++ optionals parasailEnabled [
+        (mkBind "SUPER + ALT + P" ''hl.dsp.exec_cmd("${parasailToggle}")'' "Start or stop Parasail" { })
+        (mkBind "SUPER + ALT + SHIFT + P" ''hl.dsp.exec_cmd("${parasailBin} ctl toggle-mode")''
+          "Toggle Parasail Guide and Drive"
+          { }
+        )
+        (mkBind "SUPER + ALT + SPACE" ''hl.dsp.exec_cmd("${parasailBin} ctl text-steer")''
+          "Steer Parasail by text"
+          { }
+        )
+        (mkBind "SUPER + ALT + ESCAPE" ''hl.dsp.exec_cmd("${parasailBin} ctl stop")'' "Stop Parasail" { })
       ];
     };
 }

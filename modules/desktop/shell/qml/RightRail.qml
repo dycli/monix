@@ -33,11 +33,12 @@ Item {
         && (hoverOpen || transientVisible || settingsOpen || lowBatteryOpen)
     readonly property real mediaLead: media.visible ? media.width + gap : 0
     readonly property real trayLead: tray.width > 0 ? tray.width + gap : 0
+    readonly property real parasailLead: parasail.width > 0 ? parasail.width + gap : 0
     readonly property real privacyLead: privacy.width > 0 ? privacy.width + gap : 0
     readonly property real pinnedControlsLead: pinnedControls.implicitWidth > 0
         ? pinnedControls.implicitWidth + gap : 0
-    readonly property real idleWidth: mediaLead + trayLead + privacyLead + pinnedControlsLead
-        + settingsButton.width + gap + clock.width
+    readonly property real idleWidth: mediaLead + trayLead + parasailLead + privacyLead
+        + pinnedControlsLead + settingsButton.width + gap + clock.width
     readonly property real popoutRoom: Math.max(0, maximumWidth - idleWidth - gap)
     readonly property real popoutWidth: Math.min(popoutRoom, popout.implicitWidth)
     readonly property real popoutLead: popoutProgress * (popoutWidth + gap)
@@ -187,11 +188,20 @@ Item {
         opacity: 1 - root.detailProgress
     }
 
+    ParasailIndicator {
+        id: parasail
+
+        anchors.verticalCenter: parent.verticalCenter
+        x: tray.x + root.trayLead
+        enabled: !root.detailVisible
+        opacity: 1 - root.detailProgress
+    }
+
     PrivacyIndicator {
         id: privacy
 
         anchors.verticalCenter: parent.verticalCenter
-        x: tray.x + root.trayLead
+        x: parasail.x + root.parasailLead
         opacity: 1 - root.detailProgress
     }
 
@@ -199,7 +209,7 @@ Item {
         id: pinnedControls
 
         anchors.verticalCenter: parent.verticalCenter
-        x: (root.popoutLead + root.mediaLead + root.trayLead + root.privacyLead)
+        x: (root.popoutLead + root.mediaLead + root.trayLead + root.parasailLead + root.privacyLead)
             * (1 - root.detailProgress)
         onPowerActivated: root.openSettings("power")
     }
