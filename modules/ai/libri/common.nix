@@ -123,12 +123,6 @@ let
             // optionalAttrs (speechLocal && libriPackages ? speech-models) {
               LIBRI_SPEECH_MODELS_DIR = "${libriPackages.speech-models}";
             }
-            // optionalAttrs (speechCfg.idleUnloadSecs != null) {
-              LIBRI_SPEECH_IDLE_UNLOAD_SECS = toString speechCfg.idleUnloadSecs;
-            }
-            // optionalAttrs speechCfg.warmOnStart {
-              LIBRI_SPEECH_WARM_ON_START = "true";
-            }
             // optionalAttrs (speechCfg.hexSocket != null) {
               LIBRI_SPEECH_HEX_SOCKET = speechCfg.hexSocket;
             }
