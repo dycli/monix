@@ -30,14 +30,14 @@
       hippo2Bin = getExe config.services.hippo2.finalPackage;
       bridgeMcpBin = pkgs.writeShellApplication {
         name = "bridge-mcp";
-        runtimeInputs = [ pkgs.python3 ];
+        runtimeInputs = singleton pkgs.python3;
         text = ''
           exec python3 ${./bridge-mcp.py} "$@"
         '';
       };
       grokbotSend = pkgs.writeShellApplication {
         name = "grokbot-send";
-        runtimeInputs = [ pkgs.python3 ];
+        runtimeInputs = singleton pkgs.python3;
         text = ''
           exec python3 ${./bridge-mcp.py} send "$@"
         '';

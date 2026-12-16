@@ -18,7 +18,7 @@
 #
 # The seat's slice denies loopback (seat.mod.nix), so the server reaches the
 # relay from Libri's turns and terminals, not from an SSH session.
-{ self, ... }:
+{ self, lib, ... }:
 let
   version = "0.1.0";
 
@@ -47,7 +47,7 @@ let
         "--skip=pnpm_global_install"
         "--skip=yarn_global_install"
       ];
-      nativeBuildInputs = [ pkgs.makeWrapper ];
+      nativeBuildInputs = lib.lists.singleton pkgs.makeWrapper;
       # Nix owns the version and systemd the relay. Without these the binary
       # would install newer builds on its own and check for them daily, and
       # the MCP server, finding no relay, would start one of its own, on a
@@ -68,22 +68,23 @@ in
   flake.nixosModules.browse =
     { lib, pkgs, ... }:
     let
+      inherit (lib.lists) singleton;
       inherit (lib.ship.topology) seat;
       cli = (packages pkgs).cli;
     in
     {
       # `browse pair` and `browse status`, run as the seat user.
-      environment.systemPackages = [ cli ];
+      environment.systemPackages = singleton cli;
 
       seat.extraMcpServers.browse.server = {
         command = lib.getExe cli;
-        args = [ "mcp" ];
+        args = singleton "mcp";
       };
 
       systemd.services.browse-relay = {
         description = "Relay from the seat's agents to the primary user's Brave";
-        wantedBy = [ "multi-user.target" ];
-        after = [ "network.target" ];
+        wantedBy = singleton "multi-user.target";
+        after = singleton "network.target";
         environment.HOME = seat.home;
         serviceConfig = {
           User = seat.user;
