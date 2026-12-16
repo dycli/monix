@@ -1,7 +1,6 @@
-# OpenCode's provider credentials on every host with an OpenCode client:
-# one key for Zen and Go, one each for DeepSeek and abliteration.ai.
-# lib/opencode.nix points the config at the decrypted files, so no key
-# enters the Nix store.
+# OpenCode's provider credential on every host with an OpenCode client:
+# one shared key for Zen and Go. lib/opencode.nix points the config at the
+# decrypted file, so no key enters the Nix store.
 { self, ... }:
 {
   flake.nixosModules.dev = self.nixosModules.opencode-auth;
@@ -13,11 +12,11 @@
       users.groups.opencode-auth = { };
       users.users.${config.primaryUser}.extraGroups = lib.lists.singleton "opencode-auth";
 
-      secrets = lib.attrsets.genAttrs [ "opencode-key" "deepseek-key" "abliteration-key" ] (name: {
-        file = ../../secrets/${name}.age;
+      secrets.opencode-key = {
+        file = ../../secrets/opencode-key.age;
         group = "opencode-auth";
         mode = "0440";
-      });
+      };
     };
 
   flake.homeModules.dev = self.homeModules.opencode-auth-env;

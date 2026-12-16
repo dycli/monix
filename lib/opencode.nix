@@ -24,44 +24,26 @@ let
     lsp = "allow";
     websearch = "allow";
   };
-  # The cloud providers on the host's keys. Zen and Go share one key,
-  # read from keyFile at each start so a rotated secret needs no
-  # activation (OpenCode 2 ignores auth.json). DeepSeek and abliteration.ai
-  # read their own key files the same way.
+  # The cloud providers on the host's key. Zen and Go share one key, read
+  # from keyFile at each start so a rotated secret needs no activation
+  # (OpenCode 2 ignores auth.json).
   providers =
-    {
-      keyFile,
-      deepseekKeyFile,
-      abliterationKeyFile,
-    }:
+    { keyFile }:
     {
       opencode.options.apiKey = "{file:${keyFile}}";
       opencode-go.options.apiKey = "{file:${keyFile}}";
-      deepseek.options.apiKey = "{file:${deepseekKeyFile}}";
-      # Not in OpenCode's catalog, so declared in full.
-      abliteration = {
-        npm = "@ai-sdk/openai-compatible";
-        name = "abliteration.ai";
-        models.abliterated-model.name = "Abliterated";
-        options = {
-          baseURL = "https://api.abliteration.ai/v1";
-          apiKey = "{file:${abliterationKeyFile}}";
-        };
-      };
     };
 in
 {
   inherit environment providers;
 
-  # omp's models.yml: its built-in providers on the keys OpenCode uses. A
+  # omp's models.yml: its built-in providers on the key OpenCode uses. A
   # leading `!` makes omp read the key from the command's output at
   # request time, so no key enters the Nix store and a rotated secret
   # needs no activation. JSON is valid YAML.
   ompModels =
     {
       keyFile,
-      deepseekKeyFile,
-      abliterationKeyFile,
       local ? null,
     }:
     let
@@ -69,19 +51,6 @@ in
     in
     lib.strings.toJSON {
       providers = {
-        deepseek.apiKey = keyFrom deepseekKeyFile;
-        # Not in omp's built-in provider catalog, so declared in full.
-        abliteration = {
-          baseUrl = "https://api.abliteration.ai/v1";
-          api = "openai-completions";
-          apiKey = keyFrom abliterationKeyFile;
-          models = [
-            {
-              id = "abliterated-model";
-              name = "Abliterated";
-            }
-          ];
-        };
         opencode-zen.apiKey = keyFrom keyFile;
         opencode-go.apiKey = keyFrom keyFile;
       }
@@ -107,8 +76,6 @@ in
       baseURL,
       models,
       keyFile,
-      deepseekKeyFile,
-      abliterationKeyFile,
       extraMcp ? { },
     }:
     {
@@ -116,7 +83,7 @@ in
       inherit lsp;
       mcp = mcp // extraMcp;
       permission = permissions;
-      provider = providers { inherit keyFile deepseekKeyFile abliterationKeyFile; } // {
+      provider = providers { inherit keyFile; } // {
         local = {
           npm = "@ai-sdk/openai-compatible";
           inherit name models;
