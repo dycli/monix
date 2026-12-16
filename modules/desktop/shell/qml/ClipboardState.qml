@@ -8,10 +8,11 @@ import Quickshell.Io
 QtObject {
     id: root
 
+    readonly property bool useChute: Quickshell.env("KESTREL_CLIPBOARD_BACKEND") === "chute"
     property var entries: []
 
     property Process listProcess: Process {
-        command: ["cliphist", "list"]
+        command: root.useChute ? ["chute", "list"] : ["cliphist", "list"]
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: root.applyList(text)
@@ -82,11 +83,13 @@ QtObject {
         if (!/^\d+$/.test(entryId) || decodeProcess.running)
             return;
         BarModeService.closeIf("edit");
-        decodeProcess.command = [
-            "sh", "-c",
-            "printf '%s' \"$1\" | cliphist decode | wl-copy",
-            "kestrel-clipboard", entryId
-        ];
+        decodeProcess.command = root.useChute
+            ? ["chute", "copy", entryId]
+            : [
+                "sh", "-c",
+                "printf '%s' \"$1\" | cliphist decode | wl-copy",
+                "kestrel-clipboard", entryId
+            ];
         decodeProcess.running = true;
     }
 
@@ -105,14 +108,18 @@ QtObject {
     function remove(entryId: string): void {
         if (!/^\d+$/.test(entryId) || deleteProcess.running)
             return;
-        deleteProcess.command = ["cliphist", "delete-query", entryId];
+        deleteProcess.command = root.useChute
+            ? ["chute", "delete", entryId]
+            : ["cliphist", "delete-query", entryId];
         deleteProcess.running = true;
     }
 
     function clear(): void {
         if (wipeProcess.running)
             return;
-        wipeProcess.command = ["cliphist", "wipe"];
+        wipeProcess.command = root.useChute
+            ? ["chute", "clear"]
+            : ["cliphist", "wipe"];
         wipeProcess.running = true;
     }
 }

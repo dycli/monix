@@ -32,6 +32,8 @@ in
   money.keysFile = config.secrets.plaid-env.path;
   money.environment = "production";
 
+  services.chute.tokenFile = config.secrets.chute-token.path;
+
   services.hob = {
     photos = {
       immichUrl = "http://127.0.0.1:2283";
@@ -107,6 +109,12 @@ in
       file = ./secrets/sabnzbd-secrets.ini.age;
       owner = "sabnzbd";
     };
+    chute-token = {
+      file = ./secrets/chute-token.age;
+      owner = "chute";
+      group = "chute";
+      mode = "0440";
+    };
   };
 
   # This agenix pin has no restartUnits, so each encrypted source is an
@@ -123,6 +131,7 @@ in
     tuwunel.restartTriggers = singleton ./secrets/matrix-registration.env.age;
     frigate.restartTriggers = singleton ./secrets/frigate.env.age;
     go2rtc.restartTriggers = singleton ./secrets/frigate.env.age;
+    chute.restartTriggers = singleton ./secrets/chute-token.age;
   };
   libri.assistants.bridge.addons.search.environment = searchSockets;
   libri.assistants.suki.addons.search.environment = searchSockets;

@@ -112,6 +112,12 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # Cross-device shared clipboard and file drop. Private, so fetched as libri is.
+  inputs.chute = {
+    url = "git+https://github.com/dycli/chute?ref=main";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   # hob, the house's backend. Private, so fetched as libri is.
   inputs.hob = {
     url = "git+https://github.com/dycli/hob?ref=main";

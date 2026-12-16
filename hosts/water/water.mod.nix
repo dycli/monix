@@ -171,6 +171,11 @@
           user = config.primaryUser;
         };
 
+        services.chute = {
+          enable = true;
+          watchUser = config.primaryUser;
+        };
+
         # Stage 2 serves Dylan's address: Bridge's core, gateway (si.su.is and
         # core.su.is), and add-ons on the seat's account.
         libri.assistants.bridge = {
@@ -184,7 +189,10 @@
           core = {
             includeSeatMcp = true;
             path = seatPath;
-            supplementaryGroups = lib.lists.singleton "usage";
+            supplementaryGroups = [
+              "usage"
+              "chute"
+            ];
             envCredentials = {
               CLAUDE_CODE_OAUTH_TOKEN = {
                 credentialName = "claude-token";

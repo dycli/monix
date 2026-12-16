@@ -55,6 +55,7 @@ forbidden_patterns = [
     ("cloudflare", re.compile(r"\bcloudflare\b", re.IGNORECASE)),
     ("browse mcp", re.compile(r"\[mcp\.browse\]|\blibri-browse\b")),
     ("bridge xai connection", re.compile(r"LIBRI_XAI_CONNECTION")),
+    ("chute", re.compile(r"\bchute\b", re.IGNORECASE)),
 ]
 
 all_files = {"/etc/libri-suki/libri.toml": toml_text, **unit_texts}

@@ -96,6 +96,27 @@
         "type": "github"
       }
     },
+    "chute": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797448876,
+        "narHash": "sha256-Sk7hB8d+JjzyJqmNd5SoGh7SCVMWEFj5xn/Wcy/TlJc=",
+        "ref": "main",
+        "rev": "6de06d867107d10095e35b428af31497873bee09",
+        "revCount": 2,
+        "type": "git",
+        "url": "https://github.com/dycli/chute"
+      },
+      "original": {
+        "ref": "main",
+        "type": "git",
+        "url": "https://github.com/dycli/chute"
+      }
+    },
     "crate2nix": {
       "inputs": {
         "cachix": [],
@@ -994,6 +1015,7 @@
     "root": {
       "inputs": {
         "agenix": "agenix",
+        "chute": "chute",
         "crate2nix": "crate2nix",
         "disko": "disko",
         "flake-parts": "flake-parts",
