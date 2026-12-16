@@ -48,7 +48,7 @@
       };
       publishWebsite = pkgs.writeShellApplication {
         name = "libri-publish-website";
-        runtimeInputs = [ pkgs.rsync ];
+        runtimeInputs = singleton pkgs.rsync;
         text = ''
           # Usage: libri-publish-website DIR
           # Makes DIR, the website's built pages, what libri.is serves.

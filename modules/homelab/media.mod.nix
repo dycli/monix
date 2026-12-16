@@ -198,9 +198,8 @@
           fi
         '';
 
-        networking.firewall = mkIf (cfg.calibreWebLan != null) {
-          interfaces.${cfg.calibreWebLan.interface}.allowedTCPPorts =
-            singleton config.services.calibre-web.listen.port;
+        networking.firewall.interfaces = mkIf (cfg.calibreWebLan != null) {
+          ${cfg.calibreWebLan.interface}.allowedTCPPorts = singleton config.services.calibre-web.listen.port;
         };
 
         services.jellyfin = {

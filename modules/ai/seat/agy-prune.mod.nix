@@ -33,8 +33,8 @@
           Group = seat.user;
           ExecStart = lib.meta.getExe prune;
           ProtectHome = "read-only";
-          ReadOnlyPaths = [ "-/var/lib/libri-core" ];
-          ReadWritePaths = [ "-${seat.home}/.gemini/antigravity-cli" ];
+          ReadOnlyPaths = singleton "-/var/lib/libri-core";
+          ReadWritePaths = singleton "-${seat.home}/.gemini/antigravity-cli";
           PrivateNetwork = true;
           RestrictAddressFamilies = "none";
           Nice = 15;

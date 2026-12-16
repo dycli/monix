@@ -1,6 +1,6 @@
 # Monix
 
-NixOS configuration for four machines, in one flake. Most of it wires up
+NixOS and nix-darwin configuration for five machines, in one flake. Most of it wires up
 software other people wrote, and that is not described here. This README
 covers what was built: the flake's module system, an AI agent setup with its
 own memory, a desktop shell, a household bot with a computer of its own, and
@@ -12,6 +12,7 @@ a NAS backup that proves its restores.
 | fire  | Gaming desktop           | Workstation, local inference |
 | earth | Framework 13             | Laptop |
 | air   | Cloud VPS                | Public sites, tailnet DNS filtering |
+| metal | MacBook Air (nix-darwin) | macOS laptop, Apple builds |
 
 Private services are reachable only over Tailscale.
 
@@ -42,9 +43,10 @@ flake.nixosModules.frigate = { ... };
 flake.nixosModules.lab = self.nixosModules.frigate;
 ```
 
-The bundles are `default`, `desktop`, `hyprland`, `dev`, `lab` and `web`.
-Bundles do not import each other, and none exists without a real member and
-a real host importing it.
+The bundles are `default`, `desktop`, `hyprland`, `dev`, `gaming`, `creative`,
+`lab` (`seat` and `cockpit`), `web`, and `apple-build`. Bundles do not import
+each other (aside from `lab` composing `seat` and `cockpit`), and none exists
+without a real member and a real host importing it.
 
 This needs flake-parts' module collections to behave differently, which
 `options/flake-outputs.mod.nix` arranges:
@@ -84,9 +86,8 @@ the agenix CLI and, as `lib.ship.keys`, by the modules that grant SSH access.
 - **Unfree by name.** There is no `allowUnfree`. A module that installs an
   unfree package adds its name to `unfreePackages` next to the package, and
   `allowUnfreePredicate` admits exactly that list.
-- **Style** is in `AGENTS.md`: full `lib` paths, no `rec`. The two rules
-  that are easy to slip on, no `builtins.` and no `with lib`, fail the
-  flake check.
+- **Style** is in `AGENTS.md`: full `lib` paths, no `rec`, no blanket `with`.
+  `builtins.`, `with lib`, `rec {`, and `with pkgs;` fail the flake check.
 
 ### lib.ship
 
@@ -109,8 +110,8 @@ the agenix CLI and, as `lib.ship.keys`, by the modules that grant SSH access.
 
 `nix flake check` builds every in-tree Rust crate through `lib.ship.rustTool`,
 which runs its tests and `clippy -D warnings` as part of the build. It also
-runs nixfmt, rustfmt and the style check, and verifies the agenix rulebook:
-every `.age` file has a rule, and every rule points at a tracked file.
+runs nixfmt, rustfmt, tomlfmt, and the style check, and verifies the agenix
+rulebook: every `.age` file has a rule, and every rule points at a tracked file.
 
 ### switcharoo
 

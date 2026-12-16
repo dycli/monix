@@ -46,13 +46,13 @@ in
   flake.nixosModules.binary-cache-linux =
     { config, lib, ... }:
     let
-      inherit (lib.lists) singleton;
-      inherit (lib.modules) mkIf;
+      inherit (lib.lists) optional;
+      serving = config.binaryCache.signKeyFile != null;
     in
     {
-      services.harmonia.cache = mkIf (config.binaryCache.signKeyFile != null) {
-        enable = true;
-        signKeyPaths = singleton config.binaryCache.signKeyFile;
+      services.harmonia.cache = {
+        enable = serving;
+        signKeyPaths = optional serving config.binaryCache.signKeyFile;
         settings.bind = "[::]:${toString port}";
       };
     };

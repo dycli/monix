@@ -414,7 +414,7 @@ in
       ...
     }:
     let
-      inherit (lib.lists) optional;
+      inherit (lib.lists) optional singleton;
       inherit (lib.strings) concatMapStrings;
 
       cfg = config.switcharoo;
@@ -425,7 +425,8 @@ in
       # deploy keeps the script it started with.
       job = arg: {
         serviceConfig = {
-          ProgramArguments = [ "/run/current-system/sw/bin/switcharoo-deploy" ] ++ optional (arg != "") arg;
+          ProgramArguments =
+            singleton "/run/current-system/sw/bin/switcharoo-deploy" ++ optional (arg != "") arg;
           # launchd passes no environment; git and Nix need the CA bundle
           # nix-darwin installs to fetch over HTTPS.
           EnvironmentVariables = {

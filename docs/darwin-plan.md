@@ -1,9 +1,9 @@
 # Plan: macOS hosts in monix through nix-darwin
 
-Status: layer 1 is built on branch `metal` (§8), with layer 2's host
-config ready for the first switch (§6). Layers 3 to 5 are planned. Dylan's
-answers (2026-11-14) are recorded in place, and the open questions that
-remain are the machine-wide settings (§9).
+Status: layers 1 and 2 (`nix-darwin` plumbing, `commonModules`, `metal` host
+config, `switcharoo` Darwin support, desktop casks, and `apple-build`) have
+merged into `main` and are evaluated by `eval-metal`. Remaining work in layers
+3 to 5 is tracked below; Dylan's answers (2026-11-14) are recorded in place.
 
 **metal is shared.** A second person has her own macOS account on it, and
 nothing here may change her side. Per-user state goes to Dylan's account
