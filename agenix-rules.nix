@@ -73,4 +73,6 @@ in
   # PLAID_CLIENT_ID=..., PLAID_SANDBOX_SECRET=..., PLAID_SECRET=... (production),
   # for the money service only.
   "hosts/water/secrets/plaid.env.age".publicKeys = singleton water ++ admin;
+  # rclone.conf with drive.file-scoped OAuth credentials for off-site Restic mirroring.
+  "hosts/water/secrets/gdrive-rclone.conf.age".publicKeys = singleton water ++ admin;
 }
