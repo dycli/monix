@@ -22,13 +22,19 @@ let
   inherit (lib.lists) singleton;
   inherit (lib.modules) mkMerge;
   inherit (lib.options) mkOption;
+  inherit (lib.trivial) const mapNullable;
   inherit (lib.types) deferredModule lazyAttrsOf;
 
   wrap =
-    kind: name: value:
+    {
+      kind,
+      class ? null,
+    }:
+    name: value:
     fix (module: {
       _file = "${toString moduleLocation}#${kind}.${name}";
       key = module._file;
+      ${class |> mapNullable (const "_class")} = class;
       imports = singleton value;
     });
 
@@ -49,28 +55,39 @@ in
   options.flake.nixosModules = mkOption {
     type = lazyAttrsOf deferredModule;
     default = { };
-    apply = mapAttrs (wrap "nixosModules");
+    apply = mapAttrs (wrap {
+      kind = "nixosModules";
+      class = "nixos";
+    });
     description = "NixOS aspects and bundles.";
   };
 
   options.flake.darwinModules = mkOption {
     type = lazyAttrsOf deferredModule;
     default = { };
-    apply = mapAttrs (wrap "darwinModules");
+    apply = mapAttrs (wrap {
+      kind = "darwinModules";
+      class = "darwin";
+    });
     description = "nix-darwin aspects and bundles.";
   };
 
   options.flake.commonModules = mkOption {
     type = lazyAttrsOf deferredModule;
     default = { };
-    apply = mapAttrs (wrap "commonModules");
+    apply = mapAttrs (wrap {
+      kind = "commonModules";
+    });
     description = "Aspects and bundles that both NixOS and nix-darwin evaluate.";
   };
 
   options.flake.homeModules = mkOption {
     type = lazyAttrsOf deferredModule;
     default = { };
-    apply = mapAttrs (wrap "homeModules");
+    apply = mapAttrs (wrap {
+      kind = "homeModules";
+      class = "homeManager";
+    });
     description = "Home Manager aspects and bundles.";
   };
 
