@@ -209,8 +209,8 @@ itself stays pipe-free so a stock parser can always read it.
   (`options/checks.mod.nix` and the modules that add to it): `endgrain`,
   `money` (crate tests and clippy), `host-earth`, `host-water`,
   `host-air`, `host-fire`, `eval-metal` (Water evaluates the Darwin host
-  but cannot build it), `rustfmt`, `nixfmt`, `nix-style`, `secrets-rules`,
-  `libri-deploy`.
+  but cannot build it), `rustfmt`, `tomlfmt`, `nixfmt`, `nix-style`,
+  `secrets-rules`, `libri-deploy`.
 - `nix flake check --no-build` fails: crate2nix builds during evaluation.
 - Format with `nix fmt -- <files>`; bare `nix fmt` reads stdin.
 - Deploy: push `main`, then `switcharoo`. A change touching a fenced file

@@ -32,6 +32,7 @@
         ];
 
         warn-dirty = false;
+        download-buffer-size = 67108864;
       };
 
       # Pin the registry and NIX_PATH to this flake's nixpkgs so `nix run`,
@@ -60,8 +61,13 @@
 
   flake.nixosModules.default = self.nixosModules.nix-linux;
   flake.nixosModules.nix-linux =
-    { pkgs, ... }:
+    { lib, pkgs, ... }:
     {
+      nix.settings = {
+        experimental-features = lib.lists.singleton "cgroups";
+        use-cgroups = true;
+      };
+
       nix.gc.dates = "weekly";
 
       environment.systemPackages = [

@@ -1,6 +1,6 @@
 # The flake's checks: each crate built with its tests and clippy, every
 # host's system build (host-<name>), every Darwin host's evaluation
-# (eval-<name>), rustfmt, nixfmt, the nix-style grep and
+# (eval-<name>), rustfmt, tomlfmt, nixfmt, the nix-style grep and
 # the agenix rulebook; seat/libri-deploy.mod.nix adds its own.
 # The crate builds omit the deployment environment the service modules
 # bake in, so they are test gates, not the production binaries.
@@ -110,6 +110,21 @@
               echo 'with lib usage in a module - inherit from the full lib path (AGENTS.md, Nix style)' >&2
               exit 1
             fi
+            if grep -rnE '\bre[c][[:space:]]*\{' ${self}/modules ${self}/options ${self}/hosts ${self}/lib --include='*.nix'; then
+              echo 'recursive attrset in a module - use let bindings instead (AGENTS.md, Nix style)' >&2
+              exit 1
+            fi
+            if grep -rnE '\bwith[[:space:]]+pkg[s][[:space:]]*;' ${self}/modules ${self}/options ${self}/hosts ${self}/lib --include='*.nix'; then
+              echo 'blanket pkgs scope in a module - pass pkgs.<name> or inherit explicitly (AGENTS.md, Nix style)' >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+          tomlfmt = pkgs.runCommand "tomlfmt-check" { nativeBuildInputs = singleton pkgs.taplo; } ''
+            taplo fmt --check ${
+              lib.strings.concatMapStringsSep " " (path: "${self}/${path}/Cargo.toml") cratePaths
+            }
             touch $out
           '';
 
