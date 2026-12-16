@@ -104,7 +104,8 @@ let
 
       enabledStdAddons =
         assistant.addons |> filterAttrs (addonName: addon: elem addonName stdAddonNames && addon.enable);
-      speechLocal = assistant.addons.speech.provider == "local";
+      speechCfg = assistant.addons.speech;
+      speechLocal = speechCfg.provider == "local";
       connectCfg = assistant.addons.connect;
       connectDir =
         if connectCfg.dir != null then connectCfg.dir else connectCfg.environment.LIBRI_CONNECT_DIR or null;
@@ -117,10 +118,19 @@ let
           assistant.addons.${addonName}.environment
           // optionalAttrs (addonName == "speech") (
             {
-              LIBRI_SPEECH_PROVIDER = assistant.addons.speech.provider;
+              LIBRI_SPEECH_PROVIDER = speechCfg.provider;
             }
             // optionalAttrs (speechLocal && libriPackages ? speech-models) {
               LIBRI_SPEECH_MODELS_DIR = "${libriPackages.speech-models}";
+            }
+            // optionalAttrs (speechCfg.idleUnloadSecs != null) {
+              LIBRI_SPEECH_IDLE_UNLOAD_SECS = toString speechCfg.idleUnloadSecs;
+            }
+            // optionalAttrs speechCfg.warmOnStart {
+              LIBRI_SPEECH_WARM_ON_START = "1";
+            }
+            // optionalAttrs (speechCfg.hexSocket != null) {
+              LIBRI_SPEECH_HEX_SOCKET = speechCfg.hexSocket;
             }
           );
 

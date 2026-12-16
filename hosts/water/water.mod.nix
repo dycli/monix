@@ -166,6 +166,11 @@
           "suki"
         ];
 
+        services.hexSpeechProxy = {
+          enable = true;
+          user = config.primaryUser;
+        };
+
         # Stage 2 serves Dylan's address: Bridge's core, gateway (si.su.is and
         # core.su.is), and add-ons on the seat's account.
         libri.assistants.bridge = {
@@ -290,6 +295,10 @@
             speech = {
               enable = true;
               provider = "local";
+              idleUnloadSecs = 0;
+              warmOnStart = true;
+              hexSocket = "/run/hex-speech/api.sock";
+              hexSocketGroup = "hex-speech";
               environment = {
                 LIBRI_SPEECH_DIR = "/var/lib/libri-core/speech";
                 LIBRI_SPEECH_INPUT_DIR = "/var/lib/libri/files";
@@ -505,6 +514,10 @@
             speech = {
               enable = true;
               provider = "local";
+              idleUnloadSecs = 0;
+              warmOnStart = true;
+              hexSocket = "/run/hex-speech/api.sock";
+              hexSocketGroup = "hex-speech";
               environment = {
                 LIBRI_SPEECH_DIR = "/var/lib/suki-core/speech";
                 LIBRI_SPEECH_INPUT_DIR = "/var/lib/suki-core/files";
