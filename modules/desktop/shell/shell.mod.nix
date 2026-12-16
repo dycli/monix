@@ -11,11 +11,12 @@
     }:
     let
       inherit (lib.attrsets) optionalAttrs;
-      inherit (lib.lists) singleton;
+      inherit (lib.lists) optionals singleton;
       inherit (lib.meta) getExe;
       inherit (lib.trivial) boolToString;
 
       chuteEnabled = config.services ? chute && config.services.chute.enable;
+      parasailEnabled = config.services ? parasail && config.services.parasail.enable;
     in
     {
       environment.systemPackages = singleton pkgs.quickshell;
@@ -46,7 +47,8 @@
           pkgs.wtype
           config.system.path
           config.home-manager.users.${config.primaryUser}.home.path
-        ];
+        ]
+        ++ optionals parasailEnabled (singleton config.services.parasail.package);
         partOf = singleton "graphical-session.target";
         after = singleton "graphical-session.target";
         wantedBy = singleton "graphical-session.target";

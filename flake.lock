@@ -957,6 +957,27 @@
         "type": "github"
       }
     },
+    "parasail": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797462530,
+        "narHash": "sha256-7x4P4M0DiscirbYeV7R7lYivZgOGqeqK9ZWQ3lQQ/bA=",
+        "ref": "main",
+        "rev": "8163d0f7dd9bbc239ad327ec47d863c756e3d938",
+        "revCount": 1,
+        "type": "git",
+        "url": "https://github.com/dycli/parasail"
+      },
+      "original": {
+        "ref": "main",
+        "type": "git",
+        "url": "https://github.com/dycli/parasail"
+      }
+    },
     "pre-commit-hooks": {
       "inputs": {
         "flake-compat": [
@@ -1037,6 +1058,7 @@
         "nix4nvchad": "nix4nvchad",
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs_3",
+        "parasail": "parasail",
         "whitesur-kde": "whitesur-kde"
       }
     },

@@ -184,6 +184,11 @@
           watchUser = config.primaryUser;
         };
 
+        services.parasail = {
+          enable = true;
+          user = config.primaryUser;
+        };
+
         # Stage 2 serves Dylan's address: Bridge's core, gateway (si.su.is and
         # core.su.is), and add-ons on the seat's account.
         libri.assistants.bridge = {
@@ -200,6 +205,7 @@
             supplementaryGroups = [
               "usage"
               "chute"
+              "parasail"
             ];
             envCredentials = {
               CLAUDE_CODE_OAUTH_TOKEN = {

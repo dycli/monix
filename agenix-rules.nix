@@ -77,4 +77,6 @@ in
   "hosts/water/secrets/gdrive-rclone.conf.age".publicKeys = singleton water ++ admin;
   # Bearer token for Chute shared clipboard and file drop.
   "hosts/water/secrets/chute-token.age".publicKeys = singleton water ++ admin;
+  # Gemini API key (water-gemini), raw, for Parasail (katara + bridge, never suki).
+  "hosts/water/secrets/gemini-api-key.age".publicKeys = singleton water ++ admin;
 }

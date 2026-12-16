@@ -131,6 +131,12 @@
     inputs.crate2nix.follows = "crate2nix";
   };
 
+  # Real-time desktop guide, driver, and headless MCP. Private, so fetched as libri is.
+  inputs.parasail = {
+    url = "git+https://github.com/dycli/parasail?ref=main";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   # Must follow nixpkgs: a separate glibc stops Vulkan and the window.
   inputs.hex = {
     url = "github:anomalyco/hex";
