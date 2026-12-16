@@ -18,7 +18,13 @@
       enable = true;
       autostart = true;
       installModel = true;
-      settings.shortcut_mode = "toggle";
+      settings = {
+        shortcut_mode = "toggle";
+        # Route through PipeWire and release between dictations so Hex does not
+        # hold raw ALSA hardware exclusively or stall on idle audio devices.
+        microphone = "PipeWire Sound Server";
+        release_microphone_while_idle = true;
+      };
     };
   };
 
