@@ -94,6 +94,7 @@ in
     frame-immich-key.file = ./secrets/frame-immich-key.age;
     frame-caldav-json.file = ./secrets/frame-caldav.json.age;
     plaid-env.file = ./secrets/plaid.env.age;
+    gdrive-rclone-conf.file = ./secrets/gdrive-rclone.conf.age;
     # Raw Cloudflare tokens: one the seat reads, one able to deploy
     # libri-is-site and libri-app.
     cloudflare-read-token.file = ./secrets/cloudflare-read-token.age;
@@ -125,4 +126,5 @@ in
   };
   libri.assistants.bridge.addons.search.environment = searchSockets;
   libri.assistants.suki.addons.search.environment = searchSockets;
+  nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
 }
