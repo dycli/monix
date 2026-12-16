@@ -14,8 +14,14 @@ PanelWindow {
     required property int popupTop
 
     function setLayout(layout: string): void {
-        Hyprland.dispatch("function() hl.config({ general = { layout = "
-            + JSON.stringify(layout) + " } }) end");
+        Hyprland.dispatch("function() if floating_panes then floating_panes.tile("
+            + JSON.stringify(layout) + ") else hl.config({ general = { layout = "
+            + JSON.stringify(layout) + " } }) end end");
+        BarModeService.closeIf("view");
+    }
+
+    function setFloating(): void {
+        Hyprland.dispatch("function() if floating_panes then floating_panes.enable() end end");
         BarModeService.closeIf("view");
     }
 
@@ -74,6 +80,12 @@ PanelWindow {
                 width: parent.width
                 label: "Dwindle"
                 onActivated: root.setLayout("dwindle")
+            }
+
+            MenuItem {
+                width: parent.width
+                label: "Floating"
+                onActivated: root.setFloating()
             }
         }
     }
