@@ -103,7 +103,6 @@
   inputs.libri = {
     url = "git+https://github.com/dycli/libri?ref=main";
     inputs.nixpkgs.follows = "nixpkgs";
-    inputs.nixpkgs-darwin.follows = "nixpkgs";
     inputs.crate2nix.follows = "crate2nix";
   };
 
@@ -123,13 +122,6 @@
   # On its more-sources branch until that lands on main.
   inputs.jobmaxxer = {
     url = "git+https://github.com/dycli/jobmaxxer?ref=main";
-    inputs.nixpkgs.follows = "nixpkgs";
-    inputs.crate2nix.follows = "crate2nix";
-  };
-
-  # The market-data platform; the tape recorder is built from it.
-  inputs.lantern = {
-    url = "github:dycli/lantern";
     inputs.nixpkgs.follows = "nixpkgs";
     inputs.crate2nix.follows = "crate2nix";
   };

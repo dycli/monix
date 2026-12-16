@@ -629,29 +629,6 @@
         "url": "https://github.com/dycli/jobmaxxer"
       }
     },
-    "lantern": {
-      "inputs": {
-        "crate2nix": [
-          "crate2nix"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794003837,
-        "narHash": "sha256-c7eGJj6poHzdakwvDZs64QasHhtipcthUkQSBwHkyRI=",
-        "owner": "dycli",
-        "repo": "lantern",
-        "rev": "59be429ec92bde822cb025030259328b42d511df",
-        "type": "github"
-      },
-      "original": {
-        "owner": "dycli",
-        "repo": "lantern",
-        "type": "github"
-      }
-    },
     "libri": {
       "inputs": {
         "crate2nix": "crate2nix_2",
@@ -1029,7 +1006,6 @@
         "homebrew-core": "homebrew-core",
         "hyprqt6engine": "hyprqt6engine",
         "jobmaxxer": "jobmaxxer",
-        "lantern": "lantern",
         "libri": "libri_2",
         "llm-agents": "llm-agents",
         "microvm": "microvm",

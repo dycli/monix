@@ -210,7 +210,7 @@ itself stays pipe-free so a stock parser can always read it.
   `money` (crate tests and clippy), `host-earth`, `host-water`,
   `host-air`, `host-fire`, `eval-metal` (Water evaluates the Darwin host
   but cannot build it), `rustfmt`, `nixfmt`, `nix-style`, `secrets-rules`,
-  `atlas-tours`, `libri-deploy`.
+  `libri-deploy`.
 - `nix flake check --no-build` fails: crate2nix builds during evaluation.
 - Format with `nix fmt -- <files>`; bare `nix fmt` reads stdin.
 - Deploy: push `main`, then `switcharoo`. A change touching a fenced file
