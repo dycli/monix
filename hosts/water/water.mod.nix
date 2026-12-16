@@ -185,10 +185,6 @@
                 credentialName = "claude-token";
                 path = config.secrets.agent-claude-token.path;
               };
-              DEEPSEEK_API_KEY = {
-                credentialName = "deepseek-key";
-                path = config.secrets.deepseek-key.path;
-              };
               OPENCODE_API_KEY = {
                 credentialName = "opencode-key";
                 path = config.secrets.opencode-key.path;
@@ -390,7 +386,7 @@
             extraEnv.HOME = "/var/lib/suki-core";
             envCredentials.ANTHROPIC_API_KEY = {
               credentialName = "claude-key";
-              path = config.secrets.suki-claude-key.path;
+              path = config.secrets.anthropic-api-key.path;
             };
             authHeaderFiles.home-auth = {
               credentialName = "home";
@@ -599,7 +595,7 @@
           subnet = "192.168.30.0/24";
         };
 
-        abtree.anthropicKeyFile = config.secrets.suki-claude-key.path;
+        abtree.anthropicKeyFile = config.secrets.anthropic-api-key.path;
 
         # Advertised tailnet exit node; "server" enables the forwarding
         # sysctls. Devices opt in per network from the client.

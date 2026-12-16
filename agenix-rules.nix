@@ -40,24 +40,11 @@ in
     earth
   ]
   ++ admin;
-  # DeepSeek platform API key, raw (sk-...), for OpenCode's deepseek provider.
-  "secrets/deepseek-key.age".publicKeys = [
-    water
-    fire
-    earth
-  ]
-  ++ admin;
-  # abliteration.ai API key, raw (ak_...), for OpenCode's abliteration provider.
-  "secrets/abliteration-key.age".publicKeys = [
-    water
-    fire
-    earth
-  ]
-  ++ admin;
   "hosts/water/secrets/matrix-registration.env.age".publicKeys = singleton water ++ admin;
   "hosts/water/secrets/matrix-cloudflare-tunnel-token.age".publicKeys = singleton water ++ admin;
   "hosts/water/secrets/immich-cloudflare-tunnel-token.age".publicKeys = singleton water ++ admin;
-  "hosts/water/secrets/suki-claude-key.age".publicKeys = singleton water ++ admin;
+  # Shared Anthropic API key, raw, used by Suki and abtree.
+  "hosts/water/secrets/anthropic-api-key.age".publicKeys = singleton water ++ admin;
   # A Home Assistant long-lived access token, raw, for the assistants' home tools.
   "hosts/water/secrets/yeoman-home-token.age".publicKeys = singleton water ++ admin;
   # INI merged over the declarative config at unit start.

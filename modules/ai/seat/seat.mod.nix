@@ -54,8 +54,6 @@ in
       home.file.".omp/agent/models.yml".force = true;
       home.file.".omp/agent/models.yml".text = opencode.ompModels {
         keyFile = osConfig.secrets.opencode-key.path;
-        deepseekKeyFile = osConfig.secrets.deepseek-key.path;
-        abliterationKeyFile = osConfig.secrets.abliteration-key.path;
         local = {
           baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
           models = osConfig.inference.ompModels;
@@ -72,8 +70,6 @@ in
             baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
             models = osConfig.inference.openCodeModels;
             keyFile = osConfig.secrets.opencode-key.path;
-            deepseekKeyFile = osConfig.secrets.deepseek-key.path;
-            abliterationKeyFile = osConfig.secrets.abliteration-key.path;
             extraMcp =
               serversFor "opencode" osConfig.seat
               |> mapAttrs (

@@ -81,7 +81,7 @@ in
     katara-password.file = ./secrets/katara-password.age;
     matrix-registration-env.file = ./secrets/matrix-registration.env.age;
     agent-claude-token.file = ./secrets/agent-claude-token.age;
-    suki-claude-key.file = ./secrets/suki-claude-key.age;
+    anthropic-api-key.file = ./secrets/anthropic-api-key.age;
     yeoman-home-token.file = ./secrets/yeoman-home-token.age;
     matrix-cloudflare-tunnel-token.file = ./secrets/matrix-cloudflare-tunnel-token.age;
     immich-cloudflare-tunnel-token.file = ./secrets/immich-cloudflare-tunnel-token.age;

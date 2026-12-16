@@ -30,8 +30,8 @@
           - op: patch
             id: acp
             config:
-              provider: deepseek-official
-              model: deepseek-flash
+              provider: opencode-go
+              model: deepseek-v4.1-flash
         '';
       };
     };
