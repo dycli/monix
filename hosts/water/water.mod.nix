@@ -189,6 +189,10 @@
                 credentialName = "deepseek-key";
                 path = config.secrets.deepseek-key.path;
               };
+              OPENCODE_API_KEY = {
+                credentialName = "opencode-key";
+                path = config.secrets.opencode-key.path;
+              };
             };
             extraEnv = {
               DSH_TELEMETRY_MODE = "DISABLED";
