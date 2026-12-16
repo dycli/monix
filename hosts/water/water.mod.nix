@@ -122,6 +122,14 @@
         hardware.enableRedistributableFirmware = true;
         hardware.amdgpu.opencl.enable = true;
 
+        # Keep Water's two cascading USB hubs awake so the Blue Yeti (046d:0ab7)
+        # and keyboard trackpoint (04d9:0407) behind them do not wedge on
+        # runtime autosuspend.
+        services.udev.extraRules = ''
+          ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="05e3", ATTR{idProduct}=="0610", TEST=="power/control", ATTR{power/control}="on"
+          ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="045b", ATTR{idProduct}=="0209", TEST=="power/control", ATTR{power/control}="on"
+        '';
+
         # Builds use every core, at idle priority, and run in a memory fence:
         # past it a build fails, never the services beside it. Jobs are what
         # cost memory: one release rustc of Libri's daemon peaks at 4.4 GB.
