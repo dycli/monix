@@ -58,6 +58,7 @@
     {
       config,
       lib,
+      osConfig,
       pkgs,
       ...
     }:
@@ -65,6 +66,9 @@
       inherit (lib.generators) mkLuaInline;
       inherit (lib.modules) mkOrder;
       inherit (lib.meta) getExe getExe';
+      inherit (lib.strings) optionalString;
+
+      chuteEnabled = osConfig.services ? chute && osConfig.services.chute.enable;
     in
     {
       systemd.user.tmpfiles.rules = [
@@ -110,7 +114,9 @@
                 function()
                   hl.exec_cmd("${getExe pkgs.uwsm} finalize XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_ID XDG_DATA_DIRS XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_THEME HYPRCURSOR_SIZE QT_QPA_PLATFORMTHEME GTK_THEME")
                   hl.exec_cmd("${getExe pkgs.uwsm} app -- ${getExe pkgs.wl-clip-persist} --clipboard regular")
-                  hl.exec_cmd("${getExe pkgs.uwsm} app -- ${getExe' pkgs.wl-clipboard "wl-paste"} --watch ${getExe pkgs.cliphist} store")
+                  ${optionalString (!chuteEnabled)
+                    ''hl.exec_cmd("${getExe pkgs.uwsm} app -- ${getExe' pkgs.wl-clipboard "wl-paste"} --watch ${getExe pkgs.cliphist} store")''
+                  }
                   -- Idles in the tray so the browser extension can raise the
                   -- unlock dialog on demand instead of a manual app launch.
                   hl.exec_cmd("${getExe pkgs.uwsm} app -- ${getExe config.desktopApps.passwordManager.package} --minimized")

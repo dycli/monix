@@ -79,6 +79,19 @@
           url = "http://127.0.0.1:${toString config.bridgeMcp.localMcpPort}/mcp";
         };
       };
+      chuteMcp = optionalAttrs (config.services ? chute && config.services.chute.enable) {
+        chute = {
+          command = [
+            (getExe config.services.chute.package)
+            "mcp"
+          ];
+          env = {
+            CHUTE_URL = "http://127.0.0.1:${toString config.services.chute.port}";
+            CHUTE_TOKEN_FILE = config.services.chute.tokenFile;
+            CHUTE_DEVICE = "bridge-mcp";
+          };
+        };
+      };
       seatServers =
         removeAttrs config.seat.mcpServers [
           "web"
@@ -120,7 +133,8 @@
               LIBRI_SESSION.session = "id";
             };
           };
-        };
+        }
+        // chuteMcp;
 
       mkCore =
         _: assistant:

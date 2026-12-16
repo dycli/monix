@@ -75,4 +75,6 @@ in
   "hosts/water/secrets/plaid.env.age".publicKeys = singleton water ++ admin;
   # rclone.conf with drive.file-scoped OAuth credentials for off-site Restic mirroring.
   "hosts/water/secrets/gdrive-rclone.conf.age".publicKeys = singleton water ++ admin;
+  # Bearer token for Chute shared clipboard and file drop.
+  "hosts/water/secrets/chute-token.age".publicKeys = singleton water ++ admin;
 }
