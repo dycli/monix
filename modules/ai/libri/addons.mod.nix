@@ -86,7 +86,16 @@
                 // optionalAttrs (addonCredentials addonName != [ ]) {
                   ConditionPathExists = addonCredentials addonName;
                 };
-                environment = addonEnvironment addonName;
+                # Keep warm-on-start and idle-unload overrides on the shared
+                # HTTP daemon only, never on per-session stdio MCP subprocesses.
+                environment =
+                  addonEnvironment addonName
+                  // optionalAttrs (addonName == "speech" && assistant.addons.speech.idleUnloadSecs != null) {
+                    LIBRI_SPEECH_IDLE_UNLOAD_SECS = toString assistant.addons.speech.idleUnloadSecs;
+                  }
+                  // optionalAttrs (addonName == "speech" && assistant.addons.speech.warmOnStart) {
+                    LIBRI_SPEECH_WARM_ON_START = "true";
+                  };
                 path = optionals (addonName == "desktop") [
                   pkgs.sway
                   pkgs.grim
