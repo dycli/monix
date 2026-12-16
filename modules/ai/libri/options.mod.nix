@@ -457,13 +457,35 @@
                 };
               })
               |> recursiveUpdate {
-                speech.provider = mkOption {
-                  type = types.enum [
-                    "local"
-                    "openai"
-                  ];
-                  default = "local";
-                  description = "Speech provider: `local` (host models, offline) or `openai` (OpenAI-compatible HTTPS endpoint).";
+                speech = {
+                  provider = mkOption {
+                    type = types.enum [
+                      "local"
+                      "openai"
+                    ];
+                    default = "local";
+                    description = "Speech provider: `local` (host models, offline) or `openai` (OpenAI-compatible HTTPS endpoint).";
+                  };
+                  idleUnloadSecs = mkOption {
+                    type = types.nullOr types.ints.unsigned;
+                    default = null;
+                    description = "Idle timeout in seconds before unloading local speech models (`0` keeps them loaded permanently).";
+                  };
+                  warmOnStart = mkOption {
+                    type = types.bool;
+                    default = false;
+                    description = "Preload speech models when `libri-speech` starts.";
+                  };
+                  hexSocket = mkOption {
+                    type = types.nullOr types.str;
+                    default = null;
+                    description = "Optional Unix socket path of `hex-speech-proxy` for STT delegation.";
+                  };
+                  hexSocketGroup = mkOption {
+                    type = types.nullOr types.str;
+                    default = null;
+                    description = "Optional supplementary Unix group granted to the speech add-on daemon to reach `hexSocket`.";
+                  };
                 };
                 wiki = {
                   enable = mkOption {

@@ -76,6 +76,9 @@
                   if prefix == "libri" then "Libri's" else "${prefix}'s"
                 } ${addonName} add-on, served to the gateway over HTTP";
                 wantedBy = singleton "multi-user.target";
+                after = optionals (addonName == "speech" && assistant.addons.speech.hexSocket != null) (
+                  singleton "hex-speech-proxy.service"
+                );
                 before = singleton "${gatewayUnit}.service";
                 unitConfig = {
                   ConditionFileIsExecutable = addonBinary addonName;
@@ -89,42 +92,47 @@
                   pkgs.grim
                   pkgs.wtype
                 ];
-                serviceConfig = lib.ship.hardened.tenant // {
-                  User = assistant.user;
-                  # The gateway's group reaches the 0660 socket; no one else does.
-                  Group = gw.group;
-                  # SO_PEERCRED must carry the gateway's real UID for --peer-uid.
-                  PrivateUsers = false;
-                  RuntimeDirectory = "${prefix}-addons/${addonName}";
-                  RuntimeDirectoryMode = "0750";
-                  ReadWritePaths = addonStores addonName;
-                  ExecStart = escapeShellArgs [
-                    (addonBinary addonName)
-                    "serve"
-                    "--http-socket"
-                    (addonSocket addonName)
-                    "--peer-uid"
-                    (toString gw.uid)
-                  ];
-                  RestrictAddressFamilies = [
-                    "AF_UNIX"
-                  ]
-                  ++ optionals (addonCallsOut addonName) [
-                    "AF_INET"
-                    "AF_INET6"
-                  ];
-                  IPAddressAllow = optionals (addonCallsOut addonName) [
-                    "127.0.0.53/32"
-                    "127.0.0.54/32"
-                  ];
-                  IPAddressDeny = if addonCallsOut addonName then fences.internetOnlyDeny else "any";
-                  # ONNX Runtime reads /proc/cpuinfo to size its threads to the
-                  # host's cores; the tenant default hides it.
-                  ProcSubset =
-                    if addonName == "speech" && speechLocal then "all" else lib.ship.hardened.tenant.ProcSubset;
-                  Restart = "always";
-                  RestartSec = 10;
-                };
+                serviceConfig =
+                  lib.ship.hardened.tenant
+                  // {
+                    User = assistant.user;
+                    # The gateway's group reaches the 0660 socket; no one else does.
+                    Group = gw.group;
+                    # SO_PEERCRED must carry the gateway's real UID for --peer-uid.
+                    PrivateUsers = false;
+                    RuntimeDirectory = "${prefix}-addons/${addonName}";
+                    RuntimeDirectoryMode = "0750";
+                    ReadWritePaths = addonStores addonName;
+                    ExecStart = escapeShellArgs [
+                      (addonBinary addonName)
+                      "serve"
+                      "--http-socket"
+                      (addonSocket addonName)
+                      "--peer-uid"
+                      (toString gw.uid)
+                    ];
+                    RestrictAddressFamilies = [
+                      "AF_UNIX"
+                    ]
+                    ++ optionals (addonCallsOut addonName) [
+                      "AF_INET"
+                      "AF_INET6"
+                    ];
+                    IPAddressAllow = optionals (addonCallsOut addonName) [
+                      "127.0.0.53/32"
+                      "127.0.0.54/32"
+                    ];
+                    IPAddressDeny = if addonCallsOut addonName then fences.internetOnlyDeny else "any";
+                    # ONNX Runtime reads /proc/cpuinfo to size its threads to the
+                    # host's cores; the tenant default hides it.
+                    ProcSubset =
+                      if addonName == "speech" && speechLocal then "all" else lib.ship.hardened.tenant.ProcSubset;
+                    Restart = "always";
+                    RestartSec = 10;
+                  }
+                  // optionalAttrs (addonName == "speech" && assistant.addons.speech.hexSocketGroup != null) {
+                    SupplementaryGroups = singleton assistant.addons.speech.hexSocketGroup;
+                  };
               }
             )
             |> listToAttrs;
