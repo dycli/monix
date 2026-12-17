@@ -221,7 +221,7 @@ PanelWindow {
 
     Behavior on anim {
         NumberAnimation {
-            duration: root.shown ? 90 : 110
+            duration: root.shown ? 45 : 70
             easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
         }
     }
