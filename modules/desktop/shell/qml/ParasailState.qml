@@ -49,7 +49,9 @@ QtObject {
         }
 
         onError: {
-            root.hudSocket.connected = false;
+            // Do not set hudSocket.connected = false synchronously here:
+            // Quickshell 0.3.2 tears down the underlying QLocalSocket right
+            // after emitting error, and re-entrant disconnect causes a SIGSEGV.
             root.reconnectDelayMs = 3000;
             root.resetState();
         }
