@@ -174,6 +174,10 @@
           "suki"
         ];
 
+        # Archive and remove the 19 retired /var/lib/* directories to
+        # /srv/storage/archive/retired-state before dropping retired-state.mod.nix.
+        retiredState.others = true;
+
         services.hexSpeechProxy = {
           enable = true;
           user = config.primaryUser;

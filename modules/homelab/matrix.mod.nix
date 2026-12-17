@@ -92,6 +92,9 @@
             allow_encryption = true;
             # tuwunel otherwise appends "💕" to new display names.
             new_user_displayname_suffix = "";
+            # Water stores /var/lib/tuwunel on btrfs; fallocate on CoW WALs pins
+            # more disk than the logs hold.
+            rocksdb_allow_fallocate = false;
             trusted_servers = [ ];
             # URL previews stay off by default; the key is not set
             # explicitly because unrecognized keys are rejected.
