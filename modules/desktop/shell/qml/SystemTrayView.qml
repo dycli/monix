@@ -2,9 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import Quickshell
 import Quickshell.Services.SystemTray
-import Quickshell.Widgets
 
 Item {
     id: root
@@ -15,7 +15,7 @@ Item {
     property int revealBaseDelay: 0
     property int revealStepDelay: 55
 
-    readonly property real itemSize: 15
+    readonly property real itemSize: 16
     readonly property real itemGap: Style.barItemGap
     readonly property bool hasItems: trayRepeater.count > 0
 
@@ -88,18 +88,24 @@ Item {
                     glyphColor: root.foregroundColor
                     glyphPixelSize: 12
 
-                    IconImage {
+                    Image {
                         id: icon
+
+                        readonly property int devicePx: Math.max(16, Math.round(root.itemSize * (Screen.devicePixelRatio || 1)))
 
                         anchors.centerIn: parent
                         width: root.itemSize
                         height: root.itemSize
                         source: trayItem.modelData.icon
+                        sourceSize: Qt.size(devicePx, devicePx)
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
-                        mipmap: true
+                        mipmap: false
                         visible: status === Image.Ready
                         layer.enabled: true
+                        layer.textureSize: Qt.size(devicePx, devicePx)
+                        layer.smooth: false
                         layer.effect: MultiEffect {
                             saturation: -1
                             brightness: root.darkInk ? -0.86 : 0.0
