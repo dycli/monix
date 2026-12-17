@@ -11,7 +11,7 @@ mountpoint -q /srv/backup
 [[ -f /srv/backup/restic/config ]] || { echo 'no Restic repository at /srv/backup/restic' >&2; exit 1; }
 
 if [[ ${1:-} == maintenance ]]; then
-  restic forget --group-by host,paths --keep-daily 7 --keep-weekly 4 --keep-monthly 3 --prune
+  restic forget --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 3 --prune
   restic check --read-data-subset=5%
   exit 0
 fi
@@ -75,7 +75,13 @@ for path in "${os_paths[@]}"; do
   [[ -d $copy ]] || { echo "missing $path on the OS disk" >&2; exit 1; }
   targets+=("$copy")
 done
-restic backup --host water "${targets[@]}"
+# Skip rolling Frigate clips and re-downloadable movies/TV/staging while keeping
+# media/books, Immich photos, services state, archives, and all OS state intact.
+restic backup --host water \
+  --exclude "$snapshot/cameras" \
+  --exclude "$snapshot/media/downloads" \
+  --exclude "$snapshot/media/library" \
+  "${targets[@]}"
 btrfs subvolume delete "$os" "$srv"
 trap - EXIT
 # Recover actual bytes from the repository before recording success.
