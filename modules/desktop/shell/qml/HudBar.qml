@@ -175,6 +175,33 @@ Variants {
                     opacity: 0.22
                 }
 
+                Item {
+                    id: idleIndicator
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: Style.hudHeight
+                    visible: PowerService.idleInhibited
+
+                    Text {
+                        anchors.centerIn: parent
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: ""
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: PowerService.toggleIdleInhibit()
+                    }
+                }
+
                 Row {
                     id: batteryGroup
 
@@ -313,6 +340,38 @@ Variants {
                         weight: Style.fontWeight
                     }
                     targetText: Math.round(BrightnessState.level * 100) + "%"
+                }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    visible: window.transientMode === "idle"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: ""
+                    }
+
+                    DecodeText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        active: window.osdOpen && window.transientMode === "idle"
+                        trigger: BarModeService.transientGeneration
+                        duration: 160
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        targetText: PowerService.idleInhibited ? "Awake on" : "Awake off"
+                    }
                 }
             }
         }
