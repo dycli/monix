@@ -40,6 +40,12 @@ in
     earth
   ]
   ++ admin;
+  "secrets/opencode-key-2.age".publicKeys = [
+    water
+    fire
+    earth
+  ]
+  ++ admin;
   "hosts/water/secrets/matrix-registration.env.age".publicKeys = singleton water ++ admin;
   "hosts/water/secrets/matrix-cloudflare-tunnel-token.age".publicKeys = singleton water ++ admin;
   "hosts/water/secrets/immich-cloudflare-tunnel-token.age".publicKeys = singleton water ++ admin;
