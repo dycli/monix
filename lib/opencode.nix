@@ -45,6 +45,7 @@ in
     {
       keyFile,
       commandcodeKeyFile ? null,
+      mistralKeyFile ? null,
       local ? null,
     }:
     let
@@ -59,6 +60,9 @@ in
       # thinking ladders, vision flags, and /provider/v1/models discovery.
       // lib.attrsets.optionalAttrs (commandcodeKeyFile != null) {
         commandcode.apiKey = keyFrom commandcodeKeyFile;
+      }
+      // lib.attrsets.optionalAttrs (mistralKeyFile != null) {
+        mistral.apiKey = keyFrom mistralKeyFile;
       }
       # A llama-swap endpoint, `{ baseURL, models }`, its models in omp's
       # shape (inference.ompModels). llama-swap ignores the key, which omp

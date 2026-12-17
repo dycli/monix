@@ -221,6 +221,10 @@
                 credentialName = "commandcode-key";
                 path = config.secrets.commandcode-key.path;
               };
+              MISTRAL_API_KEY = {
+                credentialName = "mistral-key";
+                path = config.secrets.mistral-key.path;
+              };
             };
             extraEnv = {
               DSH_TELEMETRY_MODE = "DISABLED";
@@ -237,6 +241,7 @@
               omp.child_mode = "full-access";
               opencode.child_mode = "full-access";
               pi.child_mode = "full-access";
+              vibe.child_mode = "full-access";
             };
             # Workers' processes slow past 44G and are killed past 48G. At 32G,
             # some twenty agents (0.4-1.8G each) with two Gradle builds filled it;
