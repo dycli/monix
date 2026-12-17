@@ -110,20 +110,21 @@ PanelWindow {
                     width: parent.width
                     height: 30
 
-                    Text {
+                    DecodeText {
                         anchors {
                             left: parent.left
                             leftMargin: 4
                             verticalCenter: parent.verticalCenter
                         }
+                        active: root.shown
+                        duration: 180
                         color: Style.panelMutedColor
                         font {
                             family: Style.fontFamily
                             pixelSize: Style.panelFontSize
                             weight: Style.fontWeight
                         }
-                        renderType: Text.NativeRendering
-                        text: "Launch"
+                        targetText: "Launch"
                         visible: search.text.length === 0
                     }
 

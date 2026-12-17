@@ -191,21 +191,25 @@ Variants {
                         contrastColor: window.contrastColor
                     }
 
-                    Text {
+                    DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
+                        active: window.hudOpen
+                        duration: 190
+                        startDelay: 25
                         color: window.lowBattery ? window.dangerColor : window.fgColor
                         font {
                             family: Style.fontFamily
                             pixelSize: Style.textFontSize
                             weight: Style.fontWeight
                         }
-                        renderType: Text.NativeRendering
-                        text: PowerService.percentage + "%"
+                        targetText: PowerService.percentage + "%"
                     }
                 }
 
                 Clock {
                     anchors.verticalCenter: parent.verticalCenter
+                    active: window.hudOpen
+                    startDelay: 40
                     foregroundColor: window.fgColor
                     fontPixelSize: Style.textFontSize
                     format: "ddd MMM d  h:mm AP"
@@ -239,17 +243,18 @@ Variants {
                     onSecondaryActivated: AudioState.toggleMute()
                 }
 
-                Text {
+                DecodeText {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: window.transientMode === "volume"
+                    active: window.osdOpen && window.transientMode === "volume"
+                    duration: 150
                     color: window.fgColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.textFontSize
                         weight: Style.fontWeight
                     }
-                    renderType: Text.NativeRendering
-                    text: AudioState.muted ? "Muted" : AudioState.volume + "%"
+                    targetText: AudioState.muted ? "Muted" : AudioState.volume + "%"
                 }
 
                 Row {
@@ -269,16 +274,17 @@ Variants {
                         text: AudioState.sourceIcon
                     }
 
-                    Text {
+                    DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
+                        active: window.osdOpen && window.transientMode === "microphone"
+                        duration: 160
                         color: window.fgColor
                         font {
                             family: Style.fontFamily
                             pixelSize: Style.textFontSize
                             weight: Style.fontWeight
                         }
-                        renderType: Text.NativeRendering
-                        text: AudioState.sourceMuted ? "Mic muted" : "Mic live"
+                        targetText: AudioState.sourceMuted ? "Mic muted" : "Mic live"
                     }
                 }
 
@@ -295,17 +301,18 @@ Variants {
                     onMoved: value => BrightnessState.setLevel(value)
                 }
 
-                Text {
+                DecodeText {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: window.transientMode === "brightness"
+                    active: window.osdOpen && window.transientMode === "brightness"
+                    duration: 150
                     color: window.fgColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.textFontSize
                         weight: Style.fontWeight
                     }
-                    renderType: Text.NativeRendering
-                    text: Math.round(BrightnessState.level * 100) + "%"
+                    targetText: Math.round(BrightnessState.level * 100) + "%"
                 }
             }
         }
