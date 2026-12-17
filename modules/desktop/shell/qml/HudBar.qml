@@ -22,6 +22,7 @@ Variants {
         readonly property bool transientVisible: BarModeService.transientVisibleFor(screenName)
         readonly property bool osdOpen: !hudOpen && transientVisible && transientMode !== ""
         readonly property bool shown: hudOpen || osdOpen
+        readonly property bool pinnedIdle: PowerService.idleInhibited
 
         // Remember which content was last active so the close animation keeps
         // the right items visible while gliding out.
@@ -66,15 +67,16 @@ Variants {
         readonly property bool lowBattery: PowerService.hasBattery
             && PowerService.percentage <= 15 && !PowerService.charging
 
-        readonly property real contentWidth: visualKind === "osd"
-            ? osdRow.implicitWidth : hudRow.implicitWidth
+        readonly property real mainContentWidth: visualKind === "osd"
+            ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
+        readonly property real idleLead: pinnedIdle ? (16 + (mainContentWidth > 0 ? 12 : 0)) : 0
 
         screen: modelData
         color: "transparent"
         implicitHeight: Style.hudHeight
-        implicitWidth: Math.max(1, Math.ceil(contentWidth) + 16)
+        implicitWidth: Math.max(1, Math.ceil(mainContentWidth + idleLead) + 12)
         exclusiveZone: 0
-        visible: shown || anim > 0.001
+        visible: pinnedIdle || shown || anim > 0.001
 
         anchors {
             top: true
@@ -99,6 +101,10 @@ Variants {
         }
         onVisibleChanged: {
             if (!visible && !shown)
+                visualKind = "";
+        }
+        onAnimChanged: {
+            if (!shown && anim <= 0.001)
                 visualKind = "";
         }
 
@@ -127,10 +133,47 @@ Variants {
             }
         }
 
+        // Always-visible pinned idle inhibit indicator at far top-right when active.
+        Item {
+            id: pinnedIdleSlot
+
+            anchors {
+                right: parent.right
+                verticalCenter: parent.verticalCenter
+            }
+            width: 16
+            height: Style.hudHeight
+            visible: window.pinnedIdle
+
+            Text {
+                anchors.centerIn: parent
+                color: window.fgColor
+                font {
+                    family: Style.fontFamily
+                    pixelSize: Style.textFontSize
+                    weight: Style.fontWeight
+                }
+                renderType: Text.NativeRendering
+                text: ""
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: PowerService.toggleIdleInhibit()
+            }
+        }
+
         Item {
             id: container
 
-            anchors.fill: parent
+            anchors {
+                top: parent.top
+                bottom: parent.bottom
+                left: parent.left
+                right: pinnedIdleSlot.visible ? pinnedIdleSlot.left : parent.right
+                rightMargin: pinnedIdleSlot.visible ? 12 : 0
+            }
             opacity: window.anim
 
             // Full Super-tap HUD: right-to-left glyph wave (Clock → Battery → Idle → Workspaces → Systray → Music)
@@ -151,7 +194,7 @@ Variants {
                     anchors.verticalCenter: parent.verticalCenter
                     foregroundColor: window.fgColor
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 205 : 170
+                    revealBaseDelay: PowerService.hasBattery ? 260 : 220
                     visible: MediaState.available && width > 0
                 }
 
@@ -162,7 +205,7 @@ Variants {
                     foregroundColor: window.fgColor
                     darkInk: window.onTitlebar
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 165 : 130
+                    revealBaseDelay: PowerService.hasBattery ? 210 : 170
                 }
 
                 Rectangle {
@@ -182,7 +225,7 @@ Variants {
                     foregroundColor: window.fgColor
                     inactiveColor: window.mutedColor
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 115 : 80
+                    revealBaseDelay: PowerService.hasBattery ? 140 : 100
                 }
 
                 Rectangle {
@@ -191,37 +234,6 @@ Variants {
                     height: 10
                     color: window.fgColor
                     opacity: 0.22
-                }
-
-                GlyphReveal {
-                    id: idleIndicator
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: Style.hudHeight
-                    visible: PowerService.idleInhibited
-                    active: window.hudOpen
-                    startDelay: 110
-                    duration: 75
-                    glyphColor: window.fgColor
-
-                    Text {
-                        anchors.centerIn: parent
-                        color: window.fgColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: Style.textFontSize
-                            weight: Style.fontWeight
-                        }
-                        renderType: Text.NativeRendering
-                        text: ""
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: PowerService.toggleIdleInhibit()
-                    }
                 }
 
                 Row {

@@ -8,7 +8,7 @@ Item {
     property color foregroundColor: Style.foregroundColor
     property bool revealActive: true
     property int revealBaseDelay: 0
-    property int revealStepDelay: 16
+    property int revealStepDelay: 28
 
     implicitWidth: controls.implicitWidth
     implicitHeight: 24
@@ -64,9 +64,11 @@ Item {
                     anchors.fill: parent
                     active: root.revealActive
                     startDelay: root.revealBaseDelay + control.revIndex * root.revealStepDelay
-                    duration: 75
+                    duration: 80
+                    seed: control.index + 23
                     glyphColor: root.foregroundColor
-                    glyphPixelSize: Style.textFontSize
+                    glyphPixelSize: 12
+                    glyphPool: "◀▶◆◇■◈✦"
 
                     Text {
                         anchors.centerIn: parent

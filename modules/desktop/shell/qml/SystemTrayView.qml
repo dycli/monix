@@ -13,7 +13,7 @@ Item {
     property bool darkInk: false
     property bool revealActive: true
     property int revealBaseDelay: 0
-    property int revealStepDelay: 18
+    property int revealStepDelay: 32
 
     readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
@@ -83,8 +83,10 @@ Item {
                     active: root.revealActive
                     startDelay: root.revealBaseDelay + trayItem.revIndex * root.revealStepDelay
                     duration: 80
+                    seed: trayItem.index + 11
                     glyphColor: root.foregroundColor
-                    glyphPixelSize: Style.textFontSize
+                    glyphPixelSize: 12
+                    glyphPool: "◈◇⬡■▲✦#%"
 
                     IconImage {
                         id: icon
