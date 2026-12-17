@@ -61,6 +61,7 @@
           listen unix:${directory}/${name}.sock;
           default_type application/json;
           resolver 127.0.0.53 ipv6=off;
+          client_max_body_size 10m;
 
           location / {
             if ($key_proxy_${name} = 0) {
@@ -71,6 +72,7 @@
             # host that fails to resolve at start stops every site.
             set $upstream_${name} ${route.host};
             proxy_pass https://$upstream_${name};
+            proxy_read_timeout 30s;
             proxy_ssl_server_name on;
             proxy_ssl_verify on;
             proxy_ssl_verify_depth 3;

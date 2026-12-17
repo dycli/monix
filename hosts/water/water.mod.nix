@@ -172,6 +172,7 @@
         keyProxy.users = [
           seat.user
           "suki"
+          "news"
         ];
 
         services.hexSpeechProxy = {

@@ -14,7 +14,8 @@
       ...
     }:
     let
-      inherit (lib.lists) singleton;
+      inherit (lib.attrsets) optionalAttrs;
+      inherit (lib.lists) optional singleton;
       inherit (lib.meta) getExe;
       inherit (lib.options) mkOption;
       inherit (lib) types;
@@ -32,6 +33,11 @@
           readOnly = true;
           description = "Loopback port of the assistants' MCP door, at /mcp.";
         };
+        decisionsSocket = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "Optional Unix socket path for key-proxy Gemini Decisions scoring (POST /v1beta/decisions).";
+        };
       };
 
       config = {
@@ -46,29 +52,44 @@
         systemd.services.news = {
           description = "Unified news, newsletter reader, and situation monitor";
           wantedBy = singleton "multi-user.target";
-          after = singleton "network-online.target";
+          after = singleton "network-online.target" ++ optional (cfg.decisionsSocket != null) "nginx.service";
           wants = singleton "network-online.target";
           environment = {
             NEWS_LISTEN = "127.0.0.1:${toString port}";
             NEWS_MCP_LISTEN = "127.0.0.1:${toString cfg.mcpPort}";
             NEWS_STATE = "%S/news";
+          }
+          // optionalAttrs (cfg.decisionsSocket != null) {
+            NEWS_DECISIONS_SOCKET = cfg.decisionsSocket;
           };
-          serviceConfig = lib.ship.hardened.tenant // {
-            User = "news";
-            Group = "news";
-            StateDirectory = "news";
-            StateDirectoryMode = "0750";
-            ExecStart = getExe news;
-            Restart = "on-failure";
-            SocketBindDeny = "any";
-            SocketBindAllow = [
-              "tcp:${toString port}"
-              "tcp:${toString cfg.mcpPort}"
-            ];
-            # Feeds and telemetry on the internet, nginx on loopback; LAN and tailnet stay shut.
-            IPAddressAllow = fences.loopback;
-            IPAddressDeny = fences.internetOnlyDeny;
-          };
+          serviceConfig =
+            lib.ship.hardened.tenant
+            // {
+              User = "news";
+              Group = "news";
+              StateDirectory = "news";
+              StateDirectoryMode = "0750";
+              ExecStart = getExe news;
+              Restart = "on-failure";
+              SocketBindDeny = "any";
+              SocketBindAllow = [
+                "tcp:${toString port}"
+                "tcp:${toString cfg.mcpPort}"
+              ];
+              # Feeds and telemetry on the internet, nginx on loopback; LAN and tailnet stay shut.
+              IPAddressAllow = fences.loopback;
+              IPAddressDeny = fences.internetOnlyDeny;
+            }
+            // optionalAttrs (cfg.decisionsSocket != null) {
+              RestrictAddressFamilies = [
+                "AF_UNIX"
+                "AF_INET"
+                "AF_INET6"
+              ];
+              # Needed so kernel POSIX ACL `setfacl -m u:news:x /run/key-proxy`
+              # matches the news service's host UID.
+              PrivateUsers = false;
+            };
         };
       };
     };
