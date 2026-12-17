@@ -53,7 +53,8 @@ in
       # its home. Forced, so a stray file there never fails activation.
       home.file.".omp/agent/models.yml".force = true;
       home.file.".omp/agent/models.yml".text = opencode.ompModels {
-        keyFile = osConfig.secrets.opencode-key-2.path;
+        keyFile = osConfig.secrets.opencode-key.path;
+        commandcodeKeyFile = osConfig.secrets.commandcode-key.path;
         local = {
           baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
           models = osConfig.inference.ompModels;
@@ -167,6 +168,7 @@ in
             "systemd-journal"
             "models"
             "opencode-auth"
+            "commandcode-auth"
           ];
         };
         users.groups.${seat.user}.gid = seat.uid;

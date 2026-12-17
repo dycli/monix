@@ -40,7 +40,7 @@ in
     earth
   ]
   ++ admin;
-  "secrets/opencode-key-2.age".publicKeys = [
+  "secrets/commandcode-key.age".publicKeys = [
     water
     fire
     earth

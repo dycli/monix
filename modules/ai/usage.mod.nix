@@ -99,7 +99,8 @@
           StateDirectoryMode = "0700";
           LoadCredential = [
             "claude:${seat.home}/.claude/.credentials.json"
-            "opencode:${seat.home}/.local/share/opencode/auth.json"
+            "opencode:${config.secrets.opencode-key.path}"
+            "commandcode:${config.secrets.commandcode-key.path}"
           ];
           ExecStart = getExe report;
           # AF_UNIX reaches usage-share.
