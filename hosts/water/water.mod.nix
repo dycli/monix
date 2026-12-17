@@ -174,10 +174,6 @@
           "suki"
         ];
 
-        # Archive and remove the 19 retired /var/lib/* directories to
-        # /srv/storage/archive/retired-state before dropping retired-state.mod.nix.
-        retiredState.others = true;
-
         services.hexSpeechProxy = {
           enable = true;
           user = config.primaryUser;
@@ -620,12 +616,6 @@
 
         # EcoFlow RIVER 3 Plus over USB HID (usbhid-ups, 3746:ffff).
         ups.enable = true;
-
-        # The e-reader cannot join the tailnet and pulls OPDS over the LAN.
-        media.calibreWebLan = {
-          interface = "enp209s0f0np0";
-          subnet = "192.168.1.0/24";
-        };
 
         # The wall frame cannot join the tailnet either. It sits on the
         # IoT VLAN, which OPNsense lets through to hob's port only.

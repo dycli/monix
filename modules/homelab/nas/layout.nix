@@ -8,7 +8,6 @@
       "radarr"
       "bazarr"
       "sabnzbd"
-      "calibre-web"
     ];
   }
   {
@@ -48,10 +47,5 @@
     path = "/var/lib/sabnzbd";
     directory = "services/sabnzbd";
     services = [ "sabnzbd" ];
-  }
-  {
-    path = "/var/lib/calibre-web";
-    directory = "services/calibre-web";
-    services = [ "calibre-web" ];
   }
 ]

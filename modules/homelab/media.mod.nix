@@ -1,7 +1,7 @@
 # Jellyfin, Seerr and the Usenet automation chain (Sonarr, Radarr,
-# Bazarr, Prowlarr, SABnzbd), tailnet-only, plus Calibre-Web. Indexer and
-# *arr wiring is web-UI state. downloads/ and library/ share one filesystem so
-# *arr imports hardlink.
+# Bazarr, Prowlarr, SABnzbd), tailnet-only. Indexer and *arr wiring is
+# web-UI state. downloads/ and library/ share one filesystem so *arr
+# imports hardlink.
 { self, ... }:
 {
   flake.nixosModules.lab = self.nixosModules.media;
@@ -9,14 +9,12 @@
     {
       config,
       lib,
-      pkgs,
       ...
     }:
     let
       inherit (lib) types;
       inherit (lib.lists) singleton;
-      inherit (lib.meta) getExe';
-      inherit (lib.modules) mkBefore mkForce mkIf;
+      inherit (lib.modules) mkForce mkIf;
       inherit (lib.options) mkOption;
 
       cfg = config.media;
@@ -31,14 +29,6 @@
         # seat plane outside fences.loopback would otherwise be allowed.
         IPAddressDeny = fences.privateRanges ++ singleton "127.0.0.0/8";
       };
-
-      # The OPDS e-reader cannot join the tailnet. IP filters are
-      # direction-blind, so this also lets calibre-web reach the LAN.
-      calibreWebFence = egressFence // {
-        IPAddressAllow =
-          egressFence.IPAddressAllow
-          ++ lib.lists.optional (cfg.calibreWebLan != null) cfg.calibreWebLan.subnet;
-      };
     in
     {
       options.media = {
@@ -52,39 +42,10 @@
             credentials (servers.newshosting.username/password).
           '';
         };
-
-        calibreWebLan = mkOption {
-          type = types.nullOr (
-            types.submodule {
-              options = {
-                interface = mkOption {
-                  type = types.str;
-                  description = "LAN interface to open the calibre-web port on.";
-                  example = "enp191s0";
-                };
-                subnet = mkOption {
-                  type = types.str;
-                  description = "LAN subnet allowed through calibre-web's IP fence.";
-                  example = "192.168.1.0/24";
-                };
-              };
-            }
-          );
-          default = null;
-          description = ''
-            Open calibre-web (web UI + OPDS feed, :8083) to the home LAN so
-            non-tailnet devices (the e-reader) can pull books. Null keeps it
-            tailnet-only like the rest of the stack.
-          '';
-        };
       };
 
       config = {
         shipProxy.routes = {
-          calibre = {
-            port = 8083;
-            proxyExtra = "client_max_body_size 1g;";
-          };
           sab.port = 8080;
           radarr.port = 7878;
           sonarr.port = 8989;
@@ -107,7 +68,7 @@
           "d ${mediaRoot}/library 2775 root media -"
           "d ${mediaRoot}/library/movies 2775 root media -"
           "d ${mediaRoot}/library/tv 2775 root media -"
-          "d ${mediaRoot}/books 2775 calibre-web media -"
+          "d ${mediaRoot}/books 2775 root media -"
         ];
 
         services.sonarr = {
@@ -170,38 +131,6 @@
           };
         };
 
-        # Ebooks: Calibre library, upload UI, OPDS feed at :8083/opds.
-        services.calibre-web = {
-          enable = true;
-          group = "media";
-          openFirewall = false;
-          listen = {
-            ip = "0.0.0.0";
-            port = 8083;
-          };
-          options = {
-            calibreLibrary = "${mediaRoot}/books";
-            enableBookUploading = true;
-          };
-        };
-
-        # calibre-web's pre-start hard-fails without an existing library;
-        # mkBefore orders the bootstrap ahead of that check. The library
-        # is built at a temp name and renamed in, so a failed import
-        # cannot leave a partial metadata.db that suppresses future init.
-        systemd.services.calibre-web.preStart = mkBefore ''
-          if [ ! -f ${mediaRoot}/books/metadata.db ]; then
-            rm -f ${mediaRoot}/books/metadata.db.init
-            ${getExe' pkgs.sqlite "sqlite3"} ${mediaRoot}/books/metadata.db.init \
-              < ${./calibre-library-init.sql}
-            mv ${mediaRoot}/books/metadata.db.init ${mediaRoot}/books/metadata.db
-          fi
-        '';
-
-        networking.firewall.interfaces = mkIf (cfg.calibreWebLan != null) {
-          ${cfg.calibreWebLan.interface}.allowedTCPPorts = singleton config.services.calibre-web.listen.port;
-        };
-
         services.jellyfin = {
           enable = true;
           group = "media";
@@ -222,7 +151,6 @@
         systemd.services.prowlarr.serviceConfig = egressFence;
         systemd.services.seerr.serviceConfig = egressFence;
         systemd.services.jellyfin.serviceConfig = egressFence;
-        systemd.services.calibre-web.serviceConfig = calibreWebFence;
 
         # The media group lets every service write the whole tree, so each
         # unit is narrowed to the paths its job needs. SABnzbd also takes the
