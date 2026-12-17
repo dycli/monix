@@ -9,6 +9,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::decisions::{ItemScore, ScoreCandidate};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Source {
     pub id: i64,
@@ -99,6 +101,9 @@ pub struct ItemSummary {
     pub item_kind: String,
     pub watches: Vec<WatchBadge>,
     pub highlight_count: i64,
+    pub signal: Option<f64>,
+    pub briefing_worthy: Option<f64>,
+    pub topic: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -316,7 +321,16 @@ impl Store {
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
-            );",
+            );
+
+            CREATE TABLE IF NOT EXISTS item_scores (
+                item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                signal REAL NOT NULL,
+                briefing_worthy REAL NOT NULL,
+                topic TEXT NOT NULL,
+                scored_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_item_scores_signal ON item_scores(signal DESC);",
         )?;
         Ok(())
     }
@@ -991,7 +1005,9 @@ impl Store {
     }
 
     pub fn list_items(&self, f: &ItemFilter) -> rusqlite::Result<Vec<ItemSummary>> {
-        let mut joins = String::from("JOIN sources s ON s.id = i.source_id ");
+        let mut joins = String::from(
+            "JOIN sources s ON s.id = i.source_id LEFT JOIN item_scores sc ON sc.item_id = i.id ",
+        );
         let mut clauses = vec!["i.is_archived = 0".to_owned()];
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
 
@@ -1044,6 +1060,7 @@ impl Store {
 
         let order = match f.sort.as_deref() {
             Some("oldest") => "i.published_at ASC, i.id ASC",
+            Some("signal") => "COALESCE(sc.signal, -1.0) DESC, i.published_at DESC, i.id DESC",
             _ => "i.published_at DESC, i.id DESC",
         };
         let limit = f.limit.unwrap_or(80).clamp(1, 300);
@@ -1055,7 +1072,8 @@ impl Store {
             "SELECT i.id, i.source_id, s.title, s.kind, s.category, i.url, i.title, i.author,
                     i.summary, i.image_url, i.media_url, i.published_at, i.reading_mins,
                     i.is_read, i.is_starred, i.is_archived, i.read_progress, i.item_kind,
-                    (SELECT COUNT(*) FROM highlights h WHERE h.item_id = i.id)
+                    (SELECT COUNT(*) FROM highlights h WHERE h.item_id = i.id),
+                    sc.signal, sc.briefing_worthy, sc.topic
              FROM items i
              {joins}
              WHERE {}
@@ -1088,6 +1106,9 @@ impl Store {
                     item_kind: r.get(17)?,
                     watches: Vec::new(),
                     highlight_count: r.get(18)?,
+                    signal: r.get(19)?,
+                    briefing_worthy: r.get(20)?,
+                    topic: r.get(21)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1101,9 +1122,11 @@ impl Store {
             "SELECT i.id, i.source_id, s.title, s.kind, s.category, i.url, i.title, i.author,
                     i.summary, i.image_url, i.media_url, i.published_at, i.reading_mins,
                     i.is_read, i.is_starred, i.is_archived, i.read_progress, i.item_kind,
-                    i.content_html, i.content_text, i.full_fetched
+                    i.content_html, i.content_text, i.full_fetched,
+                    sc.signal, sc.briefing_worthy, sc.topic
              FROM items i
              JOIN sources s ON s.id = i.source_id
+             LEFT JOIN item_scores sc ON sc.item_id = i.id
              WHERE i.id = ?1",
         )?;
         let mut detail = stmt
@@ -1130,6 +1153,9 @@ impl Store {
                         item_kind: r.get(17)?,
                         watches: Vec::new(),
                         highlight_count: 0,
+                        signal: r.get(21)?,
+                        briefing_worthy: r.get(22)?,
+                        topic: r.get(23)?,
                     },
                     content_html: r.get(18)?,
                     content_text: r.get(19)?,
@@ -1147,6 +1173,108 @@ impl Store {
             d.summary.highlight_count = d.highlights.len() as i64;
         }
         Ok(detail)
+    }
+
+    pub fn unscored_recent_items(&self, limit: i64) -> rusqlite::Result<Vec<ScoreCandidate>> {
+        let cutoff = (Utc::now() - Duration::hours(48)).to_rfc3339();
+        let limit = limit.clamp(1, 200);
+        let mut stmt = self.conn.prepare(
+            "SELECT i.id, s.title, s.category, i.title, i.summary
+             FROM items i
+             JOIN sources s ON s.id = i.source_id
+             LEFT JOIN item_scores sc ON sc.item_id = i.id
+             WHERE i.is_archived = 0
+               AND i.published_at >= ?1
+               AND i.item_kind NOT IN ('confirmation', 'briefing')
+               AND sc.item_id IS NULL
+             ORDER BY i.published_at DESC, i.id DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![cutoff, limit], |r| {
+            Ok(ScoreCandidate {
+                id: r.get(0)?,
+                source_title: r.get(1)?,
+                category: r.get(2)?,
+                title: r.get(3)?,
+                summary: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn upsert_item_score(&self, item_id: i64, score: &ItemScore) -> rusqlite::Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO item_scores (item_id, signal, briefing_worthy, topic, scored_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(item_id) DO UPDATE SET
+               signal = excluded.signal,
+               briefing_worthy = excluded.briefing_worthy,
+               topic = excluded.topic,
+               scored_at = excluded.scored_at",
+            params![
+                item_id,
+                score.signal,
+                score.briefing_worthy,
+                score.topic,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn top_signal_items(&self, limit: i64) -> rusqlite::Result<Vec<ItemSummary>> {
+        let cutoff = (Utc::now() - Duration::hours(24)).to_rfc3339();
+        let limit = limit.clamp(1, 100);
+        let mut stmt = self.conn.prepare(
+            "SELECT i.id, i.source_id, s.title, s.kind, s.category, i.url, i.title, i.author,
+                    i.summary, i.image_url, i.media_url, i.published_at, i.reading_mins,
+                    i.is_read, i.is_starred, i.is_archived, i.read_progress, i.item_kind,
+                    (SELECT COUNT(*) FROM highlights h WHERE h.item_id = i.id),
+                    sc.signal, sc.briefing_worthy, sc.topic
+             FROM items i
+             JOIN sources s ON s.id = i.source_id
+             JOIN item_scores sc ON sc.item_id = i.id
+             WHERE i.is_read = 0
+               AND i.is_archived = 0
+               AND i.published_at >= ?1
+               AND i.item_kind NOT IN ('confirmation', 'briefing')
+               AND sc.signal IS NOT NULL
+             ORDER BY sc.signal DESC, sc.briefing_worthy DESC, i.published_at DESC, i.id DESC
+             LIMIT ?2",
+        )?;
+        let mut items: Vec<ItemSummary> = stmt
+            .query_map(params![cutoff, limit], |r| {
+                Ok(ItemSummary {
+                    id: r.get(0)?,
+                    source_id: r.get(1)?,
+                    source_title: r.get(2)?,
+                    source_kind: r.get(3)?,
+                    category: r.get(4)?,
+                    url: r.get(5)?,
+                    title: r.get(6)?,
+                    author: r.get(7)?,
+                    summary: r.get(8)?,
+                    image_url: r.get(9)?,
+                    media_url: r.get(10)?,
+                    published_at: r.get(11)?,
+                    reading_mins: r.get(12)?,
+                    is_read: r.get::<_, i64>(13)? != 0,
+                    is_starred: r.get::<_, i64>(14)? != 0,
+                    is_archived: r.get::<_, i64>(15)? != 0,
+                    read_progress: r.get(16)?,
+                    item_kind: r.get(17)?,
+                    watches: Vec::new(),
+                    highlight_count: r.get(18)?,
+                    signal: r.get(19)?,
+                    briefing_worthy: r.get(20)?,
+                    topic: r.get(21)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        self.attach_watch_badges(&mut items)?;
+        Ok(items)
     }
 
     fn attach_watch_badges(&self, items: &mut [ItemSummary]) -> rusqlite::Result<()> {
@@ -2208,6 +2336,125 @@ mod tests {
         // OPML export
         let opml = store.export_opml().expect("opml");
         assert!(opml.contains("<opml version=\"2.0\">"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn item_scores_filtering_sorting_and_top_signal() {
+        let dir = std::env::temp_dir().join(format!("news-scores-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::init(&dir.join("news.db")).expect("open store");
+        let sid = store.list_sources().expect("sources")[0].id;
+        let now = Utc::now();
+        let recent = now.to_rfc3339();
+        let old = (now - Duration::hours(72)).to_rfc3339();
+
+        let mk = |guid: &str, title: &str, published_at: &str, kind: &str| NewItem {
+            source_id: sid,
+            guid: guid.into(),
+            url: format!("https://example.com/{guid}"),
+            title: title.into(),
+            author: String::new(),
+            summary: format!("Summary for {title}"),
+            content_html: String::new(),
+            content_text: String::new(),
+            image_url: String::new(),
+            media_url: String::new(),
+            published_at: published_at.into(),
+            reading_mins: 2,
+            item_kind: kind.into(),
+        };
+
+        let (id_low, _) = store
+            .upsert_item(&mk("low", "Routine PR piece", &recent, "wire"))
+            .unwrap();
+        let (id_high, _) = store
+            .upsert_item(&mk(
+                "high",
+                "Major Chip Breakthrough",
+                &recent,
+                "newsletter",
+            ))
+            .unwrap();
+        let (id_unscored, _) = store
+            .upsert_item(&mk("unscored", "Brand new unscored", &recent, "feed"))
+            .unwrap();
+        let (_id_confirm, _) = store
+            .upsert_item(&mk("conf", "Confirm subscription", &recent, "confirmation"))
+            .unwrap();
+        let (_id_brief, _) = store
+            .upsert_item(&mk("brief", "Morning Briefing", &recent, "briefing"))
+            .unwrap();
+        let (_id_old, _) = store
+            .upsert_item(&mk("old", "Three days ago", &old, "wire"))
+            .unwrap();
+
+        // unscored_recent_items skips confirmation, briefing, and >48h items
+        let candidates = store.unscored_recent_items(25).unwrap();
+        let cids: Vec<i64> = candidates.iter().map(|c| c.id).collect();
+        assert_eq!(cids.len(), 3);
+        assert!(cids.contains(&id_low));
+        assert!(cids.contains(&id_high));
+        assert!(cids.contains(&id_unscored));
+
+        store
+            .upsert_item_score(
+                id_low,
+                &ItemScore {
+                    signal: 0.45,
+                    briefing_worthy: 0.12,
+                    topic: "culture_other".into(),
+                },
+            )
+            .unwrap();
+        store
+            .upsert_item_score(
+                id_high,
+                &ItemScore {
+                    signal: 2.85,
+                    briefing_worthy: 0.94,
+                    topic: "ai_tech".into(),
+                },
+            )
+            .unwrap();
+
+        // Already-scored items no longer appear in unscored_recent_items
+        let remaining = store.unscored_recent_items(25).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, id_unscored);
+
+        // sort=signal puts highest signal first and unscored last
+        let sorted = store
+            .list_items(&ItemFilter {
+                sort: Some("signal".into()),
+                limit: Some(10),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(sorted[0].id, id_high);
+        assert_eq!(sorted[0].topic.as_deref(), Some("ai_tech"));
+        assert!((sorted[0].signal.unwrap() - 2.85).abs() < 1e-9);
+        assert_eq!(sorted[1].id, id_low);
+        assert!(sorted[2].signal.is_none());
+
+        // get_item returns attached score
+        let detail = store.get_item(id_high).unwrap().unwrap();
+        assert_eq!(detail.summary.topic.as_deref(), Some("ai_tech"));
+
+        // top_signal_items returns unread, last-24h scored items ordered by signal DESC
+        let top = store.top_signal_items(15).unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].id, id_high);
+        assert_eq!(top[1].id, id_low);
+
+        // Marking high-signal item read removes it from top_signal_items
+        store
+            .update_item_state(id_high, Some(true), None, None, None)
+            .unwrap();
+        let top_after = store.top_signal_items(15).unwrap();
+        assert_eq!(top_after.len(), 1);
+        assert_eq!(top_after[0].id, id_low);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

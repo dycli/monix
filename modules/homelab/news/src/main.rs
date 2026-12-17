@@ -4,7 +4,9 @@
 //! - `NEWS_LISTEN`: loopback HTTP address (default `127.0.0.1:8990`).
 //! - `NEWS_MCP_LISTEN`: optional loopback MCP address (e.g. `127.0.0.1:8992`).
 //! - `NEWS_STATE`: directory for `news.db` (default `/var/lib/news`).
+//! - `NEWS_DECISIONS_SOCKET`: optional Unix socket for key-proxy Gemini Decisions scoring.
 
+mod decisions;
 mod ingest;
 mod mcp;
 mod situation;
@@ -37,8 +39,10 @@ const APP_JS: &str = include_str!("app.js");
 
 pub struct App {
     pub db_path: PathBuf,
+    decisions_socket: Option<PathBuf>,
     poll_lock: Mutex<()>,
     telemetry_lock: Mutex<()>,
+    score_lock: Mutex<()>,
 }
 
 fn env_or(name: &str, default: &str) -> String {
@@ -54,13 +58,21 @@ async fn main() {
     let state_dir = PathBuf::from(env_or("NEWS_STATE", "/var/lib/news"));
     let db_path = state_dir.join("news.db");
 
+    let decisions_socket = std::env::var("NEWS_DECISIONS_SOCKET")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
     // Initialize schema & starter sources/watches synchronously before serving
     Store::init(&db_path).expect("failed to initialize news.db");
 
     let app = Arc::new(App {
         db_path,
+        decisions_socket,
         poll_lock: Mutex::new(()),
         telemetry_lock: Mutex::new(()),
+        score_lock: Mutex::new(()),
     });
 
     // Background feed poller: runs immediately at boot, then every 5 minutes
@@ -71,6 +83,10 @@ async fn main() {
             loop {
                 ticker.tick().await;
                 let _ = run_poll_cycle(&bg, false).await;
+                let scorer = Arc::clone(&bg);
+                tokio::spawn(async move {
+                    run_scoring_cycle(&scorer).await;
+                });
             }
         });
     }
@@ -198,6 +214,36 @@ async fn run_telemetry_cycle(app: &Arc<App>) {
         if let Ok(store) = Store::open(&db_path) {
             let agent = http_agent();
             situation::refresh_all_telemetry(&agent, &store);
+        }
+    })
+    .await;
+}
+
+async fn run_scoring_cycle(app: &Arc<App>) {
+    let Some(socket_path) = app.decisions_socket.clone() else {
+        return;
+    };
+    let Ok(_guard) = app.score_lock.try_lock() else {
+        return;
+    };
+    let db_path = app.db_path.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        let Ok(store) = Store::open(&db_path) else {
+            return;
+        };
+        let Ok(candidates) = store.unscored_recent_items(25) else {
+            return;
+        };
+        for item in candidates {
+            match decisions::score_item(&socket_path, &item) {
+                Ok(score) => {
+                    let _ = store.upsert_item_score(item.id, &score);
+                }
+                Err(err) => {
+                    eprintln!("news: decisions scoring skipped: {err}");
+                    break;
+                }
+            }
         }
     })
     .await;

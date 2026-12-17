@@ -78,6 +78,16 @@ in
     allow = singleton "~^GET /res/v1/web/search([?]|$)";
   };
 
+  # Gemini Decisions API only (rubric/classification scoring without exposing
+  # generative endpoints or the raw Gemini API key to callers).
+  keyProxy.routes.gemini_decisions = {
+    host = "generativelanguage.googleapis.com";
+    secret = "gemini-api-key";
+    header = "x-goog-api-key";
+    prefix = "";
+    allow = singleton "POST /v1beta/decisions";
+  };
+
   secrets = {
     binary-cache-key.file = ./secrets/binary-cache-key.age;
     katara-password.file = ./secrets/katara-password.age;
@@ -142,5 +152,6 @@ in
   libri.assistants.bridge.addons.search.environment = searchSockets;
   libri.assistants.suki.addons.search.environment = searchSockets;
   nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
+  news.decisionsSocket = "/run/key-proxy/gemini_decisions.sock";
   services.parasail.geminiKeyFile = config.secrets.gemini-api-key.path;
 }

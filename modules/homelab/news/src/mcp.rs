@@ -76,7 +76,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "news_situation",
-            "description": "Snapshot of the Situation Monitor: counts, developing multi-source story clusters, watch hits, and live telemetry (markets, NH weather alerts, global quakes, HN top).",
+            "description": "Snapshot of the Situation Monitor: counts, developing multi-source story clusters, top_signal (highest-signal unread items from the last 24h), watch hits, and live telemetry (markets, NH weather alerts, global quakes, HN top).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -89,6 +89,7 @@ fn tools() -> Value {
                     "kind": { "type": "string", "enum": ["all", "newsletter", "wire", "feed", "saved", "briefing"] },
                     "unread_only": { "type": "boolean" },
                     "watch_id": { "type": "integer" },
+                    "sort": { "type": "string", "enum": ["newest", "oldest", "signal"] },
                     "limit": { "type": "integer" }
                 }
             }
@@ -185,6 +186,7 @@ fn handle_situation(db_path: &Path) -> Result<Value, String> {
     Ok(json!({
         "counts": store.counts().map_err(|e| e.to_string())?,
         "clusters": store.developing_clusters().map_err(|e| e.to_string())?,
+        "top_signal": store.top_signal_items(15).map_err(|e| e.to_string())?,
         "watches": store.list_watches().map_err(|e| e.to_string())?,
         "telemetry": store.get_all_telemetry().map_err(|e| e.to_string())?
     }))
@@ -198,6 +200,7 @@ fn handle_search(db_path: &Path, args: &Value) -> Result<Value, String> {
             kind: args["kind"].as_str().map(str::to_owned),
             unread_only: args["unread_only"].as_bool(),
             watch_id: args["watch_id"].as_i64(),
+            sort: args["sort"].as_str().map(str::to_owned),
             limit: args["limit"].as_i64().or(Some(25)),
             ..Default::default()
         })
