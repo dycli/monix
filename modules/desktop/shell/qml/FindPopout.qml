@@ -14,7 +14,6 @@ PanelWindow {
     required property var targetScreen
 
     property int selectedIndex: 0
-    property int sectionSwitchCount: 0
     readonly property bool shown: BarModeService.isOpen("find", screenName)
     readonly property bool inSettings: BarModeService.settingsSection.length > 0
     property real anim: shown ? 1 : 0
@@ -256,13 +255,6 @@ PanelWindow {
         }
     }
 
-    Connections {
-        target: BarModeService
-        function onSettingsSectionChanged(): void {
-            root.sectionSwitchCount++;
-        }
-    }
-
     HyprlandFocusGrab {
         active: root.shown
         windows: [root]
@@ -320,33 +312,13 @@ PanelWindow {
                         text: "󰍉"
                     }
 
-                    DecodeText {
-                        anchors {
-                            left: searchGlyph.right
-                            leftMargin: 10
-                            right: escHint.left
-                            rightMargin: 8
-                            verticalCenter: parent.verticalCenter
-                        }
-                        active: root.shown && !root.inSettings
-                        duration: 280
-                        color: Style.panelMutedColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: 14
-                            weight: Style.fontWeight
-                        }
-                        targetText: "Search apps, files, settings..."
-                        visible: search.text.length === 0
-                    }
-
                     TextInput {
                         id: search
 
                         anchors {
                             left: searchGlyph.right
                             leftMargin: 10
-                            right: escHint.left
+                            right: busyHint.left
                             rightMargin: 8
                             top: parent.top
                             bottom: parent.bottom
@@ -381,7 +353,7 @@ PanelWindow {
                     }
 
                     Text {
-                        id: escHint
+                        id: busyHint
 
                         anchors {
                             right: parent.right
@@ -395,7 +367,8 @@ PanelWindow {
                             weight: Style.fontWeight
                         }
                         renderType: Text.NativeRendering
-                        text: FileSearchService.searching ? "…" : "ESC"
+                        text: FileSearchService.searching ? "…" : ""
+                        visible: FileSearchService.searching
                     }
 
                     Rectangle {
@@ -652,18 +625,16 @@ PanelWindow {
                         }
                     }
 
-                    DecodeText {
+                    Text {
                         anchors.centerIn: parent
-                        active: root.shown && root.inSettings
-                        trigger: root.sectionSwitchCount
-                        duration: 240
                         color: Style.foregroundColor
                         font {
                             family: Style.fontFamily
                             pixelSize: Style.panelTitleFontSize
                             weight: Style.fontWeight
                         }
-                        targetText: {
+                        renderType: Text.NativeRendering
+                        text: {
                             const found = root.settingCatalog.find(s => s.key === BarModeService.settingsSection);
                             return found ? found.name : "Settings";
                         }
