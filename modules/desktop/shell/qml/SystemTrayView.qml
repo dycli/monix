@@ -10,6 +10,7 @@ Item {
     id: root
 
     property color foregroundColor: Style.foregroundColor
+    property bool darkInk: false
 
     readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
@@ -80,22 +81,14 @@ Item {
                     asynchronous: true
                     smooth: true
                     mipmap: true
-                    visible: false
-                    layer.enabled: true
-                }
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: root.itemSize
-                    height: root.itemSize
-                    color: root.foregroundColor
-                    visible: icon.status === Image.Ready
+                    visible: status === Image.Ready
                     layer.enabled: true
                     layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: icon
-                        maskThresholdMin: 0.0
-                        maskSpreadAtMin: 1.0
+                        saturation: -1
+                        brightness: root.darkInk ? -0.78 : 0.0
+                        contrast: root.darkInk ? 0.2 : 0.0
+                        colorization: root.darkInk ? 0.0 : 1.0
+                        colorizationColor: root.foregroundColor
                     }
                 }
 
@@ -112,7 +105,7 @@ Item {
                         const title = trayItem.modelData.title || trayItem.modelData.id || "?";
                         return title.slice(0, 1).toUpperCase();
                     }
-                    visible: icon.status !== Image.Ready
+                    visible: !icon.visible
                 }
             }
         }

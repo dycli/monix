@@ -33,6 +33,21 @@ Variants {
             return monitors.find(candidate => candidate.name === screenName) || null;
         }
         readonly property var activeWorkspace: activeMonitor?.activeWorkspace || null
+        readonly property int activeWorkspaceId: activeWorkspace ? activeWorkspace.id : 0
+        property int lastWorkspaceId: -1
+
+        Component.onCompleted: lastWorkspaceId = activeWorkspaceId
+
+        onActiveWorkspaceIdChanged: {
+            if (activeWorkspaceId <= 0)
+                return;
+            if (lastWorkspaceId > 0 && lastWorkspaceId !== activeWorkspaceId) {
+                if (!hudOpen)
+                    BarModeService.flash("workspaces", screenName);
+            }
+            lastWorkspaceId = activeWorkspaceId;
+        }
+
         readonly property bool onTitlebar: {
             if (!activeWorkspace || activeWorkspace.hasFullscreen)
                 return false;
@@ -147,6 +162,7 @@ Variants {
 
                     anchors.verticalCenter: parent.verticalCenter
                     foregroundColor: window.fgColor
+                    darkInk: window.onTitlebar
                 }
 
                 Rectangle {
@@ -340,6 +356,14 @@ Variants {
                         weight: Style.fontWeight
                     }
                     targetText: Math.round(BrightnessState.level * 100) + "%"
+                }
+
+                Workspaces {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.transientMode === "workspaces"
+                    screenName: window.screenName
+                    foregroundColor: window.fgColor
+                    inactiveColor: window.mutedColor
                 }
 
                 Row {
