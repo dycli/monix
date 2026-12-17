@@ -40,11 +40,12 @@
 !*.svg
 !*.jpg
 
-# Hardware calibration: ICC display profiles, EasyEffects presets and
-# their convolver impulse responses.
+# Hardware calibration: ICC display profiles, EasyEffects presets,
+# convolver impulse responses, and CUPS printer PPDs.
 !*.icc
 !*.json
 !*.irs
+!*.ppd
 
 # Tab-separated data: the lf filetype icon map.
 !*.tsv
