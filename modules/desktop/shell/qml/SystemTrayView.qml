@@ -11,6 +11,9 @@ Item {
 
     property color foregroundColor: Style.foregroundColor
     property bool darkInk: false
+    property bool revealActive: true
+    property int revealBaseDelay: 0
+    property int revealStepDelay: 18
 
     readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
@@ -28,12 +31,16 @@ Item {
         spacing: root.itemGap
 
         Repeater {
+            id: trayRepeater
             model: SystemTray.items
 
             delegate: MouseArea {
                 id: trayItem
 
+                required property int index
                 required property SystemTrayItem modelData
+
+                readonly property int revIndex: Math.max(0, trayRepeater.count - 1 - index)
 
                 width: root.itemSize
                 height: 24
@@ -71,41 +78,50 @@ Item {
                     }
                 }
 
-                IconImage {
-                    id: icon
+                GlyphReveal {
+                    anchors.fill: parent
+                    active: root.revealActive
+                    startDelay: root.revealBaseDelay + trayItem.revIndex * root.revealStepDelay
+                    duration: 80
+                    glyphColor: root.foregroundColor
+                    glyphPixelSize: Style.textFontSize
 
-                    anchors.centerIn: parent
-                    width: root.itemSize
-                    height: root.itemSize
-                    source: trayItem.modelData.icon
-                    asynchronous: true
-                    smooth: true
-                    mipmap: true
-                    visible: status === Image.Ready
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        saturation: -1
-                        brightness: root.darkInk ? -0.78 : 0.0
-                        contrast: root.darkInk ? 0.2 : 0.0
-                        colorization: root.darkInk ? 0.0 : 1.0
-                        colorizationColor: root.foregroundColor
-                    }
-                }
+                    IconImage {
+                        id: icon
 
-                Text {
-                    anchors.centerIn: parent
-                    color: root.foregroundColor
-                    font {
-                        family: Style.fontFamily
-                        pixelSize: Style.smallFontSize
-                        weight: Style.fontWeight
+                        anchors.centerIn: parent
+                        width: root.itemSize
+                        height: root.itemSize
+                        source: trayItem.modelData.icon
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                        visible: status === Image.Ready
+                        layer.enabled: true
+                        layer.effect: MultiEffect {
+                            saturation: -1
+                            brightness: root.darkInk ? -0.78 : 0.0
+                            contrast: root.darkInk ? 0.2 : 0.0
+                            colorization: root.darkInk ? 0.0 : 1.0
+                            colorizationColor: root.foregroundColor
+                        }
                     }
-                    renderType: Text.NativeRendering
-                    text: {
-                        const title = trayItem.modelData.title || trayItem.modelData.id || "?";
-                        return title.slice(0, 1).toUpperCase();
+
+                    Text {
+                        anchors.centerIn: parent
+                        color: root.foregroundColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.smallFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: {
+                            const title = trayItem.modelData.title || trayItem.modelData.id || "?";
+                            return title.slice(0, 1).toUpperCase();
+                        }
+                        visible: !icon.visible
                     }
-                    visible: !icon.visible
                 }
             }
         }

@@ -11,7 +11,7 @@ DecodeText {
     property color foregroundColor: Style.foregroundColor
 
     targetText: Qt.formatDateTime(clock.date, format)
-    duration: 240
+    duration: 150
     color: root.foregroundColor
     font {
         family: Style.fontFamily

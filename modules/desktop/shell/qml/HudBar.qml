@@ -104,8 +104,8 @@ Variants {
 
         Behavior on anim {
             NumberAnimation {
-                duration: window.shown ? 220 : 150
-                easing.type: window.shown ? Easing.OutCubic : Easing.InCubic
+                duration: window.shown ? 0 : 110
+                easing.type: Easing.InCubic
             }
         }
 
@@ -132,12 +132,8 @@ Variants {
 
             anchors.fill: parent
             opacity: window.anim
-            transform: Translate {
-                x: (1 - window.anim) * 14
-                y: (1 - window.anim) * -4
-            }
 
-            // Full Super-tap HUD: Music + Systray | Workspaces | Battery + Time
+            // Full Super-tap HUD: right-to-left glyph wave (Clock → Battery → Idle → Workspaces → Systray → Music)
             Row {
                 id: hudRow
 
@@ -154,6 +150,8 @@ Variants {
 
                     anchors.verticalCenter: parent.verticalCenter
                     foregroundColor: window.fgColor
+                    revealActive: window.hudOpen
+                    revealBaseDelay: PowerService.hasBattery ? 205 : 170
                     visible: MediaState.available && width > 0
                 }
 
@@ -163,6 +161,8 @@ Variants {
                     anchors.verticalCenter: parent.verticalCenter
                     foregroundColor: window.fgColor
                     darkInk: window.onTitlebar
+                    revealActive: window.hudOpen
+                    revealBaseDelay: PowerService.hasBattery ? 165 : 130
                 }
 
                 Rectangle {
@@ -181,6 +181,8 @@ Variants {
                     screenName: window.screenName
                     foregroundColor: window.fgColor
                     inactiveColor: window.mutedColor
+                    revealActive: window.hudOpen
+                    revealBaseDelay: PowerService.hasBattery ? 115 : 80
                 }
 
                 Rectangle {
@@ -191,13 +193,17 @@ Variants {
                     opacity: 0.22
                 }
 
-                Item {
+                GlyphReveal {
                     id: idleIndicator
 
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16
                     height: Style.hudHeight
                     visible: PowerService.idleInhibited
+                    active: window.hudOpen
+                    startDelay: 110
+                    duration: 75
+                    glyphColor: window.fgColor
 
                     Text {
                         anchors.centerIn: parent
@@ -225,20 +231,30 @@ Variants {
                     spacing: 6
                     visible: PowerService.hasBattery
 
-                    BatteryIcon {
+                    GlyphReveal {
                         anchors.verticalCenter: parent.verticalCenter
-                        percentage: PowerService.percentage
-                        charging: PowerService.charging
-                        full: PowerService.full
-                        color: window.lowBattery ? window.dangerColor : window.fgColor
-                        contrastColor: window.contrastColor
+                        width: 21
+                        height: 14
+                        active: window.hudOpen
+                        startDelay: 100
+                        duration: 75
+                        glyphColor: window.lowBattery ? window.dangerColor : window.fgColor
+
+                        BatteryIcon {
+                            anchors.centerIn: parent
+                            percentage: PowerService.percentage
+                            charging: PowerService.charging
+                            full: PowerService.full
+                            color: window.lowBattery ? window.dangerColor : window.fgColor
+                            contrastColor: window.contrastColor
+                        }
                     }
 
                     DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
                         active: window.hudOpen
-                        duration: 190
-                        startDelay: 25
+                        duration: 85
+                        startDelay: 75
                         color: window.lowBattery ? window.dangerColor : window.fgColor
                         font {
                             family: Style.fontFamily
@@ -252,7 +268,7 @@ Variants {
                 Clock {
                     anchors.verticalCenter: parent.verticalCenter
                     active: window.hudOpen
-                    startDelay: 40
+                    startDelay: 0
                     foregroundColor: window.fgColor
                     fontPixelSize: Style.textFontSize
                     format: "ddd MMM d  h:mm AP"
@@ -364,6 +380,9 @@ Variants {
                     screenName: window.screenName
                     foregroundColor: window.fgColor
                     inactiveColor: window.mutedColor
+                    revealActive: window.osdOpen && window.transientMode === "workspaces"
+                    revealTrigger: BarModeService.transientGeneration
+                    revealBaseDelay: 0
                 }
 
                 Row {
