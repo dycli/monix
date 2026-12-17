@@ -11,6 +11,7 @@
       {
         config,
         lib,
+        pkgs,
         ...
       }:
       let
@@ -160,6 +161,23 @@
 
         # SERVICES
         services.syncthing.enable = true;
+
+        # Canon G3070 work printer: use a static PPD with 0.1pt Letter margins
+        # and print-scaling=none so Chromium/Brave's default "Fit to printable
+        # area" prints Avery 8463 labels 1:1 instead of shrinking to Canon's
+        # 94.1% (6.4mm) mechanical box, while keeping nonzero IPP margins so
+        # Canon does not engage borderless ~2% overspray.
+        services.printing.drivers = singleton (
+          pkgs.runCommand "canon-g3070-ppd" { } ''
+            install -Dm644 ${./canon-g3070.ppd} "$out/share/cups/model/canon-g3070.ppd"
+          ''
+        );
+        hardware.printers.ensurePrinters = singleton {
+          name = "Canon_G3070";
+          deviceUri = "ipp://c71296B00000.local:631/ipp/print";
+          model = "canon-g3070.ppd";
+          description = "Canon G3070";
+        };
 
         # Rotate with `mkpasswd -m yescrypt` into the .age file;
         # users.mutableUsers = false means `passwd` does not stick.
