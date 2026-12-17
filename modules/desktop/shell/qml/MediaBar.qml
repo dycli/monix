@@ -6,6 +6,9 @@ Item {
     id: root
 
     property color foregroundColor: Style.foregroundColor
+    property bool revealActive: true
+    property int revealBaseDelay: 0
+    property int revealStepDelay: 16
 
     implicitWidth: controls.implicitWidth
     implicitHeight: 24
@@ -25,7 +28,10 @@ Item {
             delegate: Item {
                 id: control
 
+                required property int index
                 required property string modelData
+
+                readonly property int revIndex: Math.max(0, 2 - index)
 
                 readonly property bool available: {
                     switch (modelData) {
@@ -54,16 +60,25 @@ Item {
                 height: 24
                 visible: available
 
-                Text {
-                    anchors.centerIn: parent
-                    color: root.foregroundColor
-                    font {
-                        family: Style.fontFamily
-                        pixelSize: Style.iconFontSize
-                        weight: Style.fontWeight
+                GlyphReveal {
+                    anchors.fill: parent
+                    active: root.revealActive
+                    startDelay: root.revealBaseDelay + control.revIndex * root.revealStepDelay
+                    duration: 75
+                    glyphColor: root.foregroundColor
+                    glyphPixelSize: Style.textFontSize
+
+                    Text {
+                        anchors.centerIn: parent
+                        color: root.foregroundColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.iconFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: control.icon
                     }
-                    renderType: Text.NativeRendering
-                    text: control.icon
                 }
 
                 MouseArea {

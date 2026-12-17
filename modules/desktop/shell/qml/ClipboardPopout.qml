@@ -40,7 +40,7 @@ PanelWindow {
 
     Behavior on anim {
         NumberAnimation {
-            duration: root.shown ? 200 : 140
+            duration: root.shown ? 90 : 110
             easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
         }
     }
@@ -77,11 +77,6 @@ PanelWindow {
     Item {
         anchors.fill: parent
         opacity: root.anim
-        scale: 0.96 + 0.04 * root.anim
-        transformOrigin: Item.TopRight
-        transform: Translate {
-            y: (1 - root.anim) * -8
-        }
 
         PopupSurface {
             Column {
