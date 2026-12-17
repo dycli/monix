@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 
-Text {
+DecodeText {
     id: root
 
     signal clicked
@@ -10,14 +10,14 @@ Text {
     property int fontPixelSize: Style.textFontSize
     property color foregroundColor: Style.foregroundColor
 
+    targetText: Qt.formatDateTime(clock.date, format)
+    duration: 240
     color: root.foregroundColor
     font {
         family: Style.fontFamily
         pixelSize: root.fontPixelSize
         weight: Style.fontWeight
     }
-    renderType: Text.NativeRendering
-    text: Qt.formatDateTime(clock.date, format)
 
     SystemClock {
         id: clock

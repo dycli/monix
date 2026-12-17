@@ -109,19 +109,20 @@ PanelWindow {
                 }
                 height: 30
 
-                Text {
+                DecodeText {
                     anchors {
                         left: parent.left
                         verticalCenter: parent.verticalCenter
                     }
+                    active: root.shown
+                    duration: 200
                     color: Style.foregroundColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.panelTitleFontSize
                         weight: Style.fontWeight
                     }
-                    renderType: Text.NativeRendering
-                    text: "Settings"
+                    targetText: "Settings"
                 }
 
                 Text {

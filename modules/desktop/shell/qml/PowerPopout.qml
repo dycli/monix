@@ -188,7 +188,7 @@ PanelWindow {
                             text: actionRow.modelData.icon
                         }
 
-                        Text {
+                        DecodeText {
                             anchors {
                                 left: iconText.right
                                 leftMargin: 10
@@ -196,17 +196,19 @@ PanelWindow {
                                 rightMargin: 8
                                 verticalCenter: parent.verticalCenter
                             }
+                            active: root.shown
+                            duration: 210
+                            startDelay: actionRow.index * 18
                             color: Style.foregroundColor
                             font {
                                 family: Style.fontFamily
                                 pixelSize: Style.panelFontSize
                                 weight: Style.fontWeight
                             }
-                            renderType: Text.NativeRendering
-                            text: actionRow.modelData.label
+                            targetText: actionRow.modelData.label
                         }
 
-                        Text {
+                        DecodeText {
                             id: shortcutBadge
 
                             anchors {
@@ -214,14 +216,16 @@ PanelWindow {
                                 rightMargin: 10
                                 verticalCenter: parent.verticalCenter
                             }
+                            active: root.shown
+                            duration: 160
+                            startDelay: actionRow.index * 18 + 30
                             color: Style.panelMutedColor
                             font {
                                 family: Style.fontFamily
                                 pixelSize: Style.smallFontSize
                                 weight: Style.fontWeight
                             }
-                            renderType: Text.NativeRendering
-                            text: actionRow.modelData.shortcut
+                            targetText: actionRow.modelData.shortcut
                         }
 
                         MouseArea {

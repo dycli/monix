@@ -97,7 +97,7 @@ PanelWindow {
                     width: parent.width
                     height: 30
 
-                    Text {
+                    DecodeText {
                         anchors {
                             left: parent.left
                             leftMargin: 4
@@ -105,14 +105,15 @@ PanelWindow {
                             rightMargin: 12
                             verticalCenter: parent.verticalCenter
                         }
+                        active: root.shown
+                        duration: 190
                         color: Style.panelMutedColor
                         font {
                             family: Style.fontFamily
                             pixelSize: Style.panelFontSize
                             weight: Style.fontWeight
                         }
-                        renderType: Text.NativeRendering
-                        text: "Clipboard"
+                        targetText: "Clipboard"
                         visible: search.text.length === 0
                     }
 
