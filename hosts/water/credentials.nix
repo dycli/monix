@@ -111,7 +111,7 @@ in
     };
     chute-token = {
       file = ./secrets/chute-token.age;
-      owner = "chute";
+      owner = config.primaryUser;
       group = "chute";
       mode = "0440";
     };
