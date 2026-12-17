@@ -36,10 +36,11 @@ def stamp(at):
     return datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
 
 
-def line(account, window, pct, at, length=None):
+def line(account, window, pct, at=None, length=None):
     """A window's line; with its length, also its start for usage-share."""
-    text = f"{account:<7} {window:<5} {pct:3.0f}%  resets {when(at)}"
-    return (text, account, window, stamp(at) - length) if length else text
+    reset = f"  resets {when(at)}" if at else ""
+    text = f"{account:<11} {window:<5} {pct:3.0f}%{reset}"
+    return (text, account, window, stamp(at) - length) if (length and at) else text
 
 
 def claude():
@@ -93,10 +94,45 @@ def codex():
 
 def go():
     with open(f"{CREDS}/opencode") as f:
-        key = json.load(f)["opencode-go"]["key"]
+        raw = f.read().strip()
+    key = json.loads(raw)["opencode-go"]["key"] if raw.startswith("{") else raw
     out = get("https://opencode.ai/zen/go/v1/usage", key)["usage"]
     names = {"rolling": "5h", "weekly": "week", "monthly": "month"}
     return [line("go", names[k], out[k]["percent"], out[k]["resetsAt"]) for k in names if out.get(k)]
+
+
+def commandcode():
+    with open(f"{CREDS}/commandcode") as f:
+        key = f.read().strip()
+    data = get("https://api.commandcode.ai/alpha/billing/credits", key)
+    try:
+        sub = get("https://api.commandcode.ai/alpha/billing/subscriptions?withPending=true", key)
+        period_end = (sub.get("data") or {}).get("currentPeriodEnd")
+    except Exception:
+        period_end = None
+    lines = []
+    wl = data.get("windowLimits") or {}
+    for field, label in (("fiveHour", "5h"), ("weekly", "week")):
+        entry = wl.get(field) or {}
+        cap = entry.get("cap") or 0
+        if cap > 0:
+            pct = min(100.0, max(0.0, (entry.get("used", 0) / cap) * 100.0))
+            reset_at = entry.get("resetAt") or 0
+            at = (reset_at / 1000.0 if reset_at >= 1_000_000_000_000 else reset_at) if reset_at > 0 else None
+            lines.append(line("commandcode", label, pct, at))
+    cr = data.get("credits") or {}
+    granted = cr.get("monthlyCreditsGranted") or 0
+    if granted > 0:
+        remaining = cr.get("monthlyCredits")
+        if remaining is None:
+            remaining = cr.get("opensourceMonthlyCredits", granted)
+        pct = min(100.0, max(0.0, ((granted - remaining) / granted) * 100.0))
+        at = period_end
+        if not at and (cr.get("monthlyCreditsGrantedAt") or 0) > 0:
+            gt = cr["monthlyCreditsGrantedAt"]
+            at = (gt / 1000.0 if gt >= 1_000_000_000_000 else gt) + 30 * 86400
+        lines.append(line("commandcode", "month", pct, at))
+    return lines
 
 
 def shares(rows):
@@ -132,11 +168,11 @@ def split(spent):
 
 
 rows = []
-for name, read in (("claude", claude), ("codex", codex), ("go", go)):
+for name, read in (("claude", claude), ("codex", codex), ("go", go), ("commandcode", commandcode)):
     try:
         rows += [(r, name) for r in read()]
     except Exception as e:
-        rows.append((f"{name:<7} unknown ({type(e).__name__}: {e})", name))
+        rows.append((f"{name:<11} unknown ({type(e).__name__}: {e})", name))
 windows = [r for r, _ in rows if isinstance(r, tuple)]
 try:
     spent = shares(windows) if windows else {}

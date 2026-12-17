@@ -17,12 +17,6 @@
         group = "opencode-auth";
         mode = "0440";
       };
-
-      secrets.opencode-key-2 = {
-        file = ../../secrets/opencode-key-2.age;
-        group = "opencode-auth";
-        mode = "0440";
-      };
     };
 
   flake.homeModules.dev = self.homeModules.opencode-auth-env;

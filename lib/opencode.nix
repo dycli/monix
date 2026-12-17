@@ -37,13 +37,14 @@ in
 {
   inherit environment providers;
 
-  # omp's models.yml: its built-in providers on the key OpenCode uses. A
+  # omp's models.yml: its built-in providers on the decrypted host keys. A
   # leading `!` makes omp read the key from the command's output at
   # request time, so no key enters the Nix store and a rotated secret
   # needs no activation. JSON is valid YAML.
   ompModels =
     {
       keyFile,
+      commandcodeKeyFile ? null,
       local ? null,
     }:
     let
@@ -53,6 +54,11 @@ in
       providers = {
         opencode-zen.apiKey = keyFrom keyFile;
         opencode-go.apiKey = keyFrom keyFile;
+      }
+      # omp 19.7.0 ships a native built-in commandcode provider with full
+      # thinking ladders, vision flags, and /provider/v1/models discovery.
+      // lib.attrsets.optionalAttrs (commandcodeKeyFile != null) {
+        commandcode.apiKey = keyFrom commandcodeKeyFile;
       }
       # A llama-swap endpoint, `{ baseURL, models }`, its models in omp's
       # shape (inference.ompModels). llama-swap ignores the key, which omp
