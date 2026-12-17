@@ -23,11 +23,13 @@
       toggleScript = pkgs.writeShellScriptBin "parasail-toggle" ''
         set -euo pipefail
         runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(${getExe' pkgs.coreutils "id"} -u)}"
-        sock="''${PARASAIL_HUD_SOCKET:-$runtime_dir/parasail/hud.sock}"
+        state_dir="$runtime_dir/parasail"
+        sock="''${PARASAIL_HUD_SOCKET:-$state_dir/hud.sock}"
 
         if [ -S "$sock" ] && ${parasailBin} ctl stop >/dev/null 2>&1; then
           exit 0
         fi
+        ${getExe' pkgs.coreutils "mkdir"} -p -m 0700 "$state_dir"
         ${optionalString (cfg.geminiKeyFile != null) ''
           export GEMINI_API_KEY_FILE=${escapeShellArg cfg.geminiKeyFile}
           if [ -z "''${GEMINI_API_KEY:-}" ] && [ -r "$GEMINI_API_KEY_FILE" ]; then
@@ -35,7 +37,8 @@
             export GEMINI_API_KEY
           fi
         ''}
-        exec ${parasailBin} run --mode guide --voice --driver ${escapeShellArg cfg.defaultDriver} "$@"
+        export RUST_LOG="''${RUST_LOG:-info}"
+        exec ${parasailBin} run --mode guide --voice --driver ${escapeShellArg cfg.defaultDriver} "$@" >>"$state_dir/parasail.log" 2>&1
       '';
     in
     {
