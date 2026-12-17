@@ -18,7 +18,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Body;
@@ -917,7 +917,35 @@ fn static_mime(path: &Path) -> &'static str {
     }
 }
 
-fn serve_static_file(site_dir: &Path, rel: &str, has_version_query: bool) -> Response {
+fn file_etag(meta: &fs::Metadata) -> Option<String> {
+    let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!(
+        "\"{:x}-{:x}-{:x}\"",
+        meta.len(),
+        mtime.as_secs(),
+        mtime.subsec_nanos()
+    ))
+}
+
+fn etag_matches(req_headers: &HeaderMap, etag: &str) -> bool {
+    let Some(raw) = req_headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    raw.split(',').any(|part| {
+        let candidate = part.trim();
+        candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+    })
+}
+
+fn serve_static_file(
+    site_dir: &Path,
+    rel: &str,
+    has_version_query: bool,
+    req_headers: &HeaderMap,
+) -> Response {
     let clean_rel = rel.trim_start_matches('/');
     let rel_path = if clean_rel.is_empty() {
         Path::new("index.html")
@@ -943,18 +971,37 @@ fn serve_static_file(site_dir: &Path, rel: &str, has_version_query: bool) -> Res
     if !resolved.starts_with(&base) || !resolved.is_file() {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     }
-    let Ok(bytes) = fs::read(&resolved) else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "read error").into_response();
-    };
     let cache = if has_version_query {
         "private, max-age=31536000, immutable"
     } else {
-        "private, no-store"
+        "private, no-cache"
     };
-    Response::builder()
+    let etag = fs::metadata(&resolved).ok().and_then(|m| file_etag(&m));
+    if let Some(ref tag) = etag
+        && etag_matches(req_headers, tag)
+    {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, tag)
+            .header(header::CACHE_CONTROL, cache)
+            .header(header::VARY, "Cookie, Accept-Encoding")
+            .body(Body::empty())
+            .unwrap_or_else(|_| {
+                (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response()
+            });
+    }
+    let Ok(bytes) = fs::read(&resolved) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "read error").into_response();
+    };
+    let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, static_mime(&resolved))
         .header(header::CACHE_CONTROL, cache)
+        .header(header::VARY, "Cookie, Accept-Encoding");
+    if let Some(ref tag) = etag {
+        builder = builder.header(header::ETAG, tag);
+    }
+    builder
         .body(Body::from(bytes))
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response())
 }
@@ -963,7 +1010,7 @@ async fn serve_index(State(app): State<AppState>, req: Request) -> Response {
     match current_role(&app, req.headers()) {
         Ok(Some(_)) => {
             let has_v = req.uri().query().is_some_and(|q| q.contains("v="));
-            serve_static_file(&app.site_dir, "index.html", has_v)
+            serve_static_file(&app.site_dir, "index.html", has_v, req.headers())
         }
         Ok(None) => {
             let admin_set = app
@@ -995,7 +1042,7 @@ async fn serve_asset(
     match current_role(&app, req.headers()) {
         Ok(Some(_)) => {
             let has_v = req.uri().query().is_some_and(|q| q.contains("v="));
-            serve_static_file(&app.site_dir, &path, has_v)
+            serve_static_file(&app.site_dir, &path, has_v, req.headers())
         }
         Ok(None) => (StatusCode::UNAUTHORIZED, "sign in required").into_response(),
         Err(e) => err_response(e),
@@ -1100,5 +1147,66 @@ mod upload_security_tests {
         );
         assert_eq!(safe_disposition_filename("bad\";\r\n日本語.pdf"), "bad.pdf");
         assert_eq!(safe_disposition_filename("日本語"), "attachment");
+    }
+
+    #[test]
+    fn static_files_emit_etag_and_revalidate_with_304() {
+        use super::serve_static_file;
+        use axum::http::{StatusCode, header};
+
+        let dir = std::env::temp_dir().join(format!("abtree-etag-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data/tree-core.json"), b"{\"ok\":true}").unwrap();
+
+        let empty = HeaderMap::new();
+        let resp = serve_static_file(&dir, "data/tree-core.json", false, &empty);
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-cache"
+        );
+        let etag = resp
+            .headers()
+            .get(header::ETAG)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        // Matching strong ETag -> 304 Not Modified
+        let mut cond = HeaderMap::new();
+        cond.insert(header::IF_NONE_MATCH, HeaderValue::from_str(&etag).unwrap());
+        let resp304 = serve_static_file(&dir, "data/tree-core.json", false, &cond);
+        assert_eq!(resp304.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(resp304.headers().get(header::ETAG).unwrap(), etag.as_str());
+
+        // Matching weak ETag in comma-separated list -> 304 Not Modified
+        let mut weak = HeaderMap::new();
+        weak.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_str(&format!("\"stale\", W/{etag}")).unwrap(),
+        );
+        assert_eq!(
+            serve_static_file(&dir, "data/tree-core.json", false, &weak).status(),
+            StatusCode::NOT_MODIFIED
+        );
+
+        // Stale ETag -> 200 OK
+        let mut stale = HeaderMap::new();
+        stale.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"other\""));
+        assert_eq!(
+            serve_static_file(&dir, "data/tree-core.json", false, &stale).status(),
+            StatusCode::OK
+        );
+
+        // Versioned query keeps immutable cache header
+        let versioned = serve_static_file(&dir, "data/tree-core.json", true, &empty);
+        assert_eq!(
+            versioned.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, max-age=31536000, immutable"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
