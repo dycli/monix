@@ -5,6 +5,9 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 
+// Barless horizontal top-right power strip matching HudBar:
+// zero background, adaptive titlebar/sky ink, right-to-left glyph wave,
+// and instant single-key shortcuts (L/S/H/X/R/P, Left/Right, Enter, Esc).
 PanelWindow {
     id: root
 
@@ -13,6 +16,7 @@ PanelWindow {
 
     readonly property bool sleepAllowed: Quickshell.env("KESTREL_ALLOW_SLEEP") === "true"
     readonly property bool shown: BarModeService.isOpen("session", screenName)
+    readonly property bool pinnedIdle: PowerService.idleInhibited
     readonly property var actions: {
         const list = [
             { "key": "lock", "shortcut": "L", "icon": "", "label": "Lock" }
@@ -34,6 +38,56 @@ PanelWindow {
     property int selectedIndex: 0
     property real anim: shown ? 1 : 0
 
+    readonly property var activeMonitor: {
+        const monitors = Hyprland.monitors?.values || [];
+        return monitors.find(candidate => candidate.name === screenName) || null;
+    }
+    readonly property var activeWorkspace: activeMonitor?.activeWorkspace || null
+    readonly property bool onTitlebar: {
+        if (!activeWorkspace || !activeMonitor)
+            return false;
+        const wins = activeWorkspace.toplevels?.values || [];
+        if (wins.length === 0)
+            return false;
+
+        const monX = activeMonitor.x;
+        const monY = activeMonitor.y;
+        const scale = (activeMonitor.scale && activeMonitor.scale > 0) ? activeMonitor.scale : 1;
+        const transform = activeMonitor.lastIpcObject?.transform || 0;
+        const rotated = transform === 1 || transform === 3 || transform === 5 || transform === 7;
+        const monW = Math.round((rotated ? activeMonitor.height : activeMonitor.width) / scale);
+        const sampleX = monX + monW - Style.hudRightMargin - 10;
+        const sampleY = monY + Math.floor(Style.hudHeight / 2);
+
+        let hasHit = false;
+        for (let i = 0; i < wins.length; i++) {
+            const obj = wins[i].lastIpcObject;
+            if (!obj || !obj.at || !obj.size) {
+                if (!activeWorkspace.hasFullscreen)
+                    hasHit = true;
+                continue;
+            }
+            if (obj.hidden === true || obj.mapped === false || (obj.class || "") === "")
+                continue;
+            if (obj.fullscreen === 2 || obj.fullscreenClient === 2)
+                return false;
+            const barLeft = obj.at[0] - 2;
+            const barRight = obj.at[0] + obj.size[0] + 2;
+            const barTop = obj.at[1] - Style.hudHeight - 2;
+            const barBottom = obj.at[1];
+            if (barLeft <= sampleX && barRight >= sampleX
+                && barTop <= sampleY && barBottom >= sampleY) {
+                hasHit = true;
+            }
+        }
+        return hasHit;
+    }
+
+    property color fgColor: onTitlebar
+        ? Style.titlebarForegroundColor : Style.foregroundColor
+    property color mutedColor: onTitlebar
+        ? Style.titlebarMutedColor : Style.inactiveWorkspaceColor
+
     function runAction(key: string): void {
         switch (key) {
         case "lock": SessionService.lock(); break;
@@ -46,8 +100,8 @@ PanelWindow {
     }
 
     color: "transparent"
-    implicitWidth: 210
-    implicitHeight: actions.length * 34 + 16
+    implicitWidth: Math.max(1, Math.ceil(actionRow.implicitWidth) + (pinnedIdle ? 38 : 0) + 12)
+    implicitHeight: Style.hudHeight
     screen: targetScreen
     visible: shown || anim > 0.001
 
@@ -56,35 +110,36 @@ PanelWindow {
         right: true
     }
     margins {
-        top: Style.popoutTopMargin
-        right: Style.popoutRightMargin
+        top: 0
+        right: Style.hudRightMargin
     }
     exclusiveZone: 0
 
     WlrLayershell.layer: WlrLayer.Top
-    WlrLayershell.namespace: "kestrel:popout"
+    WlrLayershell.namespace: "kestrel:hud"
     WlrLayershell.keyboardFocus: root.shown
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Behavior on anim {
         NumberAnimation {
-            duration: root.shown ? 90 : 110
-            easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
+            duration: root.shown ? 0 : 100
+            easing.type: Easing.InCubic
         }
+    }
+
+    Behavior on fgColor {
+        ColorAnimation { duration: 140 }
+    }
+    Behavior on mutedColor {
+        ColorAnimation { duration: 140 }
     }
 
     onShownChanged: {
         if (shown) {
             selectedIndex = 0;
-            focusTimer.start();
+            Hyprland.refreshToplevels();
+            keyHost.forceActiveFocus();
         }
-    }
-
-    Timer {
-        id: focusTimer
-
-        interval: 0
-        onTriggered: keyHost.forceActiveFocus()
     }
 
     HyprlandFocusGrab {
@@ -93,143 +148,133 @@ PanelWindow {
         onCleared: BarModeService.closeIf("session")
     }
 
+    // ApplicationShortcut handlers fire synchronously the moment shown becomes
+    // true, without waiting for focus timers or glyph decode animations.
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "Escape"; onActivated: BarModeService.closeIf("session") }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "L"; onActivated: root.runAction("lock") }
+    Shortcut { enabled: root.shown && root.sleepAllowed; context: Qt.ApplicationShortcut; sequence: "S"; onActivated: root.runAction("suspend") }
+    Shortcut { enabled: root.shown && root.sleepAllowed; context: Qt.ApplicationShortcut; sequence: "H"; onActivated: root.runAction("hibernate") }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "X"; onActivated: root.runAction("logout") }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "R"; onActivated: root.runAction("reboot") }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "P"; onActivated: root.runAction("poweroff") }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "Left"; onActivated: root.selectedIndex = (root.selectedIndex - 1 + root.actions.length) % root.actions.length }
+    Shortcut { enabled: root.shown; context: Qt.ApplicationShortcut; sequence: "Right"; onActivated: root.selectedIndex = (root.selectedIndex + 1) % root.actions.length }
     Shortcut {
         enabled: root.shown
         context: Qt.ApplicationShortcut
-        sequence: "Escape"
-        onActivated: BarModeService.closeIf("session")
+        sequence: "Return"
+        onActivated: if (root.actions.length > 0) root.runAction(root.actions[root.selectedIndex].key)
+    }
+    Shortcut {
+        enabled: root.shown
+        context: Qt.ApplicationShortcut
+        sequence: "Enter"
+        onActivated: if (root.actions.length > 0) root.runAction(root.actions[root.selectedIndex].key)
     }
 
     Item {
         id: keyHost
 
-        anchors.fill: parent
+        anchors {
+            top: parent.top
+            bottom: parent.bottom
+            left: parent.left
+            right: parent.right
+            rightMargin: root.pinnedIdle ? 38 : 0
+        }
         focus: root.shown
         opacity: root.anim
 
-        Keys.onPressed: event => {
-            if (event.isAutoRepeat)
-                return;
-            if (event.key === Qt.Key_Down) {
-                root.selectedIndex = (root.selectedIndex + 1) % root.actions.length;
-                event.accepted = true;
-                return;
+        Row {
+            id: actionRow
+
+            anchors {
+                right: parent.right
+                verticalCenter: parent.verticalCenter
             }
-            if (event.key === Qt.Key_Up) {
-                root.selectedIndex = (root.selectedIndex - 1 + root.actions.length) % root.actions.length;
-                event.accepted = true;
-                return;
-            }
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (root.actions.length > 0)
-                    root.runAction(root.actions[root.selectedIndex].key);
-                event.accepted = true;
-                return;
-            }
-            if (event.modifiers !== Qt.NoModifier)
-                return;
-            switch (event.key) {
-            case Qt.Key_L: root.runAction("lock"); break;
-            case Qt.Key_S: if (!root.sleepAllowed) return; root.runAction("suspend"); break;
-            case Qt.Key_H: if (!root.sleepAllowed) return; root.runAction("hibernate"); break;
-            case Qt.Key_X: root.runAction("logout"); break;
-            case Qt.Key_R: root.runAction("reboot"); break;
-            case Qt.Key_P: root.runAction("poweroff"); break;
-            default: return;
-            }
-            event.accepted = true;
-        }
+            height: Style.hudHeight
+            spacing: 16
 
-        PopupSurface {
-            Column {
-                anchors {
-                    fill: parent
-                    margins: 8
-                }
-                spacing: 2
+            Repeater {
+                model: root.actions
 
-                Repeater {
-                    model: root.actions
+                delegate: Item {
+                    id: actionItem
 
-                    delegate: Rectangle {
-                        id: actionRow
+                    required property int index
+                    required property var modelData
 
-                        required property int index
-                        required property var modelData
+                    readonly property int revIndex: Math.max(0, root.actions.length - 1 - index)
+                    readonly property bool selected: index === root.selectedIndex
 
-                        width: parent.width
-                        height: 32
-                        radius: 6
-                        color: index === root.selectedIndex
-                            ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitWidth: itemRow.implicitWidth
+                    implicitHeight: Style.hudHeight
 
-                        Text {
-                            id: iconText
+                    Row {
+                        id: itemRow
 
-                            anchors {
-                                left: parent.left
-                                leftMargin: 10
-                                verticalCenter: parent.verticalCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 5
+
+                        GlyphReveal {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14
+                            height: Style.hudHeight
+                            active: root.shown
+                            startDelay: actionItem.revIndex * 55 + 35
+                            duration: 140
+                            seed: actionItem.index * 7 + 5
+                            glyphColor: actionItem.selected ? root.fgColor : root.mutedColor
+
+                            Text {
+                                anchors.centerIn: parent
+                                color: actionItem.selected ? root.fgColor : root.mutedColor
+                                font {
+                                    family: Style.fontFamily
+                                    pixelSize: Style.iconFontSize
+                                    weight: Style.fontWeight
+                                }
+                                renderType: Text.NativeRendering
+                                text: actionItem.modelData.icon
                             }
-                            width: 18
-                            horizontalAlignment: Text.AlignHCenter
-                            color: Style.foregroundColor
-                            font {
-                                family: Style.fontFamily
-                                pixelSize: Style.iconFontSize
-                                weight: Style.fontWeight
-                            }
-                            renderType: Text.NativeRendering
-                            text: actionRow.modelData.icon
                         }
 
                         DecodeText {
-                            anchors {
-                                left: iconText.right
-                                leftMargin: 10
-                                right: shortcutBadge.left
-                                rightMargin: 8
-                                verticalCenter: parent.verticalCenter
-                            }
+                            anchors.verticalCenter: parent.verticalCenter
                             active: root.shown
-                            duration: 300
-                            startDelay: actionRow.index * 32
-                            color: Style.foregroundColor
+                            startDelay: actionItem.revIndex * 55
+                            duration: 180
+                            color: actionItem.selected ? root.fgColor : root.mutedColor
                             font {
                                 family: Style.fontFamily
-                                pixelSize: Style.panelFontSize
+                                pixelSize: Style.textFontSize
                                 weight: Style.fontWeight
                             }
-                            targetText: actionRow.modelData.label
+                            targetText: actionItem.modelData.label
                         }
+                    }
 
-                        DecodeText {
-                            id: shortcutBadge
-
-                            anchors {
-                                right: parent.right
-                                rightMargin: 10
-                                verticalCenter: parent.verticalCenter
-                            }
-                            active: root.shown
-                            duration: 220
-                            startDelay: actionRow.index * 32 + 40
-                            color: Style.panelMutedColor
-                            font {
-                                family: Style.fontFamily
-                                pixelSize: Style.smallFontSize
-                                weight: Style.fontWeight
-                            }
-                            targetText: actionRow.modelData.shortcut
+                    Rectangle {
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            bottom: parent.bottom
+                            bottomMargin: 2
                         }
+                        height: 1
+                        color: root.fgColor
+                        visible: actionItem.selected
+                    }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            hoverEnabled: true
-                            onEntered: root.selectedIndex = actionRow.index
-                            onClicked: root.runAction(actionRow.modelData.key)
-                        }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.leftMargin: -4
+                        anchors.rightMargin: -4
+                        cursorShape: Qt.PointingHandCursor
+                        hoverEnabled: true
+                        onEntered: root.selectedIndex = actionItem.index
+                        onClicked: root.runAction(actionItem.modelData.key)
                     }
                 }
             }
