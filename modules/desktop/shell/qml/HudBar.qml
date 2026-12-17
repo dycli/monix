@@ -286,7 +286,7 @@ Variants {
 
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 10
-                    visible: media.visible || tray.visible
+                    visible: (MediaState.available && media.implicitWidth > 0) || tray.hasItems
 
                     MediaBar {
                         id: media
@@ -295,7 +295,7 @@ Variants {
                         foregroundColor: window.fgColor
                         revealActive: window.hudOpen
                         revealBaseDelay: 390 + window.rightStatusExtraDelay
-                        visible: MediaState.available && width > 0
+                        visible: MediaState.available && implicitWidth > 0
                     }
 
                     SystemTrayView {
