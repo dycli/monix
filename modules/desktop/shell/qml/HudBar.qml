@@ -36,8 +36,17 @@ Variants {
         readonly property var activeWorkspace: activeMonitor?.activeWorkspace || null
         readonly property int activeWorkspaceId: activeWorkspace ? activeWorkspace.id : 0
         property int lastWorkspaceId: -1
+        property int geometryTick: 0
 
-        Component.onCompleted: lastWorkspaceId = activeWorkspaceId
+        Component.onCompleted: {
+            lastWorkspaceId = activeWorkspaceId;
+            Hyprland.refreshToplevels();
+        }
+
+        onShownChanged: {
+            if (shown)
+                Hyprland.refreshToplevels();
+        }
 
         onActiveWorkspaceIdChanged: {
             if (activeWorkspaceId <= 0)
@@ -47,13 +56,77 @@ Variants {
                     BarModeService.flash("workspaces", screenName);
             }
             lastWorkspaceId = activeWorkspaceId;
+            Hyprland.refreshToplevels();
+        }
+
+        Connections {
+            target: Hyprland
+
+            function onRawEvent(event) {
+                const name = event.name;
+                if (name === "movewindow" || name === "movewindowv2"
+                    || name === "changefloatingmode" || name === "fullscreen"
+                    || name === "openwindow" || name === "closewindow"
+                    || name === "workspace" || name === "workspacev2"
+                    || name === "activewindow" || name === "activewindowv2") {
+                    Hyprland.refreshToplevels();
+                    window.geometryTick++;
+                }
+            }
+        }
+
+        // Track live window geometry (e.g. while dragging a window by its titlebar)
+        // only when the HUD/OSD or pinned idle indicator is actually visible.
+        Timer {
+            interval: 140
+            repeat: true
+            running: window.visible
+            onTriggered: {
+                Hyprland.refreshToplevels();
+                window.geometryTick++;
+            }
         }
 
         readonly property bool onTitlebar: {
-            if (!activeWorkspace || activeWorkspace.hasFullscreen)
+            void geometryTick;
+            if (!activeWorkspace || !activeMonitor)
                 return false;
             const wins = activeWorkspace.toplevels?.values || [];
-            return wins.length > 0;
+            if (wins.length === 0)
+                return false;
+
+            const monX = activeMonitor.x;
+            const monY = activeMonitor.y;
+            const scale = (activeMonitor.scale && activeMonitor.scale > 0) ? activeMonitor.scale : 1;
+            const transform = activeMonitor.lastIpcObject?.transform || 0;
+            const rotated = transform === 1 || transform === 3 || transform === 5 || transform === 7;
+            const monW = Math.round((rotated ? activeMonitor.height : activeMonitor.width) / scale);
+            const sampleX = monX + monW - Style.hudRightMargin - 10;
+            const sampleY = monY + Math.floor(Style.hudHeight / 2);
+
+            let hasHit = false;
+            for (let i = 0; i < wins.length; i++) {
+                const obj = wins[i].lastIpcObject;
+                if (!obj || !obj.at || !obj.size) {
+                    if (!activeWorkspace.hasFullscreen)
+                        hasHit = true;
+                    continue;
+                }
+                if (obj.hidden === true || obj.mapped === false || (obj.class || "") === "")
+                    continue;
+                // True fullscreen (mode 2) hides hyprbars; maximized (mode 1) keeps it.
+                if (obj.fullscreen === 2 || obj.fullscreenClient === 2)
+                    return false;
+                const barLeft = obj.at[0] - 2;
+                const barRight = obj.at[0] + obj.size[0] + 2;
+                const barTop = obj.at[1] - Style.hudHeight - 2;
+                const barBottom = obj.at[1];
+                if (barLeft <= sampleX && barRight >= sampleX
+                    && barTop <= sampleY && barBottom >= sampleY) {
+                    hasHit = true;
+                }
+            }
+            return hasHit;
         }
 
         property color fgColor: onTitlebar
@@ -88,7 +161,7 @@ Variants {
 
         readonly property real mainContentWidth: visualKind === "osd"
             ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
-        readonly property real idleLead: pinnedIdle ? (16 + (mainContentWidth > 0 ? 12 : 0)) : 0
+        readonly property real idleLead: pinnedIdle ? (16 + (mainContentWidth > 0 ? 22 : 0)) : 0
 
         screen: modelData
         color: "transparent"
@@ -191,11 +264,12 @@ Variants {
                 bottom: parent.bottom
                 left: parent.left
                 right: pinnedIdleSlot.visible ? pinnedIdleSlot.left : parent.right
-                rightMargin: pinnedIdleSlot.visible ? 12 : 0
+                rightMargin: pinnedIdleSlot.visible ? 22 : 0
             }
             opacity: window.anim
 
-            // Full Super-tap HUD: right-to-left glyph wave (Clock → Battery → Idle → Workspaces → Systray → Music)
+            // Full Super-tap HUD: right-to-left glyph wave across groups:
+            // [Media + Systray]  [Workspaces]  [Bluetooth + Battery + Network]  [Clock]  [Idle]
             Row {
                 id: hudRow
 
@@ -204,36 +278,35 @@ Variants {
                     verticalCenter: parent.verticalCenter
                 }
                 height: Style.hudHeight
-                spacing: 12
+                spacing: 22
                 visible: window.visualKind === "hud"
 
-                MediaBar {
-                    id: media
+                Row {
+                    id: mediaTrayGroup
 
                     anchors.verticalCenter: parent.verticalCenter
-                    foregroundColor: window.fgColor
-                    revealActive: window.hudOpen
-                    revealBaseDelay: 390 + window.rightStatusExtraDelay
-                    visible: MediaState.available && width > 0
-                }
-
-                SystemTrayView {
-                    id: tray
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    foregroundColor: window.fgColor
-                    darkInk: window.onTitlebar
-                    revealActive: window.hudOpen
-                    revealBaseDelay: 300 + window.rightStatusExtraDelay
-                }
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 10
-                    color: window.fgColor
-                    opacity: 0.22
+                    spacing: 10
                     visible: media.visible || tray.visible
+
+                    MediaBar {
+                        id: media
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        foregroundColor: window.fgColor
+                        revealActive: window.hudOpen
+                        revealBaseDelay: 390 + window.rightStatusExtraDelay
+                        visible: MediaState.available && width > 0
+                    }
+
+                    SystemTrayView {
+                        id: tray
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        foregroundColor: window.fgColor
+                        darkInk: window.onTitlebar
+                        revealActive: window.hudOpen
+                        revealBaseDelay: 300 + window.rightStatusExtraDelay
+                    }
                 }
 
                 Workspaces {
@@ -247,30 +320,127 @@ Variants {
                     revealBaseDelay: 170 + window.rightStatusExtraDelay
                 }
 
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 10
-                    color: window.fgColor
-                    opacity: 0.22
-                }
-
-                // Bluetooth (icon + device battery % only when connected)
+                // Connectivity + power group: Bluetooth (if connected), Battery (if present), Wi-Fi/Ethernet
                 Row {
-                    id: bluetoothGroup
+                    id: statusGroup
 
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-                    visible: window.hasBtConnected
+                    spacing: 10
+                    visible: window.hasBtConnected || PowerService.hasBattery || window.hasNetwork
+
+                    Item {
+                        id: bluetoothGroup
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: window.hasBtConnected
+                        implicitWidth: bluetoothRow.implicitWidth
+                        implicitHeight: Style.hudHeight
+
+                        Row {
+                            id: bluetoothRow
+
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            GlyphReveal {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: Style.hudHeight
+                                active: window.hudOpen
+                                startDelay: 145 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                                duration: 140
+                                seed: 41
+                                glyphColor: window.fgColor
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    color: window.fgColor
+                                    font {
+                                        family: Style.fontFamily
+                                        pixelSize: Style.iconFontSize
+                                        weight: Style.fontWeight
+                                    }
+                                    renderType: Text.NativeRendering
+                                    text: BluetoothState.icon
+                                }
+                            }
+
+                            DecodeText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: window.btBatteryText.length > 0
+                                active: window.hudOpen && window.hasBtConnected
+                                startDelay: 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                                duration: 140
+                                color: window.fgColor
+                                font {
+                                    family: Style.fontFamily
+                                    pixelSize: Style.textFontSize
+                                    weight: Style.fontWeight
+                                }
+                                targetText: window.btBatteryText
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: BarModeService.openSettings("bluetooth", window.screenName)
+                        }
+                    }
+
+                    Row {
+                        id: batteryGroup
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        visible: PowerService.hasBattery
+
+                        GlyphReveal {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 21
+                            height: 14
+                            active: window.hudOpen
+                            startDelay: 190 + (window.hasNetwork ? 35 : 0)
+                            duration: 140
+                            seed: 31
+                            glyphColor: window.lowBattery ? window.dangerColor : window.fgColor
+
+                            BatteryIcon {
+                                anchors.centerIn: parent
+                                percentage: PowerService.percentage
+                                charging: PowerService.charging
+                                full: PowerService.full
+                                color: window.lowBattery ? window.dangerColor : window.fgColor
+                                contrastColor: window.contrastColor
+                            }
+                        }
+
+                        DecodeText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            active: window.hudOpen
+                            duration: 150
+                            startDelay: 130 + (window.hasNetwork ? 35 : 0)
+                            color: window.lowBattery ? window.dangerColor : window.fgColor
+                            font {
+                                family: Style.fontFamily
+                                pixelSize: Style.textFontSize
+                                weight: Style.fontWeight
+                            }
+                            targetText: PowerService.percentage + "%"
+                        }
+                    }
 
                     GlyphReveal {
+                        id: networkIndicator
+
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 16
+                        width: 18
                         height: Style.hudHeight
+                        visible: window.hasNetwork
                         active: window.hudOpen
-                        startDelay: 145 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                        startDelay: 125
                         duration: 140
-                        seed: 41
+                        seed: 47
                         glyphColor: window.fgColor
 
                         Text {
@@ -282,104 +452,14 @@ Variants {
                                 weight: Style.fontWeight
                             }
                             renderType: Text.NativeRendering
-                            text: BluetoothState.icon
+                            text: window.networkIcon
                         }
-                    }
 
-                    DecodeText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: window.btBatteryText.length > 0
-                        active: window.hudOpen && window.hasBtConnected
-                        startDelay: 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
-                        duration: 140
-                        color: window.fgColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: Style.textFontSize
-                            weight: Style.fontWeight
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: BarModeService.openSettings("network", window.screenName)
                         }
-                        targetText: window.btBatteryText
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: BarModeService.openSettings("bluetooth", window.screenName)
-                    }
-                }
-
-                // Wi-Fi / Ethernet icon
-                GlyphReveal {
-                    id: networkIndicator
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 18
-                    height: Style.hudHeight
-                    visible: window.hasNetwork
-                    active: window.hudOpen
-                    startDelay: 125 + (PowerService.hasBattery ? 60 : 0)
-                    duration: 140
-                    seed: 47
-                    glyphColor: window.fgColor
-
-                    Text {
-                        anchors.centerIn: parent
-                        color: window.fgColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: Style.iconFontSize
-                            weight: Style.fontWeight
-                        }
-                        renderType: Text.NativeRendering
-                        text: window.networkIcon
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: BarModeService.openSettings("network", window.screenName)
-                    }
-                }
-
-                Row {
-                    id: batteryGroup
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-                    visible: PowerService.hasBattery
-
-                    GlyphReveal {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 21
-                        height: 14
-                        active: window.hudOpen
-                        startDelay: 190
-                        duration: 140
-                        seed: 31
-                        glyphColor: window.lowBattery ? window.dangerColor : window.fgColor
-
-                        BatteryIcon {
-                            anchors.centerIn: parent
-                            percentage: PowerService.percentage
-                            charging: PowerService.charging
-                            full: PowerService.full
-                            color: window.lowBattery ? window.dangerColor : window.fgColor
-                            contrastColor: window.contrastColor
-                        }
-                    }
-
-                    DecodeText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        active: window.hudOpen
-                        duration: 150
-                        startDelay: 130
-                        color: window.lowBattery ? window.dangerColor : window.fgColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: Style.textFontSize
-                            weight: Style.fontWeight
-                        }
-                        targetText: PowerService.percentage + "%"
                     }
                 }
 

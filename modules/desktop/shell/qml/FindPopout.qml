@@ -628,26 +628,21 @@ PanelWindow {
                     }
                     height: 30
 
-                    Row {
+                    Text {
                         id: backButton
 
                         anchors {
                             left: parent.left
                             verticalCenter: parent.verticalCenter
                         }
-                        spacing: 6
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: Style.panelMutedColor
-                            font {
-                                family: Style.fontFamily
-                                pixelSize: 12
-                                weight: Style.fontWeight
-                            }
-                            renderType: Text.NativeRendering
-                            text: "← Search"
+                        color: Style.panelMutedColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: 12
+                            weight: Style.fontWeight
                         }
+                        renderType: Text.NativeRendering
+                        text: "← Search"
 
                         MouseArea {
                             anchors.fill: parent
