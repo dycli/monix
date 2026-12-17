@@ -217,6 +217,10 @@
                 credentialName = "opencode-key";
                 path = config.secrets.opencode-key.path;
               };
+              OPENCODE_OMP_API_KEY = {
+                credentialName = "opencode-omp-key";
+                path = config.secrets.opencode-key-2.path;
+              };
             };
             extraEnv = {
               DSH_TELEMETRY_MODE = "DISABLED";
