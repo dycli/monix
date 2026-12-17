@@ -62,6 +62,7 @@ in
             deployInputs = [
               config.nix.package
               pkgs.coreutils
+              pkgs.dix
               pkgs.flock
               pkgs.git
               pkgs.gnugrep
@@ -92,6 +93,7 @@ in
 
               # launchd has no job queue to wait on; give restarting daemons
               # time to fail.
+              step "Verifying host health (30s)"
               sleep 30
               broke=$(comm -13 <(echo "$before") <(failed))'';
             isRunning = ''/bin/launchctl print "system/$unit" 2>/dev/null | grep -qx $'\tstate = running' '';
@@ -116,6 +118,7 @@ in
               config.nix.package
               config.systemd.package
               pkgs.coreutils
+              pkgs.dix
               pkgs.git
               pkgs.util-linux
             ];
@@ -132,6 +135,7 @@ in
               # Let the jobs settle, then give restarting units time to fail. This
               # unit's own start job stays queued until the script exits, so it
               # doesn't count.
+              step "Verifying host health (30s)"
               for _ in $(seq 60); do
                 systemctl list-jobs --no-legend | grep -qv ' switcharoo' || break
                 sleep 2
@@ -149,6 +153,7 @@ in
             probes = "";
             rollback = ''"$previous/bin/switch-to-configuration" test'';
             commit = ''
+              step "Setting boot default"
               nix-env --profile /nix/var/nix/profiles/system --set "$system"
               "$system/bin/switch-to-configuration" boot
 
@@ -166,6 +171,11 @@ in
           exec 9>/run/switcharoo.lock
           flock -n 9 || { echo "switcharoo: another deploy is running" >&2; exit 1; }
 
+          step() { printf '\033[1;34m>\033[0m \033[1m%s\033[0m\n' "$*"; }
+          ok()   { printf '\033[1;32m>\033[0m \033[1m%s\033[0m\n' "$*"; }
+          warn() { printf '\033[1;33m>\033[0m \033[1m%s\033[0m\n' "$*" >&2; }
+          fail() { printf '\033[1;31m>\033[0m \033[1m%s\033[0m\n' "$*" >&2; }
+
           # Read from the running system, so after the switch it is the new one's.
           sw=/run/current-system/sw/bin
           announce() {
@@ -174,7 +184,7 @@ in
 
           ${lib.strings.optionalString (refresh != null) ''
             systemctl start ${escapeShellArg refresh} ||
-              echo "switcharoo: couldn't refresh the source; deploying what it has" >&2
+              warn "Couldn't refresh the source; deploying what it has"
           ''}
           [[ -d ${repo} ]] || git init --quiet --bare ${repo}
           # The NAS mirror belongs to another user; git refuses to read it
@@ -188,7 +198,7 @@ in
           current=''${current%-dirty}
 
           if [[ $current == "$new" ]]; then
-            echo "switcharoo: already at ''${new:0:7}"
+            ok "Already at ''${new:0:7}"
             exit 0
           fi
 
@@ -201,32 +211,37 @@ in
             range="unknown..''${new:0:7}"
             log=$(git -C ${repo} log --oneline --no-decorate -1 "$new")
           fi
-          echo "switcharoo: deploying $range"
+          step "Deploying ${host} ($range)"
           echo "$log"
 
           if [[ $approved != approved ]]; then
             if ((!known)); then
-              echo "switcharoo: can't tell what changed since the running system; run \`switcharoo --approve\`" >&2
+              fail "Can't tell what changed since the running system; run \`switcharoo --approve\`"
               exit 1
             fi
             fenced=$(git -C ${repo} diff --name-only "$current" "$new" -- ${escapeShellArgs cfg.fenced})
             if [[ -n $fenced ]]; then
-              echo "switcharoo: these commits touch fenced files; the captain deploys them with \`switcharoo --approve\`:" >&2
+              fail "These commits touch fenced files; the captain deploys them with \`switcharoo --approve\`:"
               echo "$fenced" >&2
               exit 1
             fi
           fi
 
-          system=$(nix build --no-link --print-out-paths \
+          step "Building ${host}"
+          system=$(nix build --no-link --print-out-paths --log-format internal-json -v \
             "git+file://${repo}?ref=main&rev=$new#${platform.configurations}.${host}.config.system.build.toplevel")
           previous=$(readlink -f /run/current-system)
           if [[ $system == "$previous" ]]; then
-            echo "switcharoo: the new commits don't change this host"
+            step "No system changes"
+          else
+            step "Comparing changes"
+            dix --color=always diff "$previous" "$system" || true
           fi
 
           ${platform.failed}
           before=$(failed)
 
+          step "Activating configuration"
           healthy=1
           ${platform.activate}
           [[ -z $broke ]] || healthy=0
@@ -240,16 +255,17 @@ in
           ${platform.probes}[[ -z $missing ]] || healthy=0
 
           if ((!healthy)); then
-            echo "switcharoo: $range unhealthy; rolling back" >&2
+            fail "$range unhealthy; rolling back"
             [[ -z $broke ]] || echo "newly failed: $(echo "$broke" | tr '\n' ' ')" >&2
             [[ -z $missing ]] || echo "not running: $missing" >&2
             ${platform.rollback}
-            echo "switcharoo: back on $previous" >&2
+            warn "Rolled back to $previous"
             exit 1
           fi
 
           ${platform.commit}
-          echo "switcharoo: deployed $range"
+          ok "Deployed ${host} ($range)"
+          [[ -z $note ]] || warn "''${note#$'\n'}"
           printf '🚀 %s: deployed %s\n%s%s' ${host} "$range" "$(head -n 10 <<<"$log")" "$note" | announce
         '';
       };
@@ -337,6 +353,8 @@ in
         runtimeInputs = [
           config.systemd.package
           pkgs.coreutils
+          pkgs.gnused
+          pkgs.nix-output-monitor
         ];
         text = ''
           unit=switcharoo.service
@@ -350,10 +368,27 @@ in
           esac
           # Ask before following the journal, so the prompt isn't buried in it.
           [[ $unit == switcharoo.service ]] || sudo -v
+          tmpdir=$(mktemp -d)
+          fifo="$tmpdir/log"
+          mkfifo "$fifo"
+          follow=""
+          viewer=""
+          cleanup() {
+            [[ -z $follow ]] || kill "$follow" 2>/dev/null || true
+            [[ -z $viewer ]] || wait "$viewer" 2>/dev/null || true
+            rm -rf "$tmpdir"
+            [[ ! -t 1 ]] || printf '\033[?25h'
+          }
+          trap cleanup EXIT
+          if [[ -t 1 ]]; then
+            nom --json <"$fifo" &
+          else
+            nom --json <"$fifo" | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g' &
+          fi
+          viewer=$!
           since=$(date '+%Y-%m-%d %H:%M:%S')
-          journalctl --follow --output=cat --unit="$unit" --since="$since" &
+          journalctl --follow --output=cat --unit="$unit" --since="$since" >"$fifo" &
           follow=$!
-          trap 'kill $follow 2>/dev/null' EXIT
           # Queue the deploy and watch it here rather than letting systemctl
           # wait on it: under sudo the waiting systemctl holds the terminal in
           # sudo's raw pty, so the journal's lines lose their carriage returns
@@ -444,6 +479,7 @@ in
           pkgs.coreutils
           pkgs.gnugrep
           pkgs.gnused
+          pkgs.nix-output-monitor
         ];
         text = ''
           label=${darwinLabel}
@@ -461,10 +497,28 @@ in
           poll() { info=$(/bin/launchctl print "system/$label" 2>/dev/null) || info=""; }
           field() { sed -n "s/^\t$1 = //p" <<<"$info"; }
 
+          tmpdir=$(mktemp -d)
+          fifo="$tmpdir/log"
+          mkfifo "$fifo"
+          follow=""
+          viewer=""
+          cleanup() {
+            [[ -z $follow ]] || kill "$follow" 2>/dev/null || true
+            [[ -z $viewer ]] || wait "$viewer" 2>/dev/null || true
+            rm -rf "$tmpdir"
+            [[ ! -t 1 ]] || printf '\033[?25h'
+          }
+          trap cleanup EXIT
+          if [[ -t 1 ]]; then
+            nom --json <"$fifo" &
+          else
+            nom --json <"$fifo" | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g' &
+          fi
+          viewer=$!
+
           offset=$(stat -c %s ${darwinLog} 2>/dev/null || echo 0)
-          tail -c "+$((offset + 1))" -F ${darwinLog} 2>/dev/null &
+          tail -c "+$((offset + 1))" -F ${darwinLog} 2>/dev/null >"$fifo" &
           follow=$!
-          trap 'kill $follow 2>/dev/null' EXIT
 
           # launchd counts the job's runs; the run to follow is the next one.
           # kickstart of a running job starts nothing and still exits 0, so a
