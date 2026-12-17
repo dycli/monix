@@ -17,12 +17,13 @@ Item {
 
     readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
+    readonly property bool hasItems: trayRepeater.count > 0
 
     implicitWidth: trayRow.implicitWidth
     implicitHeight: 24
     width: implicitWidth
     height: implicitHeight
-    visible: width > 0
+    visible: hasItems
 
     Row {
         id: trayRow
