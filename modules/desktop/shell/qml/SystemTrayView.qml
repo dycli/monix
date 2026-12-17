@@ -80,12 +80,22 @@ Item {
                     asynchronous: true
                     smooth: true
                     mipmap: true
-                    visible: status === Image.Ready
+                    visible: false
+                    layer.enabled: true
+                }
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: root.itemSize
+                    height: root.itemSize
+                    color: root.foregroundColor
+                    visible: icon.status === Image.Ready
                     layer.enabled: true
                     layer.effect: MultiEffect {
-                        saturation: -1
-                        colorization: 1
-                        colorizationColor: root.foregroundColor
+                        maskEnabled: true
+                        maskSource: icon
+                        maskThresholdMin: 0.0
+                        maskSpreadAtMin: 1.0
                     }
                 }
 
@@ -102,7 +112,7 @@ Item {
                         const title = trayItem.modelData.title || trayItem.modelData.id || "?";
                         return title.slice(0, 1).toUpperCase();
                     }
-                    visible: !icon.visible
+                    visible: icon.status !== Image.Ready
                 }
             }
         }

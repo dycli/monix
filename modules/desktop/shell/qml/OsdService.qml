@@ -45,4 +45,8 @@ QtObject {
         BrightnessState.setLevel(BrightnessState.level - 0.01);
         flash("brightness");
     }
+
+    function showIdleInhibit(): void {
+        flash("idle");
+    }
 }

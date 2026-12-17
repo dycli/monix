@@ -66,6 +66,7 @@ ShellRoot {
 
         function toggleIdleInhibit(): void {
             PowerService.toggleIdleInhibit();
+            OsdService.showIdleInhibit();
         }
 
         function idleInhibited(): bool {
