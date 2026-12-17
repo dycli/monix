@@ -37,6 +37,12 @@
 
           animations.enabled = false;
 
+          binds = {
+            # Keep the cursor anchored to the hyprbars titlebar where the drag
+            # started instead of snapping the window center onto the pointer.
+            drag_center_window = false;
+          };
+
           dwindle = {
             preserve_split = true;
             force_split = 2;
