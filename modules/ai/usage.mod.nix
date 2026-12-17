@@ -101,6 +101,7 @@
             "claude:${seat.home}/.claude/.credentials.json"
             "opencode:${config.secrets.opencode-key.path}"
             "commandcode:${config.secrets.commandcode-key.path}"
+            "mistral:${config.secrets.mistral-key.path}"
           ];
           ExecStart = getExe report;
           # AF_UNIX reaches usage-share.

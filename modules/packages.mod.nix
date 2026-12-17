@@ -144,6 +144,7 @@ in
     {
       home.packages = [
         pkgs.antigravity-cli
+        pkgs.mistral-vibe
         pkgs.muse-code
         pkgs.cargo
         pkgs.claude-code

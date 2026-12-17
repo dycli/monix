@@ -135,6 +135,31 @@ def commandcode():
     return lines
 
 
+def mistral():
+    with open(f"{CREDS}/mistral") as f:
+        key = f.read().strip()
+    data = get("https://api.mistral.ai/v1/billing/budget", key)
+    lines = []
+    for field, label in (("vibe_budget", "mistral"), ("api_budget", "mistral-api")):
+        budget = data.get(field)
+        if not isinstance(budget, dict):
+            continue
+        windows = budget.get("windows") or []
+        if windows:
+            for w in windows:
+                pct = w.get("usage_percentage")
+                if pct is None:
+                    amount = w.get("amount") or 0
+                    pct = (w.get("used", 0) / amount) * 100.0 if amount > 0 else 0.0
+                pct = min(100.0, max(0.0, float(pct)))
+                at = w.get("resets_at") or budget.get("reset_at")
+                lines.append(line(label, w.get("name") or "month", pct, at))
+        elif budget.get("usage_percentage") is not None:
+            pct = min(100.0, max(0.0, float(budget["usage_percentage"])))
+            lines.append(line(label, "month", pct, budget.get("reset_at")))
+    return lines
+
+
 def shares(rows):
     """Asks usage-share who used each window since its start."""
     windows = {}
@@ -168,7 +193,7 @@ def split(spent):
 
 
 rows = []
-for name, read in (("claude", claude), ("codex", codex), ("go", go), ("commandcode", commandcode)):
+for name, read in (("claude", claude), ("codex", codex), ("go", go), ("commandcode", commandcode), ("mistral", mistral)):
     try:
         rows += [(r, name) for r in read()]
     except Exception as e:
