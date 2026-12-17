@@ -3,9 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // Sci-fi glyph-scramble reveal for non-text elements (workspace shapes,
-// systray icons, media controls, battery icon). Stays hidden until `startDelay`,
-// flashes rapidly cycling glyphs for `duration` ms, then reveals its content
-// and stops its timer (zero idle CPU).
+// systray icons, media controls, battery icon). Immediately flickers crisp
+// geometric glyphs at t=0, then snaps into its real icon/shape once the
+// right-to-left wave reaches `startDelay + duration`.
 Item {
     id: root
 
@@ -14,17 +14,17 @@ Item {
     property bool active: true
     property int trigger: 0
     property int startDelay: 0
-    property int duration: 85
+    property int duration: 90
     property color glyphColor: Style.foregroundColor
-    property int glyphPixelSize: Style.textFontSize
-    property string glyphPool: "·:▫▪◈/\\-"
+    property int glyphPixelSize: 12
+    property string glyphPool: "▲▼◆◇⬡⬢●■★✦"
+    property int seed: 0
 
     property real elapsed: duration
     property int frameTick: 0
     property bool revealing: false
 
-    readonly property bool waiting: revealing && elapsed < 0
-    readonly property bool scrambling: revealing && elapsed >= 0 && elapsed < duration
+    readonly property bool scrambling: revealing && elapsed < duration
     readonly property bool contentShown: !revealing || elapsed >= duration
 
     function startReveal(): void {
@@ -68,7 +68,7 @@ Item {
         text: {
             if (!root.scrambling || root.glyphPool.length === 0)
                 return "";
-            const idx = Math.abs(root.frameTick * 7 + root.startDelay) % root.glyphPool.length;
+            const idx = Math.abs(root.frameTick * 5 + root.seed * 7 + root.startDelay) % root.glyphPool.length;
             return root.glyphPool.charAt(idx);
         }
     }
@@ -76,7 +76,7 @@ Item {
     Timer {
         id: revealTimer
 
-        interval: 16
+        interval: 36
         repeat: true
         running: false
         onTriggered: {
