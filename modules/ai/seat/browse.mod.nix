@@ -90,8 +90,10 @@ in
           User = seat.user;
           Group = seat.user;
           ExecStart = "${lib.getExe cli} serve";
-          Restart = "on-failure";
-          RestartSec = 5;
+          # `browse set hostname` / `browse restart` stops the relay with exit 0;
+          # Restart=always brings it right back up under systemd.
+          Restart = "always";
+          RestartSec = 2;
           MemoryMax = "512M";
         };
       };
