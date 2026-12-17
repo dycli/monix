@@ -101,7 +101,7 @@ PanelWindow {
                             verticalCenter: parent.verticalCenter
                         }
                         active: root.shown
-                        duration: 190
+                        duration: 300
                         color: Style.panelMutedColor
                         font {
                             family: Style.fontFamily

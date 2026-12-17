@@ -361,7 +361,7 @@
           { }
         )
         (mkBind "SUPER + M" "function() layout_dispatch.maximize() end" "Toggle maximize" { })
-        (mkBind "SUPER + SHIFT + F" "hl.dsp.window.float()" "Toggle floating" { })
+        (mkBind "SUPER + SHIFT + F" "function() floating_panes.toggle_float() end" "Toggle floating" { })
         (mkBind "SUPER + F" ''hl.dsp.window.fullscreen({ mode = "fullscreen" })'' "Toggle fullscreen" { })
 
         (mkBind "SUPER + LEFT" ''function() layout_dispatch.move("l") end'' "Move window left" { })

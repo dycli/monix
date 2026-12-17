@@ -14,10 +14,10 @@ Item {
     property bool active: true
     property int trigger: 0
     property int startDelay: 0
-    property int duration: 90
+    property int duration: 140
     property color glyphColor: Style.foregroundColor
     property int glyphPixelSize: 12
-    property string glyphPool: "▲▼◆◇⬡⬢●■★✦"
+    property string glyphPool: Style.scrambleGlyphs
     property int seed: 0
 
     property real elapsed: duration
@@ -76,7 +76,7 @@ Item {
     Timer {
         id: revealTimer
 
-        interval: 36
+        interval: 48
         repeat: true
         running: false
         onTriggered: {

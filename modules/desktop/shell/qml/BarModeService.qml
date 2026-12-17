@@ -5,11 +5,13 @@ import QtQuick
 QtObject {
     id: root
 
-    // Active top-right surface:
-    // "", "hud", "find", "session", "clipboard", "settings".
+    // Active surface:
+    // "", "hud", "find", "session", "clipboard".
     property string activeMode: ""
     property string screenName: ""
-    property string settingsSection: "network"
+    // Non-empty when "find" is showing an inline settings page:
+    // "", "network", "bluetooth", "sound", "display", "input", "power".
+    property string settingsSection: ""
 
     // Transient hardware-key OSD flashed in the same top-right HUD slot:
     // "", "volume", "microphone", "brightness".
@@ -22,7 +24,7 @@ QtObject {
     property bool osdHovered: false
 
     property Timer hudTimer: Timer {
-        interval: 4000
+        interval: 4500
         onTriggered: {
             if (!root.hudHovered && root.activeMode === "hud")
                 root.close();
@@ -53,12 +55,37 @@ QtObject {
         if (mode !== "hud")
             hudTimer.stop();
         closeTransient();
+        if (mode !== "find")
+            settingsSection = "";
+        else if (activeMode !== "find")
+            settingsSection = "";
         activeMode = mode;
         screenName = targetScreen;
         if (mode === "hud") {
-            hudTimer.interval = 4000;
+            hudTimer.interval = 4500;
             hudTimer.restart();
         }
+    }
+
+    function openSettings(section: string, targetScreen: string): void {
+        if (!targetScreen || targetScreen.length === 0)
+            return;
+        hudTimer.stop();
+        closeTransient();
+        settingsSection = section || "network";
+        activeMode = "find";
+        screenName = targetScreen;
+    }
+
+    function toggleSettings(targetScreen: string): void {
+        if (activeMode === "find" && screenName === targetScreen && settingsSection.length > 0)
+            close();
+        else
+            openSettings(settingsSection.length > 0 ? settingsSection : "network", targetScreen);
+    }
+
+    function backToSearch(): void {
+        settingsSection = "";
     }
 
     function toggle(mode: string, targetScreen: string): void {
@@ -80,6 +107,7 @@ QtObject {
         hudTimer.stop();
         activeMode = "";
         screenName = "";
+        settingsSection = "";
         hudHovered = false;
     }
 

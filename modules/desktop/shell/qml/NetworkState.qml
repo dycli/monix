@@ -44,7 +44,7 @@ QtObject {
     property Timer trafficTimer: Timer {
         interval: 1000
         repeat: true
-        running: BarModeService.activeMode === "settings"
+        running: BarModeService.activeMode === "find"
             && BarModeService.settingsSection === "network"
         triggeredOnStart: true
         onRunningChanged: {

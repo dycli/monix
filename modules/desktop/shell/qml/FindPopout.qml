@@ -5,6 +5,8 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 
+// Centered Spotlight/Raycast-style command box: searches apps, settings, and
+// files in one place, and opens Settings sections inline inside the same box.
 PanelWindow {
     id: root
 
@@ -12,12 +14,159 @@ PanelWindow {
     required property var targetScreen
 
     property int selectedIndex: 0
+    property int sectionSwitchCount: 0
     readonly property bool shown: BarModeService.isOpen("find", screenName)
+    readonly property bool inSettings: BarModeService.settingsSection.length > 0
     property real anim: shown ? 1 : 0
 
-    readonly property bool searching: search.text.trim().length > 0
-    readonly property var results: searching
-        ? LauncherService.results(search.text, 30) : LauncherService.recent(12)
+    readonly property real screenHeight: targetScreen ? targetScreen.height : 900
+    readonly property int topOffset: Math.max(48, Math.round(screenHeight * 0.14))
+    readonly property int maxPanelHeight: Math.max(380, Math.round(screenHeight - topOffset - 72))
+
+    readonly property string queryText: search.text.trim()
+    readonly property bool searching: queryText.length > 0
+
+    readonly property var settingCatalog: {
+        const list = [];
+        if (NetworkState.available
+                && (NetworkState.wiredDevice !== null || NetworkState.wifiDevice !== null)) {
+            list.push({
+                "kind": "setting",
+                "key": "network",
+                "icon": "󰖩",
+                "name": "Wi-Fi & Network",
+                "shortLabel": "Network",
+                "subtitle": "Wi-Fi, Ethernet, connections",
+                "keywords": "wifi wi-fi internet ethernet network ssid vpn connection"
+            });
+        }
+        if (BluetoothState.available) {
+            list.push({
+                "kind": "setting",
+                "key": "bluetooth",
+                "icon": "󰂯",
+                "name": "Bluetooth",
+                "shortLabel": "Bluetooth",
+                "subtitle": "Devices, headphones, pairing",
+                "keywords": "bluetooth bt headphones speaker audio pair devices"
+            });
+        }
+        list.push(
+            {
+                "kind": "setting",
+                "key": "sound",
+                "icon": "",
+                "name": "Sound & Audio",
+                "shortLabel": "Sound",
+                "subtitle": "Output, microphone, volume",
+                "keywords": "sound audio volume speaker mic microphone input output mute pipewire"
+            },
+            {
+                "kind": "setting",
+                "key": "display",
+                "icon": "󰍹",
+                "name": "Display & Brightness",
+                "shortLabel": "Display",
+                "subtitle": "Monitors, scale, brightness, night light",
+                "keywords": "display monitor screen resolution refresh brightness night light sunset color"
+            },
+            {
+                "kind": "setting",
+                "key": "input",
+                "icon": "󰌌",
+                "name": "Keyboard & Touchpad",
+                "shortLabel": "Input",
+                "subtitle": "Pointer speed, scroll, typing",
+                "keywords": "input keyboard mouse touchpad scroll sensitivity tap repeat layout"
+            },
+            {
+                "kind": "setting",
+                "key": "power",
+                "icon": "󰐥",
+                "name": "Power & Battery",
+                "shortLabel": "Power",
+                "subtitle": "Power profile, idle lock, sleep",
+                "keywords": "power battery profile sleep lock idle suspend performance balanced saver"
+            }
+        );
+        return list;
+    }
+
+    readonly property var matchedSettings: {
+        if (!searching)
+            return [];
+        const needle = queryText.toLowerCase();
+        const terms = needle.split(/\s+/).filter(t => t.length > 0);
+        const matches = [];
+        for (const s of settingCatalog) {
+            const hay = (s.name + " " + s.subtitle + " " + s.keywords + " settings").toLowerCase();
+            if (terms.every(t => hay.indexOf(t) >= 0))
+                matches.push(s);
+        }
+        return matches;
+    }
+
+    readonly property var results: {
+        const items = [];
+        if (!searching) {
+            for (const app of LauncherService.recent(8)) {
+                items.push({
+                    "kind": "app",
+                    "icon": "󰀻",
+                    "name": app.name,
+                    "subtitle": app.comment || "",
+                    "tag": "App",
+                    "app": app
+                });
+            }
+            return items;
+        }
+
+        // Settings matches
+        for (const s of matchedSettings) {
+            items.push({
+                "kind": "setting",
+                "icon": s.icon,
+                "name": s.name,
+                "subtitle": s.subtitle,
+                "tag": "Setting",
+                "key": s.key
+            });
+        }
+
+        // Application matches
+        for (const app of LauncherService.results(queryText, 14)) {
+            items.push({
+                "kind": "app",
+                "icon": "󰀻",
+                "name": app.name,
+                "subtitle": app.comment || "",
+                "tag": "App",
+                "app": app
+            });
+        }
+
+        // File & folder matches
+        for (const f of FileSearchService.results) {
+            items.push({
+                "kind": f.kind,
+                "icon": f.isDir ? "󰉋" : "󰈙",
+                "name": f.name,
+                "subtitle": f.subtitle,
+                "tag": f.isDir ? "Folder" : "File",
+                "file": f
+            });
+        }
+        return items;
+    }
+
+    function ensureValidSettingsSection(): void {
+        if (!inSettings)
+            return;
+        if (!settingCatalog.some(s => s.key === BarModeService.settingsSection)) {
+            BarModeService.settingsSection = settingCatalog.length > 0 ? settingCatalog[0].key : "sound";
+        }
+    }
 
     function moveSelection(offset: int): void {
         if (results.length === 0)
@@ -26,24 +175,43 @@ PanelWindow {
         entries.positionViewAtIndex(selectedIndex, ListView.Contain);
     }
 
-    function launchSelected(): void {
-        if (results.length > 0)
-            LauncherService.launch(results[selectedIndex]);
+    function activateItem(item, mode: string): void {
+        if (!item)
+            return;
+        if (item.kind === "setting") {
+            BarModeService.settingsSection = item.key;
+        } else if (item.kind === "app") {
+            LauncherService.launch(item.app, mode || "normal");
+        } else if (item.kind === "file" || item.kind === "folder") {
+            FileSearchService.openItem(item.file, mode === "floating");
+        }
+    }
+
+    function activateSelected(): void {
+        if (results.length > 0 && selectedIndex >= 0 && selectedIndex < results.length)
+            activateItem(results[selectedIndex], "normal");
+    }
+
+    function handleEscape(): void {
+        if (inSettings) {
+            BarModeService.backToSearch();
+            focusTimer.start();
+        } else {
+            BarModeService.closeIf("find");
+        }
     }
 
     color: "transparent"
-    implicitWidth: 270
-    implicitHeight: 330
+    implicitWidth: 580
+    implicitHeight: inSettings ? Math.min(620, maxPanelHeight) : Math.min(460, maxPanelHeight)
     screen: targetScreen
     visible: shown || anim > 0.001
 
     anchors {
         top: true
-        right: true
     }
     margins {
-        top: Style.popoutTopMargin
-        right: Style.popoutRightMargin
+        top: topOffset
     }
     exclusiveZone: 0
 
@@ -59,13 +227,39 @@ PanelWindow {
         }
     }
 
-    onResultsChanged: selectedIndex = Math.min(selectedIndex,
-        Math.max(0, results.length - 1))
+    Behavior on implicitHeight {
+        NumberAnimation {
+            duration: 150
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onResultsChanged: selectedIndex = Math.min(selectedIndex, Math.max(0, results.length - 1))
+    onSettingCatalogChanged: ensureValidSettingsSection()
+    onInSettingsChanged: {
+        if (inSettings) {
+            ensureValidSettingsSection();
+        } else if (shown) {
+            focusTimer.start();
+        }
+    }
     onShownChanged: {
         if (shown) {
             search.text = "";
+            FileSearchService.clear();
             selectedIndex = 0;
-            focusTimer.start();
+            ensureValidSettingsSection();
+            if (!inSettings)
+                focusTimer.start();
+        } else {
+            FileSearchService.clear();
+        }
+    }
+
+    Connections {
+        target: BarModeService
+        function onSettingsSectionChanged(): void {
+            root.sectionSwitchCount++;
         }
     }
 
@@ -86,7 +280,7 @@ PanelWindow {
         enabled: root.shown
         context: Qt.ApplicationShortcut
         sequence: "Escape"
-        onActivated: BarModeService.closeIf("find")
+        onActivated: root.handleEscape()
     }
 
     Item {
@@ -94,32 +288,55 @@ PanelWindow {
         opacity: root.anim
 
         PopupSurface {
+            // ================= SEARCH MODE =================
             Column {
                 anchors {
                     fill: parent
-                    margins: 8
+                    margins: 14
                 }
-                spacing: 6
+                spacing: 10
+                visible: !root.inSettings
 
+                // Search input bar
                 Item {
                     width: parent.width
-                    height: 30
+                    height: 36
 
-                    DecodeText {
+                    Text {
+                        id: searchGlyph
+
                         anchors {
                             left: parent.left
                             leftMargin: 4
                             verticalCenter: parent.verticalCenter
                         }
-                        active: root.shown
-                        duration: 180
                         color: Style.panelMutedColor
                         font {
                             family: Style.fontFamily
-                            pixelSize: Style.panelFontSize
+                            pixelSize: 15
                             weight: Style.fontWeight
                         }
-                        targetText: "Launch"
+                        renderType: Text.NativeRendering
+                        text: "󰍉"
+                    }
+
+                    DecodeText {
+                        anchors {
+                            left: searchGlyph.right
+                            leftMargin: 10
+                            right: escHint.left
+                            rightMargin: 8
+                            verticalCenter: parent.verticalCenter
+                        }
+                        active: root.shown && !root.inSettings
+                        duration: 280
+                        color: Style.panelMutedColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: 14
+                            weight: Style.fontWeight
+                        }
+                        targetText: "Search apps, files, settings..."
                         visible: search.text.length === 0
                     }
 
@@ -127,34 +344,58 @@ PanelWindow {
                         id: search
 
                         anchors {
-                            fill: parent
-                            leftMargin: 4
-                            rightMargin: 4
+                            left: searchGlyph.right
+                            leftMargin: 10
+                            right: escHint.left
+                            rightMargin: 8
+                            top: parent.top
+                            bottom: parent.bottom
                         }
                         color: Style.foregroundColor
                         clip: true
                         font {
                             family: Style.fontFamily
-                            pixelSize: Style.panelFontSize
+                            pixelSize: 14
                             weight: Style.fontWeight
                         }
                         selectionColor: Style.foregroundColor
                         selectedTextColor: "#000000"
                         verticalAlignment: TextInput.AlignVCenter
-                        onTextChanged: root.selectedIndex = 0
+                        onTextChanged: {
+                            root.selectedIndex = 0;
+                            FileSearchService.search(text);
+                        }
 
                         Keys.onPressed: event => {
-                            if (event.key === Qt.Key_Down) {
+                            if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier))) {
                                 root.moveSelection(1);
                                 event.accepted = true;
-                            } else if (event.key === Qt.Key_Up) {
+                            } else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier))) {
                                 root.moveSelection(-1);
                                 event.accepted = true;
                             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                root.launchSelected();
+                                root.activateSelected();
                                 event.accepted = true;
                             }
                         }
+                    }
+
+                    Text {
+                        id: escHint
+
+                        anchors {
+                            right: parent.right
+                            rightMargin: 4
+                            verticalCenter: parent.verticalCenter
+                        }
+                        color: Style.panelMutedColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.smallFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: FileSearchService.searching ? "…" : "ESC"
                     }
 
                     Rectangle {
@@ -168,13 +409,83 @@ PanelWindow {
                     }
                 }
 
+                // Quick settings pills when query is empty
+                Flow {
+                    id: settingsStrip
+
+                    width: parent.width
+                    spacing: 6
+                    visible: !root.searching
+
+                    Repeater {
+                        model: root.settingCatalog
+
+                        delegate: Rectangle {
+                            id: settingChip
+
+                            required property var modelData
+
+                            height: 26
+                            width: chipRow.implicitWidth + 16
+                            radius: 6
+                            color: chipHover.containsMouse
+                                ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                            border {
+                                color: Qt.rgba(1, 1, 1, 0.08)
+                                width: 1
+                            }
+
+                            Row {
+                                id: chipRow
+
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Style.foregroundColor
+                                    font {
+                                        family: Style.fontFamily
+                                        pixelSize: 12
+                                        weight: Style.fontWeight
+                                    }
+                                    renderType: Text.NativeRendering
+                                    text: settingChip.modelData.icon
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Style.foregroundColor
+                                    font {
+                                        family: Style.fontFamily
+                                        pixelSize: 11
+                                        weight: Style.fontWeight
+                                    }
+                                    renderType: Text.NativeRendering
+                                    text: settingChip.modelData.shortLabel
+                                }
+                            }
+
+                            MouseArea {
+                                id: chipHover
+
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
+                                onClicked: BarModeService.settingsSection = settingChip.modelData.key
+                            }
+                        }
+                    }
+                }
+
+                // Unified results list
                 ListView {
                     id: entries
 
                     width: parent.width
-                    height: parent.height - 36
+                    height: Math.max(0, parent.height - 46 - (settingsStrip.visible ? settingsStrip.height + 10 : 0))
                     clip: true
-                    spacing: 2
+                    spacing: 3
                     model: root.results
 
                     delegate: Rectangle {
@@ -184,28 +495,86 @@ PanelWindow {
                         required property var modelData
 
                         width: ListView.view.width
-                        height: 30
-                        radius: 6
+                        height: 40
+                        radius: 8
                         color: index === root.selectedIndex
                             ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
 
                         Text {
+                            id: rowIcon
+
                             anchors {
                                 left: parent.left
                                 leftMargin: 10
+                                verticalCenter: parent.verticalCenter
+                            }
+                            width: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            color: index === root.selectedIndex
+                                ? Style.foregroundColor : Style.panelMutedColor
+                            font {
+                                family: Style.fontFamily
+                                pixelSize: 14
+                                weight: Style.fontWeight
+                            }
+                            renderType: Text.NativeRendering
+                            text: resultRow.modelData.icon
+                        }
+
+                        Column {
+                            anchors {
+                                left: rowIcon.right
+                                leftMargin: 10
+                                right: rowTag.left
+                                rightMargin: 10
+                                verticalCenter: parent.verticalCenter
+                            }
+                            spacing: 1
+
+                            Text {
+                                width: parent.width
+                                color: Style.foregroundColor
+                                elide: Text.ElideRight
+                                font {
+                                    family: Style.fontFamily
+                                    pixelSize: Style.panelFontSize
+                                    weight: Style.fontWeight
+                                }
+                                renderType: Text.NativeRendering
+                                text: resultRow.modelData.name
+                            }
+
+                            Text {
+                                width: parent.width
+                                visible: text.length > 0
+                                color: Style.panelMutedColor
+                                elide: Text.ElideMiddle
+                                font {
+                                    family: Style.fontFamily
+                                    pixelSize: 10
+                                    weight: Style.fontWeight
+                                }
+                                renderType: Text.NativeRendering
+                                text: resultRow.modelData.subtitle || ""
+                            }
+                        }
+
+                        Text {
+                            id: rowTag
+
+                            anchors {
                                 right: parent.right
                                 rightMargin: 10
                                 verticalCenter: parent.verticalCenter
                             }
-                            color: Style.foregroundColor
-                            elide: Text.ElideRight
+                            color: Style.panelMutedColor
                             font {
                                 family: Style.fontFamily
-                                pixelSize: Style.panelFontSize
+                                pixelSize: Style.smallFontSize
                                 weight: Style.fontWeight
                             }
                             renderType: Text.NativeRendering
-                            text: resultRow.modelData.name
+                            text: resultRow.modelData.tag || ""
                         }
 
                         MouseArea {
@@ -218,7 +587,7 @@ PanelWindow {
                                 const mode = event.button === Qt.RightButton
                                     ? "floating" : (event.button === Qt.MiddleButton
                                         ? "workspace" : "normal");
-                                LauncherService.launch(resultRow.modelData, mode);
+                                root.activateItem(resultRow.modelData, mode);
                             }
                         }
                     }
@@ -232,11 +601,274 @@ PanelWindow {
                             weight: Style.fontWeight
                         }
                         renderType: Text.NativeRendering
-                        text: root.searching ? "No applications" : "No recent applications"
+                        text: root.searching
+                            ? (FileSearchService.searching ? "Searching..." : "No matches")
+                            : "Type to search apps, files, or settings"
                         visible: root.results.length === 0
                     }
                 }
             }
+
+            // ================= INLINE SETTINGS MODE =================
+            Item {
+                anchors {
+                    fill: parent
+                    margins: 16
+                }
+                visible: root.inSettings
+
+                // Header bar with Back to Search + Close
+                Item {
+                    id: settingsHeader
+
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                    }
+                    height: 30
+
+                    Row {
+                        id: backButton
+
+                        anchors {
+                            left: parent.left
+                            verticalCenter: parent.verticalCenter
+                        }
+                        spacing: 6
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Style.panelMutedColor
+                            font {
+                                family: Style.fontFamily
+                                pixelSize: 12
+                                weight: Style.fontWeight
+                            }
+                            renderType: Text.NativeRendering
+                            text: "← Search"
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.handleEscape()
+                        }
+                    }
+
+                    DecodeText {
+                        anchors.centerIn: parent
+                        active: root.shown && root.inSettings
+                        trigger: root.sectionSwitchCount
+                        duration: 240
+                        color: Style.foregroundColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.panelTitleFontSize
+                            weight: Style.fontWeight
+                        }
+                        targetText: {
+                            const found = root.settingCatalog.find(s => s.key === BarModeService.settingsSection);
+                            return found ? found.name : "Settings";
+                        }
+                    }
+
+                    Text {
+                        anchors {
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                        }
+                        color: Style.panelMutedColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: 14
+                            weight: Style.fontWeight
+                        }
+                        text: "×"
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: BarModeService.closeIf("find")
+                        }
+                    }
+                }
+
+                // Inline section switcher pills
+                Flow {
+                    id: settingsTabs
+
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: settingsHeader.bottom
+                        topMargin: 10
+                    }
+                    spacing: 6
+
+                    Repeater {
+                        model: root.settingCatalog
+
+                        delegate: Rectangle {
+                            id: tabChip
+
+                            required property var modelData
+
+                            readonly property bool active: BarModeService.settingsSection === modelData.key
+
+                            height: 26
+                            width: tabRow.implicitWidth + 14
+                            radius: 6
+                            color: active
+                                ? Qt.rgba(1, 1, 1, 0.16)
+                                : (tabHover.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04))
+
+                            Row {
+                                id: tabRow
+
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: tabChip.active ? Style.foregroundColor : Style.panelMutedColor
+                                    font {
+                                        family: Style.fontFamily
+                                        pixelSize: 12
+                                        weight: Style.fontWeight
+                                    }
+                                    renderType: Text.NativeRendering
+                                    text: tabChip.modelData.icon
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: tabChip.active ? Style.foregroundColor : Style.panelMutedColor
+                                    font {
+                                        family: Style.fontFamily
+                                        pixelSize: 11
+                                        weight: Style.fontWeight
+                                    }
+                                    renderType: Text.NativeRendering
+                                    text: tabChip.modelData.shortLabel
+                                }
+                            }
+
+                            MouseArea {
+                                id: tabHover
+
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
+                                onClicked: BarModeService.settingsSection = tabChip.modelData.key
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: settingsDivider
+
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: settingsTabs.bottom
+                        topMargin: 10
+                    }
+                    height: 1
+                    color: Style.panelBorderColor
+                }
+
+                Flickable {
+                    id: pageScroll
+
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: settingsDivider.bottom
+                        topMargin: 12
+                        bottom: parent.bottom
+                    }
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    contentWidth: width
+                    contentHeight: pageLoader.height
+
+                    Loader {
+                        id: pageLoader
+
+                        width: pageScroll.width
+                        height: item ? item.implicitHeight : 0
+                        onSourceComponentChanged: pageScroll.contentY = 0
+                        sourceComponent: {
+                            if (!root.inSettings)
+                                return null;
+                            switch (BarModeService.settingsSection) {
+                            case "network": return networkPage;
+                            case "bluetooth": return bluetoothPage;
+                            case "sound": return soundPage;
+                            case "display": return displayPage;
+                            case "input": return inputPage;
+                            case "power": return powerPage;
+                            default: return soundPage;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: networkPage
+
+        SettingsNetworkSection {
+            width: pageLoader.width
+            panelVisible: root.shown && BarModeService.settingsSection === "network"
+        }
+    }
+
+    Component {
+        id: bluetoothPage
+
+        SettingsBluetoothSection {
+            width: pageLoader.width
+            panelVisible: root.shown && BarModeService.settingsSection === "bluetooth"
+        }
+    }
+
+    Component {
+        id: soundPage
+
+        SettingsAudioSection {
+            width: pageLoader.width
+        }
+    }
+
+    Component {
+        id: displayPage
+
+        SettingsDisplaySection {
+            width: pageLoader.width
+            panelVisible: root.shown && BarModeService.settingsSection === "display"
+        }
+    }
+
+    Component {
+        id: inputPage
+
+        SettingsInputSection {
+            width: pageLoader.width
+        }
+    }
+
+    Component {
+        id: powerPage
+
+        SettingsPowerSection {
+            width: pageLoader.width
         }
     }
 }

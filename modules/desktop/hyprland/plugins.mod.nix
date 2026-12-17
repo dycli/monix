@@ -70,7 +70,7 @@
               fg_color = "rgb(222222)",
               size = 20,
               icon = "󰖲",
-              action = "hyprctl dispatch 'hl.dsp.window.float()'",
+              action = "hyprctl dispatch 'function() floating_panes.toggle_float() end'",
             })
           end
         '';

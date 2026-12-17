@@ -12,10 +12,10 @@ Text {
     property string targetText: ""
     property bool active: true
     property int trigger: 0
-    property int duration: 240
+    property int duration: 320
     property int startDelay: 0
 
-    readonly property string glyphPool: "0123456789ABCDEFGHKMNPRSTVWXYZ#$%&@+=?"
+    property string glyphPool: Style.scrambleGlyphs
 
     property real elapsed: duration
     property int frameTick: 0
@@ -78,7 +78,7 @@ Text {
     Timer {
         id: decodeTimer
 
-        interval: 36
+        interval: 48
         repeat: true
         running: false
         onTriggered: {

@@ -35,11 +35,6 @@ ShellRoot {
                 screenName: modelData.name
                 targetScreen: modelData
             }
-
-            SettingsPopout {
-                screenName: modelData.name
-                targetScreen: modelData
-            }
         }
     }
 
@@ -113,7 +108,7 @@ ShellRoot {
         target: "settings"
 
         function toggle(): void {
-            BarModeService.toggle("settings", OsdService.focusedScreenName);
+            BarModeService.toggleSettings(OsdService.focusedScreenName);
         }
     }
 

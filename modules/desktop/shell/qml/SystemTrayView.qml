@@ -13,7 +13,7 @@ Item {
     property bool darkInk: false
     property bool revealActive: true
     property int revealBaseDelay: 0
-    property int revealStepDelay: 32
+    property int revealStepDelay: 55
 
     readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
@@ -82,11 +82,10 @@ Item {
                     anchors.fill: parent
                     active: root.revealActive
                     startDelay: root.revealBaseDelay + trayItem.revIndex * root.revealStepDelay
-                    duration: 80
+                    duration: 140
                     seed: trayItem.index + 11
                     glyphColor: root.foregroundColor
                     glyphPixelSize: 12
-                    glyphPool: "◈◇⬡■▲✦#%"
 
                     IconImage {
                         id: icon
@@ -102,7 +101,7 @@ Item {
                         layer.enabled: true
                         layer.effect: MultiEffect {
                             saturation: -1
-                            brightness: root.darkInk ? -0.78 : 0.0
+                            brightness: root.darkInk ? -0.86 : 0.0
                             contrast: root.darkInk ? 0.2 : 0.0
                             colorization: root.darkInk ? 0.0 : 1.0
                             colorizationColor: root.foregroundColor
