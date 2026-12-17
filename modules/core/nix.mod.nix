@@ -71,7 +71,7 @@
       nix.gc.dates = "weekly";
 
       environment.systemPackages = [
-        pkgs.nh
+        pkgs.dix
         pkgs.nix-output-monitor
       ];
     };
@@ -95,7 +95,7 @@
       nix.daemonProcessType = "Background";
 
       home-manager.users.${config.primaryUser}.home.packages = [
-        pkgs.nh
+        pkgs.dix
         pkgs.nix-output-monitor
       ];
     };
