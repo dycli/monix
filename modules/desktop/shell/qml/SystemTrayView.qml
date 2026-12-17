@@ -9,7 +9,9 @@ import Quickshell.Widgets
 Item {
     id: root
 
-    readonly property real itemSize: 16
+    property color foregroundColor: Style.foregroundColor
+
+    readonly property real itemSize: 15
     readonly property real itemGap: Style.barItemGap
 
     implicitWidth: trayRow.implicitWidth
@@ -83,13 +85,13 @@ Item {
                     layer.effect: MultiEffect {
                         saturation: -1
                         colorization: 1
-                        colorizationColor: Style.foregroundColor
+                        colorizationColor: root.foregroundColor
                     }
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    color: Style.foregroundColor
+                    color: root.foregroundColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.smallFontSize

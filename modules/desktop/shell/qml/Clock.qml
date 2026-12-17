@@ -8,8 +8,9 @@ Text {
 
     property string format: "HH:mm"
     property int fontPixelSize: Style.textFontSize
+    property color foregroundColor: Style.foregroundColor
 
-    color: Style.foregroundColor
+    color: root.foregroundColor
     font {
         family: Style.fontFamily
         pixelSize: root.fontPixelSize

@@ -249,6 +249,21 @@
           "Open floating terminal"
           { }
         )
+        (mkBind "SUPER + Super_L"
+          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call hud toggle")''
+          "Toggle status HUD"
+          { release = true; }
+        )
+        (mkBind "SUPER + Super_R"
+          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call hud toggle")''
+          "Toggle status HUD"
+          { release = true; }
+        )
+        (mkBind "SUPER + SEMICOLON"
+          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call settings toggle")''
+          "Open settings"
+          { }
+        )
         (mkBind "SUPER + BACKSPACE"
           ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call session toggle")''
           "Power menu"
@@ -414,7 +429,7 @@
 
         (mkBind "SUPER + SHIFT + V"
           ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call clipboard toggle")''
-          "Edit menu and clipboard history"
+          "Clipboard history"
           { }
         )
 

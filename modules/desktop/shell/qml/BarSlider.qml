@@ -14,6 +14,8 @@ Item {
     property bool available: true
     property bool iconAvailable: available
     property bool iconLeftAligned: false
+    property color foregroundColor: Style.foregroundColor
+    property color trackColor: Style.inactiveWorkspaceColor
 
     implicitWidth: 82
     implicitHeight: 24
@@ -32,7 +34,7 @@ Item {
             id: iconItem
 
             anchors.fill: parent
-            color: Style.foregroundColor
+            color: root.foregroundColor
             font {
                 family: Style.fontFamily
                 pixelSize: Style.iconFontSize
@@ -72,13 +74,13 @@ Item {
                 verticalCenter: parent.verticalCenter
             }
             height: 2
-            color: Style.inactiveWorkspaceColor
+            color: root.trackColor
             opacity: 0.45
 
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, root.value))
                 height: parent.height
-                color: Style.foregroundColor
+                color: root.foregroundColor
             }
         }
 
@@ -90,7 +92,7 @@ Item {
             width: 7
             height: 7
             radius: width / 2
-            color: Style.foregroundColor
+            color: root.foregroundColor
         }
 
         MouseArea {

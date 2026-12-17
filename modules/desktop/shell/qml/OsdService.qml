@@ -45,9 +45,4 @@ QtObject {
         BrightnessState.setLevel(BrightnessState.level - 0.01);
         flash("brightness");
     }
-
-    function showPowerProfile(): void {
-        flash("profile");
-    }
-
 }

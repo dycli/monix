@@ -82,7 +82,7 @@ QtObject {
     function paste(entryId: string): void {
         if (!/^\d+$/.test(entryId) || decodeProcess.running)
             return;
-        BarModeService.closeIf("edit");
+        BarModeService.closeIf("clipboard");
         decodeProcess.command = root.useChute
             ? ["chute", "copy", entryId]
             : [
@@ -96,7 +96,7 @@ QtObject {
     function pasteText(text: string): void {
         if (!text || textProcess.running)
             return;
-        BarModeService.closeIf("edit");
+        BarModeService.closeIf("clipboard");
         textProcess.command = [
             "sh", "-c",
             "printf '%s' \"$1\" | wl-copy",
