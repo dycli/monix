@@ -40,9 +40,9 @@ Variants {
             return wins.length > 0;
         }
 
-        readonly property color fgColor: onTitlebar
+        property color fgColor: onTitlebar
             ? Style.titlebarForegroundColor : Style.foregroundColor
-        readonly property color mutedColor: onTitlebar
+        property color mutedColor: onTitlebar
             ? Style.titlebarMutedColor : Style.inactiveWorkspaceColor
         readonly property color dangerColor: onTitlebar
             ? Style.titlebarLowBatteryColor : Style.lowBatteryColor
