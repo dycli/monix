@@ -57,15 +57,10 @@
           XDG_DATA_DIRS = "/etc/profiles/per-user/${config.primaryUser}/share:/run/current-system/sw/share";
           KESTREL_ALLOW_SLEEP = if config.kestrel.allowSleep then "true" else "false";
           KESTREL_CLIPBOARD_BACKEND = if chuteEnabled then "chute" else "cliphist";
-          KESTREL_COLOR_PICKER = getExe pkgs.hyprpicker;
           KESTREL_IDLE_LOCK_ENABLED = boolToString config.kestrel.idle.lockEnabled;
           KESTREL_IDLE_LOCK_MINUTES = toString config.kestrel.idle.lockMinutes;
           KESTREL_IDLE_DISPLAY_OFF_ENABLED = boolToString config.kestrel.idle.displayOffEnabled;
           KESTREL_IDLE_DISPLAY_OFF_MINUTES = toString config.kestrel.idle.displayOffMinutes;
-          KESTREL_MICROFETCH = getExe pkgs.microfetch;
-          KESTREL_SCREENSHOT = getExe pkgs.hyprshot;
-          HYPRSHOT_DIR = "/home/${config.primaryUser}/box/pix/shots";
-          KESTREL_SYSTEM_MONITOR = getExe pkgs.btop;
           KESTREL_TERMINAL = getExe pkgs.ghostty;
         }
         // optionalAttrs chuteEnabled {

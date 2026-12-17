@@ -5,19 +5,38 @@ import QtQuick
 QtObject {
     readonly property string fontFamily: "ComicCodeLigatures Nerd Font"
     readonly property int fontWeight: 500
+
+    // Light ink (on dark popout glass, fullscreen windows, or dark desktop sky).
     readonly property color foregroundColor: "#ffffff"
     readonly property color inactiveWorkspaceColor: "#c5c9d0"
     readonly property color lowBatteryColor: "#ff453a"
+
+    // Dark ink (directly on the 25px Mac OS 9 Platinum hyprbars titlebar).
+    readonly property color titlebarForegroundColor: "#222222"
+    readonly property color titlebarMutedColor: "#6e6e6e"
+    readonly property color titlebarLowBatteryColor: "#c92a2a"
+    readonly property color titlebarContrastColor: "#e5e5e5"
+
     readonly property color panelColor: "#151515"
     readonly property color panelBorderColor: "#343434"
     readonly property color panelMutedColor: "#a9adb4"
-    readonly property int popupRadius: 8
-    readonly property int popupGap: 4
-    readonly property int barHeight: 28
+    readonly property color popupSurfaceColor: "#b8151515"
+    readonly property color popupBorderColor: "#26ffffff"
+
+    readonly property int popupRadius: 10
+    readonly property int popupGap: 6
+    // Matches plugins.mod.nix hyprbars.bar_height = 25 so the transparent HUD
+    // nests directly inside the window titlebar without reserving screen height.
+    readonly property int hudHeight: 25
+    readonly property int barHeight: hudHeight
+    readonly property int hudRightMargin: 10
+    readonly property int popoutTopMargin: hudHeight + popupGap
+    readonly property int popoutRightMargin: 10
+
     readonly property int iconFontSize: 14
     readonly property int smallFontSize: 10
     readonly property int textFontSize: 10
     readonly property int panelFontSize: 12
     readonly property int panelTitleFontSize: 15
-    readonly property int barItemGap: 16
+    readonly property int barItemGap: 14
 }

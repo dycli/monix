@@ -5,60 +5,82 @@ import QtQuick
 QtObject {
     id: root
 
-    // Active panel or inline bar mode:
-    // "", "session", "system", "find", "edit", "view", "tools", "settings", "clock".
+    // Active top-right surface:
+    // "", "hud", "find", "session", "clipboard", "settings".
     property string activeMode: ""
     property string screenName: ""
-    property bool wantsKeyboard: false
-    // Active secondary flyout for panels that host submenus:
-    // "edit": "clipboard" | "emoji" | ""; "view": "layout" | "".
-    property string subMode: ""
     property string settingsSection: "network"
 
+    // Transient hardware-key OSD flashed in the same top-right HUD slot:
+    // "", "volume", "microphone", "brightness".
     property string transientMode: ""
     property string transientScreenName: ""
     property bool transientVisible: false
     property int transientGeneration: 0
 
-    readonly property var menuBarModes: ["system", "find", "edit", "view", "tools"]
-    readonly property bool barModeActive: activeMode === "session"
+    property bool hudHovered: false
+    property bool osdHovered: false
 
-    property Timer transientTimer: Timer {
-        interval: 1300
-        onTriggered: root.hideTransient()
-    }
-
-    property Timer transientClearTimer: Timer {
-        interval: 190
+    property Timer hudTimer: Timer {
+        interval: 4000
         onTriggered: {
-            root.transientMode = "";
-            root.transientScreenName = "";
+            if (!root.hudHovered && root.activeMode === "hud")
+                root.close();
         }
     }
 
-    function open(mode: string, targetScreen: string, keyboard: bool): void {
-        if (mode === "session")
-            closeTransient();
-        activeMode = mode;
-        screenName = targetScreen;
-        wantsKeyboard = keyboard || false;
-        subMode = "";
+    property Timer transientTimer: Timer {
+        interval: 1500
+        onTriggered: {
+            if (!root.osdHovered)
+                root.hideTransient();
+        }
     }
 
-    function toggle(mode: string, targetScreen: string, keyboard: bool): void {
+    property Timer transientClearTimer: Timer {
+        interval: 220
+        onTriggered: {
+            if (!root.transientVisible) {
+                root.transientMode = "";
+                root.transientScreenName = "";
+            }
+        }
+    }
+
+    function open(mode: string, targetScreen: string): void {
+        if (!targetScreen || targetScreen.length === 0)
+            return;
+        if (mode !== "hud")
+            hudTimer.stop();
+        closeTransient();
+        activeMode = mode;
+        screenName = targetScreen;
+        if (mode === "hud") {
+            hudTimer.interval = 4000;
+            hudTimer.restart();
+        }
+    }
+
+    function toggle(mode: string, targetScreen: string): void {
         if (activeMode === mode && screenName === targetScreen)
             close();
         else
-            open(mode, targetScreen, keyboard);
+            open(mode, targetScreen);
+    }
+
+    function toggleHud(targetScreen: string): void {
+        toggle("hud", targetScreen);
+    }
+
+    function showHud(targetScreen: string): void {
+        open("hud", targetScreen);
     }
 
     function close(): void {
-        if (barModeActive)
-            closeTransient();
+        hudTimer.stop();
         activeMode = "";
         screenName = "";
-        wantsKeyboard = false;
-        subMode = "";
+        hudHovered = false;
     }
 
     function closeIf(mode: string): void {
@@ -70,52 +92,41 @@ QtObject {
         return activeMode === mode && screenName === targetScreen;
     }
 
-    function isMenuBarOpen(targetScreen: string): bool {
-        return screenName === targetScreen && menuBarModes.indexOf(activeMode) >= 0;
-    }
-
-    // True when an inline bar mode (currently "session") owns the right rail.
-    function isActive(targetScreen: string): bool {
-        return barModeActive && screenName === targetScreen;
-    }
-
-    function openSettingsSection(targetScreen: string, targetSection: string): void {
-        settingsSection = targetSection;
-        open("settings", targetScreen, false);
-    }
-
-    function toggleSubMode(mode: string, sub: string, targetScreen: string): void {
-        if (activeMode === mode && screenName === targetScreen && subMode === sub) {
-            close();
+    function setHudHovered(hovered: bool): void {
+        hudHovered = hovered;
+        if (activeMode !== "hud")
             return;
+        if (hovered) {
+            hudTimer.stop();
+        } else {
+            hudTimer.interval = 1200;
+            hudTimer.restart();
         }
-        open(mode, targetScreen, false);
-        subMode = sub;
     }
 
-    function showSubMode(mode: string, sub: string, targetScreen: string): void {
-        if (activeMode === mode && screenName === targetScreen)
-            subMode = sub;
-    }
-
-    function hideSubMode(mode: string): void {
-        if (activeMode === mode)
-            subMode = "";
-    }
-
-    function isSubModeOpen(mode: string, sub: string, targetScreen: string): bool {
-        return activeMode === mode && screenName === targetScreen && subMode === sub;
+    function setOsdHovered(hovered: bool): void {
+        osdHovered = hovered;
+        if (!transientVisible)
+            return;
+        if (hovered) {
+            transientTimer.stop();
+        } else {
+            transientTimer.restart();
+        }
     }
 
     function flash(mode: string, targetScreen: string): void {
-        if (barModeActive)
+        if (!targetScreen || targetScreen.length === 0)
             return;
+        if (activeMode === "hud")
+            close();
         transientMode = mode;
         transientScreenName = targetScreen;
         transientVisible = true;
         transientGeneration++;
         transientClearTimer.stop();
-        transientTimer.restart();
+        if (!osdHovered)
+            transientTimer.restart();
     }
 
     function hideTransient(): void {
@@ -130,6 +141,7 @@ QtObject {
         transientVisible = false;
         transientMode = "";
         transientScreenName = "";
+        osdHovered = false;
     }
 
     function transientFor(targetScreen: string): string {

@@ -8,14 +8,15 @@ import Quickshell.Wayland
 PanelWindow {
     id: root
 
-    required property Item anchorItem
     required property string screenName
+    required property var targetScreen
 
-    readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
-    readonly property real screenHeight: anchorWindow && anchorWindow.screen
-        ? anchorWindow.screen.height : 692
+    readonly property bool shown: BarModeService.isOpen("settings", screenName)
+    property real anim: shown ? 1 : 0
+
+    readonly property real screenHeight: targetScreen ? targetScreen.height : 692
     readonly property real maximumHeight: Math.max(320,
-        screenHeight - Style.barHeight - Style.popupGap)
+        screenHeight - Style.popoutTopMargin - Style.popupGap)
     readonly property var sections: {
         const available = [];
         if (NetworkState.available
@@ -40,44 +41,58 @@ PanelWindow {
     color: "transparent"
     implicitWidth: 512
     implicitHeight: Math.min(680, maximumHeight)
-    screen: anchorWindow ? anchorWindow.screen : null
-    visible: BarModeService.isOpen("settings", screenName)
+    screen: targetScreen
+    visible: shown || anim > 0.001
 
     anchors {
         top: true
         right: true
     }
-    margins.top: Style.popupGap
-    margins.right: 4
+    margins.top: Style.popoutTopMargin
+    margins.right: Style.popoutRightMargin
     exclusiveZone: 0
 
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "kestrel:popout"
-    WlrLayershell.keyboardFocus: root.visible
+    WlrLayershell.keyboardFocus: root.shown
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    onVisibleChanged: {
-        if (visible)
+    Behavior on anim {
+        NumberAnimation {
+            duration: root.shown ? 200 : 140
+            easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
+        }
+    }
+
+    onShownChanged: {
+        if (shown)
             ensureSection();
-        else if (BarModeService.isOpen("settings", screenName))
-            BarModeService.closeIf("settings");
     }
 
     onSectionsChanged: ensureSection()
 
     Shortcut {
-        enabled: root.visible
+        enabled: root.shown
         sequence: "Escape"
         onActivated: BarModeService.closeIf("settings")
     }
 
     HyprlandFocusGrab {
-        active: root.visible
-        windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
+        active: root.shown
+        windows: [root]
         onCleared: BarModeService.closeIf("settings")
     }
 
-    PopupSurface {
+    Item {
+        anchors.fill: parent
+        opacity: root.anim
+        scale: 0.97 + 0.03 * root.anim
+        transformOrigin: Item.TopRight
+        transform: Translate {
+            y: (1 - root.anim) * -8
+        }
+
+        PopupSurface {
         Item {
             anchors {
                 fill: parent
@@ -219,6 +234,7 @@ PanelWindow {
                 }
             }
         }
+        }
     }
 
     Component {
@@ -226,7 +242,7 @@ PanelWindow {
 
         SettingsNetworkSection {
             width: pageLoader.width
-            panelVisible: root.visible && BarModeService.settingsSection === "network"
+            panelVisible: root.shown && BarModeService.settingsSection === "network"
         }
     }
 
@@ -235,7 +251,7 @@ PanelWindow {
 
         SettingsBluetoothSection {
             width: pageLoader.width
-            panelVisible: root.visible && BarModeService.settingsSection === "bluetooth"
+            panelVisible: root.shown && BarModeService.settingsSection === "bluetooth"
         }
     }
 
@@ -252,7 +268,7 @@ PanelWindow {
 
         SettingsDisplaySection {
             width: pageLoader.width
-            panelVisible: root.visible && BarModeService.settingsSection === "display"
+            panelVisible: root.shown && BarModeService.settingsSection === "display"
         }
     }
 

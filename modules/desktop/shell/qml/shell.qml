@@ -13,8 +13,53 @@ ShellRoot {
         PowerSettingsState.applyAutomaticProfile();
     }
 
-    Bar {}
+    HudBar {}
+
+    Variants {
+        model: Quickshell.screens
+
+        delegate: Scope {
+            required property var modelData
+
+            FindPopout {
+                screenName: modelData.name
+                targetScreen: modelData
+            }
+
+            PowerPopout {
+                screenName: modelData.name
+                targetScreen: modelData
+            }
+
+            ClipboardPopout {
+                screenName: modelData.name
+                targetScreen: modelData
+            }
+
+            SettingsPopout {
+                screenName: modelData.name
+                targetScreen: modelData
+            }
+        }
+    }
+
     ParasailOverlay {}
+
+    IpcHandler {
+        target: "hud"
+
+        function toggle(): void {
+            BarModeService.toggleHud(OsdService.focusedScreenName);
+        }
+
+        function show(): void {
+            BarModeService.showHud(OsdService.focusedScreenName);
+        }
+
+        function hide(): void {
+            BarModeService.closeIf("hud");
+        }
+    }
 
     IpcHandler {
         target: "power"
@@ -43,7 +88,7 @@ ShellRoot {
         target: "launcher"
 
         function toggle(): void {
-            BarModeService.toggle("find", OsdService.focusedScreenName, false);
+            BarModeService.toggle("find", OsdService.focusedScreenName);
         }
     }
 
@@ -51,7 +96,7 @@ ShellRoot {
         target: "session"
 
         function toggle(): void {
-            BarModeService.toggle("session", OsdService.focusedScreenName, true);
+            BarModeService.toggle("session", OsdService.focusedScreenName);
         }
     }
 
@@ -59,7 +104,15 @@ ShellRoot {
         target: "clipboard"
 
         function toggle(): void {
-            BarModeService.toggleSubMode("edit", "clipboard", OsdService.focusedScreenName);
+            BarModeService.toggle("clipboard", OsdService.focusedScreenName);
+        }
+    }
+
+    IpcHandler {
+        target: "settings"
+
+        function toggle(): void {
+            BarModeService.toggle("settings", OsdService.focusedScreenName);
         }
     }
 

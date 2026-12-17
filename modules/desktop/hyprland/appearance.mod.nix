@@ -93,12 +93,6 @@
 
         layer_rule = [
           {
-            match.namespace = "^(kestrel:bar)$";
-            blur = true;
-            blur_popups = true;
-            ignore_alpha = 0;
-          }
-          {
             match.namespace = "^(kestrel:popout)$";
             blur = true;
             ignore_alpha = 0;

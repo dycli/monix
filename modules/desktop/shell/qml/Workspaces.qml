@@ -7,6 +7,8 @@ Row {
     id: root
 
     required property string screenName
+    property color foregroundColor: Style.foregroundColor
+    property color inactiveColor: Style.inactiveWorkspaceColor
 
     spacing: 0
 
@@ -61,7 +63,7 @@ Row {
                 radius: width / 2
                 color: "transparent"
                 border {
-                    color: Style.foregroundColor
+                    color: root.foregroundColor
                     width: 1
                 }
                 opacity: 1
@@ -101,7 +103,7 @@ Row {
 
                     context.reset();
                     context.fillStyle = workspace.active
-                        ? Style.foregroundColor : Style.inactiveWorkspaceColor;
+                        ? root.foregroundColor : root.inactiveColor;
                     context.beginPath();
 
                     if (workspace.workspaceId === 1) {
@@ -151,6 +153,12 @@ Row {
             }
 
             onActiveChanged: workspaceShape.requestPaint()
+
+            Connections {
+                target: root
+                function onForegroundColorChanged(): void { workspaceShape.requestPaint(); }
+                function onInactiveColorChanged(): void { workspaceShape.requestPaint(); }
+            }
 
             MouseArea {
                 anchors.fill: parent

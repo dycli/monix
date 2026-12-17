@@ -1,0 +1,313 @@
+pragma ComponentBehavior: Bound
+
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Wayland
+import QtQuick
+
+// Barless top-right status & hardware-OSD overlay.
+// Reserves zero screen height (exclusiveZone: 0) and draws no background box,
+// nesting cleanly inside the 25px Platinum hyprbars titlebar when popped out.
+Variants {
+    model: Quickshell.screens
+
+    delegate: PanelWindow {
+        id: window
+
+        required property var modelData
+
+        readonly property string screenName: modelData.name
+        readonly property bool hudOpen: BarModeService.isOpen("hud", screenName)
+        readonly property string transientMode: BarModeService.transientFor(screenName)
+        readonly property bool transientVisible: BarModeService.transientVisibleFor(screenName)
+        readonly property bool osdOpen: !hudOpen && transientVisible && transientMode !== ""
+        readonly property bool shown: hudOpen || osdOpen
+
+        // Remember which content was last active so the close animation keeps
+        // the right items visible while gliding out.
+        property string visualKind: ""
+        property real anim: shown ? 1 : 0
+
+        readonly property var activeMonitor: {
+            const monitors = Hyprland.monitors?.values || [];
+            return monitors.find(candidate => candidate.name === screenName) || null;
+        }
+        readonly property var activeWorkspace: activeMonitor?.activeWorkspace || null
+        readonly property bool onTitlebar: {
+            if (!activeWorkspace || activeWorkspace.hasFullscreen)
+                return false;
+            const wins = activeWorkspace.toplevels?.values || [];
+            return wins.length > 0;
+        }
+
+        readonly property color fgColor: onTitlebar
+            ? Style.titlebarForegroundColor : Style.foregroundColor
+        readonly property color mutedColor: onTitlebar
+            ? Style.titlebarMutedColor : Style.inactiveWorkspaceColor
+        readonly property color dangerColor: onTitlebar
+            ? Style.titlebarLowBatteryColor : Style.lowBatteryColor
+        readonly property color contrastColor: onTitlebar
+            ? Style.titlebarContrastColor : Style.panelColor
+        readonly property bool lowBattery: PowerService.hasBattery
+            && PowerService.percentage <= 15 && !PowerService.charging
+
+        readonly property real contentWidth: visualKind === "osd"
+            ? osdRow.implicitWidth : hudRow.implicitWidth
+
+        screen: modelData
+        color: "transparent"
+        implicitHeight: Style.hudHeight
+        implicitWidth: Math.max(1, Math.ceil(contentWidth) + 16)
+        exclusiveZone: 0
+        visible: shown || anim > 0.001
+
+        anchors {
+            top: true
+            right: true
+        }
+        margins {
+            top: 0
+            right: Style.hudRightMargin
+        }
+
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "kestrel:hud"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        onHudOpenChanged: {
+            if (hudOpen)
+                visualKind = "hud";
+        }
+        onOsdOpenChanged: {
+            if (osdOpen)
+                visualKind = "osd";
+        }
+        onVisibleChanged: {
+            if (!visible && !shown)
+                visualKind = "";
+        }
+
+        Behavior on anim {
+            NumberAnimation {
+                duration: window.shown ? 220 : 150
+                easing.type: window.shown ? Easing.OutCubic : Easing.InCubic
+            }
+        }
+
+        Behavior on fgColor {
+            ColorAnimation { duration: 140 }
+        }
+        Behavior on mutedColor {
+            ColorAnimation { duration: 140 }
+        }
+
+        HoverHandler {
+            id: hudHover
+
+            onHoveredChanged: {
+                if (window.hudOpen)
+                    BarModeService.setHudHovered(hovered);
+                else if (window.osdOpen)
+                    BarModeService.setOsdHovered(hovered);
+            }
+        }
+
+        Item {
+            id: container
+
+            anchors.fill: parent
+            opacity: window.anim
+            transform: Translate {
+                x: (1 - window.anim) * 14
+                y: (1 - window.anim) * -4
+            }
+
+            // Full Super-tap HUD: Music + Systray | Workspaces | Battery + Time
+            Row {
+                id: hudRow
+
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                height: Style.hudHeight
+                spacing: 12
+                visible: window.visualKind === "hud"
+
+                MediaBar {
+                    id: media
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    foregroundColor: window.fgColor
+                    visible: MediaState.available && width > 0
+                }
+
+                SystemTrayView {
+                    id: tray
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    foregroundColor: window.fgColor
+                }
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 10
+                    color: window.fgColor
+                    opacity: 0.22
+                    visible: media.visible || tray.visible
+                }
+
+                Workspaces {
+                    id: workspaces
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    screenName: window.screenName
+                    foregroundColor: window.fgColor
+                    inactiveColor: window.mutedColor
+                }
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 10
+                    color: window.fgColor
+                    opacity: 0.22
+                }
+
+                Row {
+                    id: batteryGroup
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    visible: PowerService.hasBattery
+
+                    BatteryIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        percentage: PowerService.percentage
+                        charging: PowerService.charging
+                        full: PowerService.full
+                        color: window.lowBattery ? window.dangerColor : window.fgColor
+                        contrastColor: window.contrastColor
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: window.lowBattery ? window.dangerColor : window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: PowerService.percentage + "%"
+                    }
+                }
+
+                Clock {
+                    anchors.verticalCenter: parent.verticalCenter
+                    foregroundColor: window.fgColor
+                    fontPixelSize: Style.textFontSize
+                    format: "ddd MMM d  h:mm AP"
+                    onClicked: BarModeService.closeIf("hud")
+                }
+            }
+
+            // Hardware key OSD in the exact same top-right titlebar spot
+            Row {
+                id: osdRow
+
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                height: Style.hudHeight
+                spacing: 8
+                visible: window.visualKind === "osd"
+
+                BarSlider {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.transientMode === "volume"
+                    available: AudioState.available
+                    icon: AudioState.icon
+                    iconLeftAligned: true
+                    value: AudioState.volume / 100
+                    foregroundColor: window.fgColor
+                    trackColor: window.mutedColor
+                    onIconActivated: AudioState.toggleMute()
+                    onMoved: value => AudioState.setVolume(value)
+                    onSecondaryActivated: AudioState.toggleMute()
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.transientMode === "volume"
+                    color: window.fgColor
+                    font {
+                        family: Style.fontFamily
+                        pixelSize: Style.textFontSize
+                        weight: Style.fontWeight
+                    }
+                    renderType: Text.NativeRendering
+                    text: AudioState.muted ? "Muted" : AudioState.volume + "%"
+                }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    visible: window.transientMode === "microphone"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.iconFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: AudioState.sourceIcon
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: AudioState.sourceMuted ? "Mic muted" : "Mic live"
+                    }
+                }
+
+                BarSlider {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.transientMode === "brightness"
+                    available: BrightnessState.available
+                    icon: BrightnessState.internalAvailable ? "󰌢" : "󰍹"
+                    iconAvailable: true
+                    iconLeftAligned: true
+                    value: BrightnessState.level
+                    foregroundColor: window.fgColor
+                    trackColor: window.mutedColor
+                    onMoved: value => BrightnessState.setLevel(value)
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.transientMode === "brightness"
+                    color: window.fgColor
+                    font {
+                        family: Style.fontFamily
+                        pixelSize: Style.textFontSize
+                        weight: Style.fontWeight
+                    }
+                    renderType: Text.NativeRendering
+                    text: Math.round(BrightnessState.level * 100) + "%"
+                }
+            }
+        }
+    }
+}

@@ -9,6 +9,7 @@ Item {
     property bool charging: false
     property bool full: false
     property color color: Style.foregroundColor
+    property color contrastColor: Style.panelColor
 
     implicitWidth: 21
     implicitHeight: 12
@@ -60,7 +61,7 @@ Item {
 
         Text {
             anchors.fill: parent
-            color: Style.panelColor
+            color: root.contrastColor
             font {
                 family: Style.fontFamily
                 pixelSize: 8

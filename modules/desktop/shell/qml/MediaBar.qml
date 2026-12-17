@@ -5,6 +5,8 @@ import QtQuick
 Item {
     id: root
 
+    property color foregroundColor: Style.foregroundColor
+
     implicitWidth: controls.implicitWidth
     implicitHeight: 24
     width: implicitWidth
@@ -54,7 +56,7 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
-                    color: Style.foregroundColor
+                    color: root.foregroundColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.iconFontSize
