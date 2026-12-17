@@ -964,11 +964,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797472038,
-        "narHash": "sha256-ut6XThEsmwFkrUlbgYKJUKZ8e8c8rJpd/JxkNO/d9aM=",
+        "lastModified": 1797472773,
+        "narHash": "sha256-K1USeB0o0ro0vPsw8s7o9kvA1gPezfmvus5kgdDLPGY=",
         "ref": "main",
-        "rev": "3a913db295f7936eecc6e1b4e7c9d46d6785ece2",
-        "revCount": 2,
+        "rev": "e9273db0c6ed8ea0af2eedf5dcdccab948ee51c5",
+        "revCount": 3,
         "type": "git",
         "url": "https://github.com/dycli/parasail"
       },
