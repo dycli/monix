@@ -40,11 +40,13 @@
           pkgs.brightnessctl
           (if chuteEnabled then config.services.chute.package else pkgs.cliphist)
           pkgs.ddcutil
+          pkgs.fd
           config.programs.hyprland.package
           pkgs.quickshell
           pkgs.uwsm
           pkgs.wl-clipboard
           pkgs.wtype
+          pkgs.xdg-utils
           config.system.path
           config.home-manager.users.${config.primaryUser}.home.path
         ]

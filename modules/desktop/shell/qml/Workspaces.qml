@@ -12,7 +12,7 @@ Row {
     property bool revealActive: true
     property int revealTrigger: 0
     property int revealBaseDelay: 0
-    property int revealStepDelay: 32
+    property int revealStepDelay: 55
 
     spacing: 0
 
@@ -65,11 +65,10 @@ Row {
                 active: root.revealActive
                 trigger: root.revealTrigger
                 startDelay: root.revealBaseDelay + workspace.revIndex * root.revealStepDelay
-                duration: 80
+                duration: 140
                 seed: workspace.workspaceId
                 glyphColor: workspace.active ? root.foregroundColor : root.inactiveColor
-                glyphPixelSize: 13
-                glyphPool: "▲▼◆◇⬡⬢●■★✦"
+                glyphPixelSize: 12
 
                 Rectangle {
                     id: attentionHalo

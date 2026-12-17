@@ -67,6 +67,25 @@ Variants {
         readonly property bool lowBattery: PowerService.hasBattery
             && PowerService.percentage <= 15 && !PowerService.charging
 
+        readonly property bool hasNetwork: NetworkState.available
+            && (NetworkState.wiredDevice !== null || NetworkState.wifiDevice !== null)
+        readonly property string networkIcon: {
+            if (NetworkState.wiredConnected)
+                return "󰈀";
+            if (NetworkState.wifiDevice !== null)
+                return NetworkState.wifiEnabled ? "󰖩" : "󰖪";
+            return "󰈂";
+        }
+        readonly property bool hasBtConnected: BluetoothState.connected
+        readonly property string btBatteryText: {
+            const dev = BluetoothState.connectedDevice;
+            if (!dev || !dev.batteryAvailable)
+                return "";
+            return Math.round(dev.battery * 100) + "%";
+        }
+        readonly property int rightStatusExtraDelay: (PowerService.hasBattery ? 70 : 0)
+            + (hasNetwork ? 40 : 0) + (hasBtConnected ? 55 : 0)
+
         readonly property real mainContentWidth: visualKind === "osd"
             ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
         readonly property real idleLead: pinnedIdle ? (16 + (mainContentWidth > 0 ? 12 : 0)) : 0
@@ -194,7 +213,7 @@ Variants {
                     anchors.verticalCenter: parent.verticalCenter
                     foregroundColor: window.fgColor
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 260 : 220
+                    revealBaseDelay: 390 + window.rightStatusExtraDelay
                     visible: MediaState.available && width > 0
                 }
 
@@ -205,7 +224,7 @@ Variants {
                     foregroundColor: window.fgColor
                     darkInk: window.onTitlebar
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 210 : 170
+                    revealBaseDelay: 300 + window.rightStatusExtraDelay
                 }
 
                 Rectangle {
@@ -225,7 +244,7 @@ Variants {
                     foregroundColor: window.fgColor
                     inactiveColor: window.mutedColor
                     revealActive: window.hudOpen
-                    revealBaseDelay: PowerService.hasBattery ? 140 : 100
+                    revealBaseDelay: 170 + window.rightStatusExtraDelay
                 }
 
                 Rectangle {
@@ -234,6 +253,92 @@ Variants {
                     height: 10
                     color: window.fgColor
                     opacity: 0.22
+                }
+
+                // Bluetooth (icon + device battery % only when connected)
+                Row {
+                    id: bluetoothGroup
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    visible: window.hasBtConnected
+
+                    GlyphReveal {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: Style.hudHeight
+                        active: window.hudOpen
+                        startDelay: 145 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                        duration: 140
+                        seed: 41
+                        glyphColor: window.fgColor
+
+                        Text {
+                            anchors.centerIn: parent
+                            color: window.fgColor
+                            font {
+                                family: Style.fontFamily
+                                pixelSize: Style.iconFontSize
+                                weight: Style.fontWeight
+                            }
+                            renderType: Text.NativeRendering
+                            text: BluetoothState.icon
+                        }
+                    }
+
+                    DecodeText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: window.btBatteryText.length > 0
+                        active: window.hudOpen && window.hasBtConnected
+                        startDelay: 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                        duration: 140
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        targetText: window.btBatteryText
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: BarModeService.openSettings("bluetooth", window.screenName)
+                    }
+                }
+
+                // Wi-Fi / Ethernet icon
+                GlyphReveal {
+                    id: networkIndicator
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 18
+                    height: Style.hudHeight
+                    visible: window.hasNetwork
+                    active: window.hudOpen
+                    startDelay: 125 + (PowerService.hasBattery ? 60 : 0)
+                    duration: 140
+                    seed: 47
+                    glyphColor: window.fgColor
+
+                    Text {
+                        anchors.centerIn: parent
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.iconFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: window.networkIcon
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: BarModeService.openSettings("network", window.screenName)
+                    }
                 }
 
                 Row {
@@ -248,8 +353,9 @@ Variants {
                         width: 21
                         height: 14
                         active: window.hudOpen
-                        startDelay: 100
-                        duration: 75
+                        startDelay: 190
+                        duration: 140
+                        seed: 31
                         glyphColor: window.lowBattery ? window.dangerColor : window.fgColor
 
                         BatteryIcon {
@@ -265,8 +371,8 @@ Variants {
                     DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
                         active: window.hudOpen
-                        duration: 85
-                        startDelay: 75
+                        duration: 150
+                        startDelay: 130
                         color: window.lowBattery ? window.dangerColor : window.fgColor
                         font {
                             family: Style.fontFamily

@@ -26,10 +26,22 @@ local function windows(workspace)
   return result
 end
 
+local function monitor_logical_size(monitor)
+  local s = monitor.mode
+  local scale = (monitor.scale and monitor.scale > 0) and monitor.scale or 1
+  local w = math.floor(s.width / scale + 0.5)
+  local h = math.floor(s.height / scale + 0.5)
+  if monitor.transform == 1 or monitor.transform == 3 or monitor.transform == 5 or monitor.transform == 7 then
+    w, h = h, w
+  end
+  return w, h
+end
+
 local function frames(monitor)
-  local r, p, s = monitor.reserved, monitor.position, monitor.mode
+  local r, p = monitor.reserved, monitor.position
+  local mw, mh = monitor_logical_size(monitor)
   local x, y = p.x + r.left + gap, p.y + r.top + gap
-  local w, h = s.width - r.left - r.right - 2 * gap, s.height - r.top - r.bottom - 2 * gap
+  local w, h = mw - r.left - r.right - 2 * gap, mh - r.top - r.bottom - 2 * gap
   local cw, ch = math.floor((w - gap) / 2), math.floor((h - gap) / 2)
   local right, bottom = x + cw + gap, y + ch + gap
   return {
@@ -83,9 +95,10 @@ end
 local function default_float(window, force_size)
   if not window or not window.monitor or window.hidden or window.pinned or is_popup(window) then return end
   local m = window.monitor
-  local r, p, s = m.reserved, m.position, m.mode
+  local r, p = m.reserved, m.position
+  local mw, mh = monitor_logical_size(m)
   local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
-  local uw, uh = s.width - r.left - r.right - 2 * gap, s.height - r.top - r.bottom - 2 * gap
+  local uw, uh = mw - r.left - r.right - 2 * gap, mh - r.top - r.bottom - 2 * gap
   local dw, dh = math.floor(uw * 0.55), math.floor(uh * 0.60)
   local w, h = dw, dh
   if not force_size and window.size.x > 0 and window.size.y > 0 then
@@ -96,6 +109,21 @@ local function default_float(window, force_size)
   local y = y0 + math.floor((uh - h) / 2)
   hl.dispatch(hl.dsp.window.resize({x = w, y = h, relative = false, window = window}))
   hl.dispatch(hl.dsp.window.move({x = x, y = y, relative = false, window = window}))
+end
+
+function floating_panes.toggle_float()
+  local win = hl.get_active_window()
+  if not win then return end
+  local was_float = win.floating
+  hl.dispatch(hl.dsp.window.float({ window = win }))
+  if not was_float then
+    was_floating[win.address] = true
+    if not (win.workspace and enabled[win.workspace.addressable_name]) then
+      default_float(win, true)
+    end
+  else
+    was_floating[win.address] = false
+  end
 end
 
 local function restore_from_full(window)

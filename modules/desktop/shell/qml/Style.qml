@@ -5,6 +5,8 @@ import QtQuick
 QtObject {
     readonly property string fontFamily: "ComicCodeLigatures Nerd Font"
     readonly property int fontWeight: 500
+    // Unified sci-fi glyph pool verified 100% native monospace in ComicCodeLigatures Nerd Font.
+    readonly property string scrambleGlyphs: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%&@+=?!*/\\<>[]{}~^|§¤¥£¢µ±×÷≠≈∞∑∏√∂∆ΩΣΨΛΦΞΠЖЙФЯБГДЗЛЦШЩЮ░▒▓■▲▼○●"
 
     // Light ink (on dark popout glass, fullscreen windows, or dark desktop sky).
     readonly property color foregroundColor: "#ffffff"

@@ -192,8 +192,8 @@ PanelWindow {
                                 verticalCenter: parent.verticalCenter
                             }
                             active: root.shown
-                            duration: 210
-                            startDelay: actionRow.index * 18
+                            duration: 300
+                            startDelay: actionRow.index * 32
                             color: Style.foregroundColor
                             font {
                                 family: Style.fontFamily
@@ -212,8 +212,8 @@ PanelWindow {
                                 verticalCenter: parent.verticalCenter
                             }
                             active: root.shown
-                            duration: 160
-                            startDelay: actionRow.index * 18 + 30
+                            duration: 220
+                            startDelay: actionRow.index * 32 + 40
                             color: Style.panelMutedColor
                             font {
                                 family: Style.fontFamily
