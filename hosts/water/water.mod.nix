@@ -738,6 +738,10 @@
             "--jinja"
             "--fit"
             "on"
+            # ROCm's hipMemGetInfo does not subtract Wayland/Hyprland DRM VRAM,
+            # so leave 3 GiB headroom to avoid spilling weights into PCIe GTT.
+            "--fit-target"
+            "3072"
             "--load-mode"
             "none"
             "--no-mmproj-offload"
