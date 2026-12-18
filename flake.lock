@@ -103,11 +103,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797448876,
-        "narHash": "sha256-Sk7hB8d+JjzyJqmNd5SoGh7SCVMWEFj5xn/Wcy/TlJc=",
+        "lastModified": 1797617420,
+        "narHash": "sha256-D7G1oBgxqm22IcMHd8VK8GY5Osv+RbUM/8qAGMun0d8=",
         "ref": "main",
-        "rev": "6de06d867107d10095e35b428af31497873bee09",
-        "revCount": 2,
+        "rev": "7bceb68b41dc81bc65318f2b91039d4bba5add7f",
+        "revCount": 3,
         "type": "git",
         "url": "https://github.com/dycli/chute"
       },
