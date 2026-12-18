@@ -106,14 +106,14 @@ Row {
                 Canvas {
                     id: workspaceShape
 
-                    width: 14
+                    width: 15
                     height: width
                     anchors.centerIn: parent
                     antialiasing: true
 
                     onPaint: {
                         const context = getContext("2d");
-                        const inset = 1;
+                        const inset = 1.5;
                         const center = width / 2;
                         const radius = center - inset;
 

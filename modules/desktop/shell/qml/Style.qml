@@ -27,12 +27,12 @@ QtObject {
 
     readonly property int popupRadius: 10
     readonly property int popupGap: 6
-    // Matches plugins.mod.nix hyprbars.bar_height = 25 and appearance.mod.nix
-    // border_size = 2 (under bar_precedence_over_border the 2px top border sits
-    // at y = 0..2 and the 25px hyprbars titlebar sits at y = 2..27).
-    readonly property int hudTopMargin: 2
+    // Visual grey titlebar spans y = 0..27 (border_size = 2 + bar_height = 25),
+    // whose exact vertical centerline is 13.5px; placing the 25px HUD at y = 1..26
+    // matches that 13.5px centerline exactly.
+    readonly property int hudTopMargin: 1
     readonly property int hudHeight: 25
-    readonly property int barHeight: hudTopMargin + hudHeight
+    readonly property int barHeight: 27
     readonly property int hudRightMargin: 10
     readonly property int popoutTopMargin: barHeight + popupGap
     readonly property int popoutRightMargin: 10
