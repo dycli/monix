@@ -5,27 +5,7 @@
 # plugin inside the running compositor, which is unreliable upstream; re-log in
 # rather than trusting the swap.
 { ... }:
-let
-  mkHyprbarsCirclesFont =
-    pkgs:
-    pkgs.runCommand "hyprbars-circles-font"
-      {
-        nativeBuildInputs = [
-          (pkgs.python3.withPackages (ps: [ ps.fonttools ]))
-        ];
-      }
-      ''
-        mkdir -p "$out/share/fonts/truetype"
-        python3 ${./build_hyprbars_circles.py} "$out/share/fonts/truetype/HyprbarsCircles.ttf"
-      '';
-in
 {
-  flake.nixosModules.hyprland =
-    { pkgs, ... }:
-    {
-      fonts.packages = [ (mkHyprbarsCirclesFont pkgs) ];
-    };
-
   flake.homeModules.hyprland =
     { pkgs, ... }:
     {
@@ -53,7 +33,8 @@ in
                   bar_height = 25,
                   bar_color = "rgb(cccccc)",
                   bar_title_enabled = false,
-                  bar_text_font = "HyprbarsCircles",
+                  bar_text_font = "ComicCodeLigatures Nerd Font",
+                  bar_button_padding = 7,
                   bar_precedence_over_border = true,
                   bar_buttons_alignment = "left",
                 },
@@ -73,29 +54,27 @@ in
             -- config `hyprctl dispatch` takes Lua expressions — legacy
             -- dispatcher syntax fails silently.
             --
-            -- Custom HyprbarsCircles glyphs (U+E001..E003) at size = 19 match
-            -- Quickshell's 12px geometric workspace indicators across 1x/1.5x/2x:
-            -- solid circle (close), thick open circle (maximize), thick open
-            -- circle with dead-centered inner circle (float).
+            -- size = 23 renders at round(23 * 0.62) = 14px in Hyprland's 72 DPI
+            -- text renderer, matching Quickshell's Style.iconFontSize (14px).
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
-              size = 19,
-              icon = "\238\128\129",
+              size = 23,
+              icon = "󰖭",
               action = "hyprctl dispatch 'hl.dsp.window.close()'",
             })
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
-              size = 19,
-              icon = "\238\128\130",
+              size = 23,
+              icon = "󰖯",
               action = [=[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized" })']=],
             })
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
-              size = 19,
-              icon = "\238\128\131",
+              size = 23,
+              icon = "󰖲",
               action = "hyprctl eval 'floating_panes.toggle_float()'",
             })
           end
