@@ -21,6 +21,16 @@ PanelWindow {
     readonly property real screenHeight: targetScreen ? targetScreen.height : 900
     readonly property int topOffset: Math.max(48, Math.round(screenHeight * 0.14))
     readonly property int maxPanelHeight: Math.max(380, Math.round(screenHeight - topOffset - 72))
+    readonly property int cardWidth: 580
+    readonly property int cardHeight: inSettings
+        ? Math.min(620, maxPanelHeight) : Math.min(460, maxPanelHeight)
+    property real dragOffsetX: 0
+    property real dragOffsetY: 0
+    property bool dragging: false
+    property real dragStartMouseX: 0
+    property real dragStartMouseY: 0
+    property real dragStartOffsetX: 0
+    property real dragStartOffsetY: 0
 
     readonly property string queryText: search.text.trim()
     readonly property bool searching: queryText.length > 0
@@ -201,16 +211,14 @@ PanelWindow {
     }
 
     color: "transparent"
-    implicitWidth: 580
-    implicitHeight: inSettings ? Math.min(620, maxPanelHeight) : Math.min(460, maxPanelHeight)
     screen: targetScreen
     visible: shown || anim > 0.001
 
     anchors {
         top: true
-    }
-    margins {
-        top: topOffset
+        bottom: true
+        left: true
+        right: true
     }
     exclusiveZone: 0
 
@@ -223,13 +231,6 @@ PanelWindow {
         NumberAnimation {
             duration: root.shown ? 45 : 70
             easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
-        }
-    }
-
-    Behavior on implicitHeight {
-        NumberAnimation {
-            duration: 150
-            easing.type: Easing.OutCubic
         }
     }
 
@@ -251,6 +252,7 @@ PanelWindow {
             if (!inSettings)
                 focusTimer.start();
         } else {
+            root.dragging = false;
             FileSearchService.clear();
         }
     }
@@ -275,11 +277,59 @@ PanelWindow {
         onActivated: root.handleEscape()
     }
 
-    Item {
+    // Clicking the transparent backdrop outside the card closes the launcher.
+    MouseArea {
         anchors.fill: parent
+        onPressed: BarModeService.closeIf("find")
+    }
+
+    Item {
+        id: card
+
+        readonly property real defaultX: Math.round((root.width - width) / 2)
+        readonly property real defaultY: root.topOffset
+
+        width: root.cardWidth
+        height: root.cardHeight
+        x: Math.max(12, Math.min(root.width - width - 12, defaultX + root.dragOffsetX))
+        y: Math.max(12, Math.min(root.height - height - 12, defaultY + root.dragOffsetY))
         opacity: root.anim
 
+        Behavior on height {
+            NumberAnimation {
+                duration: 150
+                easing.type: Easing.OutCubic
+            }
+        }
+
         PopupSurface {
+            // Drag anywhere on empty card chrome/header to reposition the launcher;
+            // double-click snaps it back to the default centered position.
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                onPressed: mouse => {
+                    const pt = mapToItem(root.contentItem, mouse.x, mouse.y);
+                    root.dragging = true;
+                    root.dragStartMouseX = pt.x;
+                    root.dragStartMouseY = pt.y;
+                    root.dragStartOffsetX = card.x - card.defaultX;
+                    root.dragStartOffsetY = card.y - card.defaultY;
+                }
+                onPositionChanged: mouse => {
+                    if (!root.dragging)
+                        return;
+                    const pt = mapToItem(root.contentItem, mouse.x, mouse.y);
+                    root.dragOffsetX = root.dragStartOffsetX + (pt.x - root.dragStartMouseX);
+                    root.dragOffsetY = root.dragStartOffsetY + (pt.y - root.dragStartMouseY);
+                }
+                onReleased: root.dragging = false
+                onCanceled: root.dragging = false
+                onDoubleClicked: {
+                    root.dragOffsetX = 0;
+                    root.dragOffsetY = 0;
+                }
+            }
             // ================= SEARCH MODE =================
             Column {
                 anchors {
