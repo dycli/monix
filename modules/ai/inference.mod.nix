@@ -37,7 +37,7 @@ in
         mapAttrsToList
         nameValuePair
         ;
-      inherit (lib.lists) concatLists singleton;
+      inherit (lib.lists) concatLists optionals singleton;
       inherit (lib.meta) getExe';
       inherit (lib.options) mkOption;
       inherit (lib.strings) concatStringsSep;
@@ -48,7 +48,52 @@ in
 
       modelsDir = "/var/lib/models";
 
-      llamaCpp = pkgs.llama-cpp.override { vulkanSupport = true; };
+      # Workaround: nixpkgs llama-cpp 1.1.1 predates NemoChonk (PR #35028) and
+      # built-in MTP (PR #35052); drop once nixpkgs bumps past 3ea58b12.
+      llamaVkShadercSrc = pkgs.runCommand "llama-vk-shaderc-src" { } (
+        let
+          shaderc = pkgs.fetchurl {
+            url = "https://codeload.github.com/google/shaderc/tar.gz/b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc";
+            sha256 = "b0f73c2f50df5f24e78fae6d04f1e95131c65ea3ea13fd8998a317a5d632a51f";
+          };
+          glslang = pkgs.fetchurl {
+            url = "https://codeload.github.com/KhronosGroup/glslang/tar.gz/e1b562a8bed273a02f30b59b66a5d499793cede5";
+            sha256 = "907174a24713c6202c146f164bf81783f1fbc79c8cb821a30f18f159eb980312";
+          };
+          spirvTools = pkgs.fetchurl {
+            url = "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/ef96ed763b43b59b33b31b362f09a02b729fa1c9";
+            sha256 = "82c62146083fd558735a3171cf97cfc47903ca7d368482e87f94bd44883c0f00";
+          };
+          spirvHeaders = pkgs.fetchurl {
+            url = "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/04fd3caa1e8267e4d95c806cad901181728e1006";
+            sha256 = "392f4801409aad9c4f1b77745f179952fd6264e4c8bd0fc1bc45dfa6807bf6d0";
+          };
+        in
+        ''
+          mkdir -p "$out/third_party/glslang" "$out/third_party/spirv-tools" "$out/third_party/spirv-headers"
+          tar -xzf ${shaderc} --strip-components=1 -C "$out"
+          tar -xzf ${glslang} --strip-components=1 -C "$out/third_party/glslang"
+          tar -xzf ${spirvTools} --strip-components=1 -C "$out/third_party/spirv-tools"
+          tar -xzf ${spirvHeaders} --strip-components=1 -C "$out/third_party/spirv-headers"
+        ''
+      );
+
+      llamaCpp = (pkgs.llama-cpp.override { vulkanSupport = true; }).overrideAttrs (
+        _: prev: {
+          version = "1.1.1-unstable-2026-12-18";
+          src = pkgs.fetchFromGitHub {
+            owner = "ggml-org";
+            repo = "llama.cpp";
+            rev = "3ea58b123c87a5a9f414fd9cd7476092655e6b8f";
+            hash = "sha256-j1GNe1kjM017pT7PxVFKNZQTTnIZCAkrl78n6GM7IC8=";
+          };
+          npmDepsHash = "sha256-DTRhawes52okfj8z8F5fhrU7KeAOUoxyAcb1xaaRyiw=";
+          nativeBuildInputs = (prev.nativeBuildInputs or [ ]) ++ singleton pkgs.python3;
+          cmakeFlags =
+            (prev.cmakeFlags or [ ]) ++ singleton "-DGGML_VULKAN_SHADERC_SOURCE_DIR=${llamaVkShadercSrc}";
+          doCheck = false;
+        }
+      );
       llamaServer = getExe' llamaCpp "llama-server";
     in
     {
@@ -83,6 +128,21 @@ in
                 file = mkOption {
                   type = types.str;
                   description = "GGUF filename relative to /var/lib/models (or an absolute path)";
+                };
+                mmproj = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "optional multimodal projector GGUF path relative to /var/lib/models (or absolute)";
+                };
+                vision = mkOption {
+                  type = types.bool;
+                  default = false;
+                  description = "whether clients should advertise image input support for this model";
+                };
+                fullOffload = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = "pass `-ngl 999`; set false for hybrid GPU+RAM models using `--fit on`";
                 };
                 context = mkOption {
                   type = types.ints.positive;
@@ -154,7 +214,14 @@ in
                 name = id;
                 tool_call = true;
                 modalities = {
-                  input = singleton "text";
+                  input =
+                    if m.vision then
+                      [
+                        "text"
+                        "image"
+                      ]
+                    else
+                      singleton "text";
                   output = singleton "text";
                 };
                 limit = {
@@ -175,7 +242,14 @@ in
               inherit id;
               name = id;
               reasoning = true;
-              input = singleton "text";
+              input =
+                if m.vision then
+                  [
+                    "text"
+                    "image"
+                  ]
+                else
+                  singleton "text";
               contextWindow = m.context;
               maxTokens = m.output;
               compat.reasoningEffortMap = m.efforts;
@@ -207,7 +281,14 @@ in
                       "--port \${PORT}"
                       "--host 127.0.0.1" # children speak only to the proxy
                       "-m ${if lib.strings.hasPrefix "/" m.file then m.file else "${modelsDir}/${m.file}"}"
-                      "-ngl 999" # full offload
+                    ]
+                    ++ optionals (m.mmproj != null) (
+                      singleton "--mmproj ${
+                        if lib.strings.hasPrefix "/" m.mmproj then m.mmproj else "${modelsDir}/${m.mmproj}"
+                      }"
+                    )
+                    ++ optionals m.fullOffload (singleton "-ngl 999")
+                    ++ [
                       "-c ${toString m.context}"
                       "--no-webui"
                     ]

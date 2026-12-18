@@ -716,6 +716,48 @@
         boot.initrd.luks.devices.cryptroot.device =
           lib.modules.mkForce "/dev/disk/by-uuid/5063270c-0474-4da7-a772-ba2c2a4d8b23";
 
+        # Mistral 5 Nano (95B / 7B active, native MXFP4 + built-in MTP + vision)
+        # hybrid-offloaded across Water's 24 GB 7900 XTX + 96 GB DDR5 + 24-core
+        # 9965WX (`--fit on --load-mode none --no-mmproj-offload`).
+        inference.models."mistral-5-nano-mxfp4" = {
+          file = "mistral-5-nano/NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-MTP-00001-of-00002.gguf";
+          mmproj = "mistral-5-nano/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf";
+          vision = true;
+          fullOffload = false;
+          context = 131072;
+          output = 16384;
+          aliases = lib.lists.singleton "mistral-5-nano";
+          efforts = {
+            minimal = "low";
+            medium = "high";
+            xhigh = "max";
+          };
+          flags = [
+            "--flash-attn"
+            "on"
+            "--jinja"
+            "--fit"
+            "on"
+            "--load-mode"
+            "none"
+            "--no-mmproj-offload"
+            "--spec-type"
+            "draft-mtp"
+            "--spec-draft-n-max"
+            "1"
+            "-np"
+            "1"
+            "-t"
+            "24"
+            "--temp"
+            "1.0"
+            "--top-p"
+            "1.0"
+            "--min-p"
+            "0.005"
+          ];
+        };
+
         system.stateVersion = "26.05";
       }
     )
