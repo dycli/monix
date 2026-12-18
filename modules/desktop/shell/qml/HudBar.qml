@@ -18,11 +18,13 @@ Variants {
 
         readonly property string screenName: modelData.name
         readonly property bool hudOpen: BarModeService.isOpen("hud", screenName)
+        readonly property bool sessionOpen: BarModeService.isOpen("session", screenName)
         readonly property string transientMode: BarModeService.transientFor(screenName)
         readonly property bool transientVisible: BarModeService.transientVisibleFor(screenName)
         readonly property bool osdOpen: !hudOpen && transientVisible && transientMode !== ""
         readonly property bool shown: hudOpen || osdOpen
         readonly property bool pinnedIdle: PowerService.idleInhibited
+        readonly property bool pinnedWorkspacesVisible: !sessionOpen
 
         // Remember which content was last active so the close animation keeps
         // the right items visible while gliding out.
@@ -51,10 +53,6 @@ Variants {
         onActiveWorkspaceIdChanged: {
             if (activeWorkspaceId <= 0)
                 return;
-            if (lastWorkspaceId > 0 && lastWorkspaceId !== activeWorkspaceId) {
-                if (!hudOpen)
-                    BarModeService.flash("workspaces", screenName);
-            }
             lastWorkspaceId = activeWorkspaceId;
             Hyprland.refreshToplevels();
         }
@@ -75,12 +73,14 @@ Variants {
             }
         }
 
+        readonly property bool hasWorkspaceWindows: (activeWorkspace?.toplevels?.values?.length || 0) > 0
+
         // Track live window geometry (e.g. while dragging a window by its titlebar)
-        // only when the HUD/OSD or pinned idle indicator is actually visible.
+        // when the HUD/OSD is open or windows are present on the active workspace.
         Timer {
-            interval: 140
+            interval: window.shown ? 140 : 250
             repeat: true
-            running: window.visible
+            running: window.visible && (window.shown || window.hasWorkspaceWindows)
             onTriggered: {
                 Hyprland.refreshToplevels();
                 window.geometryTick++;
@@ -159,14 +159,16 @@ Variants {
 
         readonly property real mainContentWidth: visualKind === "osd"
             ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
-        readonly property real idleLead: pinnedIdle ? (16 + (mainContentWidth > 0 ? 22 : 0)) : 0
+        readonly property real pinnedWidth: pinnedRow.visible ? pinnedRow.implicitWidth : 0
+        readonly property real pinnedLead: pinnedWidth > 0
+            ? (pinnedWidth + (mainContentWidth > 0 ? 22 : 0)) : 0
 
         screen: modelData
         color: "transparent"
         implicitHeight: Style.hudHeight
-        implicitWidth: Math.max(1, Math.ceil(mainContentWidth + idleLead) + 12)
+        implicitWidth: Math.max(1, Math.ceil(mainContentWidth + pinnedLead) + 12)
         exclusiveZone: 0
-        visible: pinnedIdle || shown || anim > 0.001
+        visible: pinnedWorkspacesVisible || pinnedIdle || shown || anim > 0.001
 
         anchors {
             top: true
@@ -223,34 +225,55 @@ Variants {
             }
         }
 
-        // Always-visible pinned idle inhibit indicator at far top-right when active.
-        Item {
-            id: pinnedIdleSlot
+        // Always-visible pinned top-right strip: workspace switcher (hidden
+        // while the power strip occupies the slot) and active idle-inhibit icon.
+        Row {
+            id: pinnedRow
 
             anchors {
                 right: parent.right
                 verticalCenter: parent.verticalCenter
             }
-            width: 16
             height: Style.hudHeight
-            visible: window.pinnedIdle
+            spacing: 22
+            visible: window.pinnedWorkspacesVisible || window.pinnedIdle
 
-            Text {
-                anchors.centerIn: parent
-                color: window.fgColor
-                font {
-                    family: Style.fontFamily
-                    pixelSize: Style.textFontSize
-                    weight: Style.fontWeight
-                }
-                renderType: Text.NativeRendering
-                text: ""
+            Workspaces {
+                id: pinnedWorkspaces
+
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.pinnedWorkspacesVisible
+                screenName: window.screenName
+                foregroundColor: window.fgColor
+                inactiveColor: window.mutedColor
+                revealActive: false
             }
 
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: PowerService.toggleIdleInhibit()
+            Item {
+                id: pinnedIdleSlot
+
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: Style.hudHeight
+                visible: window.pinnedIdle
+
+                Text {
+                    anchors.centerIn: parent
+                    color: window.fgColor
+                    font {
+                        family: Style.fontFamily
+                        pixelSize: Style.textFontSize
+                        weight: Style.fontWeight
+                    }
+                    renderType: Text.NativeRendering
+                    text: ""
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: PowerService.toggleIdleInhibit()
+                }
             }
         }
 
@@ -261,13 +284,13 @@ Variants {
                 top: parent.top
                 bottom: parent.bottom
                 left: parent.left
-                right: pinnedIdleSlot.visible ? pinnedIdleSlot.left : parent.right
-                rightMargin: pinnedIdleSlot.visible ? 22 : 0
+                right: pinnedRow.visible && pinnedRow.implicitWidth > 0 ? pinnedRow.left : parent.right
+                rightMargin: pinnedRow.visible && pinnedRow.implicitWidth > 0 ? 22 : 0
             }
             opacity: window.anim
 
-            // Full Super-tap HUD: right-to-left glyph wave across groups:
-            // [Media + Systray]  [Workspaces]  [Bluetooth + Battery + Network]  [Clock]  [Idle]
+            // Full Super-tap HUD: right-to-left glyph wave to the left of pinned [Workspaces] [Idle]:
+            // [Media + Systray]  [Bluetooth + Battery + Network]  [Clock]
             Row {
                 id: hudRow
 
@@ -292,7 +315,7 @@ Variants {
                         anchors.verticalCenter: parent.verticalCenter
                         foregroundColor: window.fgColor
                         revealActive: window.hudOpen
-                        revealBaseDelay: 390 + window.rightStatusExtraDelay
+                        revealBaseDelay: 290 + window.rightStatusExtraDelay
                         visible: MediaState.available && implicitWidth > 0
                     }
 
@@ -303,19 +326,8 @@ Variants {
                         foregroundColor: window.fgColor
                         darkInk: window.onTitlebar
                         revealActive: window.hudOpen
-                        revealBaseDelay: 300 + window.rightStatusExtraDelay
+                        revealBaseDelay: 200 + window.rightStatusExtraDelay
                     }
-                }
-
-                Workspaces {
-                    id: workspaces
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    screenName: window.screenName
-                    foregroundColor: window.fgColor
-                    inactiveColor: window.mutedColor
-                    revealActive: window.hudOpen
-                    revealBaseDelay: 170 + window.rightStatusExtraDelay
                 }
 
                 // Connectivity + power group: Bluetooth (if connected), Battery (if present), Wi-Fi/Ethernet
@@ -568,17 +580,6 @@ Variants {
                         weight: Style.fontWeight
                     }
                     targetText: Math.round(BrightnessState.level * 100) + "%"
-                }
-
-                Workspaces {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: window.transientMode === "workspaces"
-                    screenName: window.screenName
-                    foregroundColor: window.fgColor
-                    inactiveColor: window.mutedColor
-                    revealActive: window.osdOpen && window.transientMode === "workspaces"
-                    revealTrigger: BarModeService.transientGeneration
-                    revealBaseDelay: 0
                 }
 
                 Row {
