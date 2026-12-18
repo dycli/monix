@@ -57,7 +57,7 @@ Row {
             readonly property bool urgent: !active && (hyprlandWorkspace?.urgent || false)
 
             width: 28
-            height: 24
+            height: Style.hudHeight
             color: "transparent"
 
             GlyphReveal {

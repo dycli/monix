@@ -57,7 +57,7 @@ PanelWindow {
         const rotated = transform === 1 || transform === 3 || transform === 5 || transform === 7;
         const monW = Math.round((rotated ? activeMonitor.height : activeMonitor.width) / scale);
         const sampleX = monX + monW - Style.hudRightMargin - 10;
-        const sampleY = monY + Math.floor(Style.hudHeight / 2);
+        const sampleY = monY + Style.hudTopMargin + Math.floor(Style.hudHeight / 2);
 
         let hasHit = false;
         for (let i = 0; i < wins.length; i++) {
@@ -110,7 +110,7 @@ PanelWindow {
         right: true
     }
     margins {
-        top: 0
+        top: Style.hudTopMargin
         right: Style.hudRightMargin
     }
     exclusiveZone: 0
@@ -242,6 +242,8 @@ PanelWindow {
 
                         DecodeText {
                             anchors.verticalCenter: parent.verticalCenter
+                            height: Style.hudHeight
+                            verticalAlignment: Text.AlignVCenter
                             active: root.shown
                             startDelay: actionItem.revIndex * 55
                             duration: 180
