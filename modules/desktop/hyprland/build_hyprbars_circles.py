@@ -1,9 +1,9 @@
 """Build the HyprbarsCircles TrueType font for hyprbars window buttons.
 
-Generates three vector circle glyphs centered on the em box with diameter
-0.75 * UPM so that hyprbars (size = 19, font_pt = round(size * 0.62 * scale))
-renders exact 12px-logical circles at 1x, 1.5x, and 2x scale, matching
-Quickshell's 12px geometric workspace indicators:
+Generates three vector circle glyphs centered on the layout box with diameter
+1.0 * UPM so that hyprbars (size = 19, font_pt = round(size * 0.62 * scale)
+rendered at 72 DPI where 1pt = 1px) produces exact 12px-logical circles across
+1x, 1.5x, and 2x scale, matching Quickshell's 12px workspace indicators:
   - U+E001: solid circle (close)
   - U+E002: thick open circle (maximize)
   - U+E003: thick open circle with centered inner circle (float)
@@ -15,14 +15,16 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 UPM = 1000
-ASCENT = 800
-DESCENT = -200
-CENTER_X = 500
+PAD = 50
+ASCENT = 800 + PAD
+DESCENT = -200 - PAD
+ADVANCE = UPM + 2 * PAD
+CENTER_X = ADVANCE // 2
 CENTER_Y = (ASCENT + DESCENT) // 2
 
-OUTER_RADIUS = 375
-INNER_RADIUS = 245
-DOT_RADIUS = 130
+OUTER_RADIUS = 500
+INNER_RADIUS = 327
+DOT_RADIUS = 173
 
 
 def add_circle(pen: TTGlyphPen, cx: float, cy: float, radius: float, clockwise: bool) -> None:
@@ -74,10 +76,10 @@ def build_font(output_path: str) -> None:
     lsb = CENTER_X - OUTER_RADIUS
     builder.setupHorizontalMetrics(
         {
-            ".notdef": (UPM, 0),
-            "close": (UPM, lsb),
-            "maximize": (UPM, lsb),
-            "float": (UPM, lsb),
+            ".notdef": (ADVANCE, 0),
+            "close": (ADVANCE, lsb),
+            "maximize": (ADVANCE, lsb),
+            "float": (ADVANCE, lsb),
         }
     )
     builder.setupHorizontalHeader(ascent=ASCENT, descent=DESCENT)
