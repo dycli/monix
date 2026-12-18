@@ -524,18 +524,17 @@ Variants {
                     onSecondaryActivated: AudioState.toggleMute()
                 }
 
-                DecodeText {
+                Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: window.transientMode === "volume"
-                    active: window.osdOpen && window.transientMode === "volume"
-                    duration: 150
                     color: window.fgColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.textFontSize
                         weight: Style.fontWeight
                     }
-                    targetText: AudioState.muted ? "Muted" : AudioState.volume + "%"
+                    renderType: Text.NativeRendering
+                    text: AudioState.muted ? "Muted" : AudioState.volume + "%"
                 }
 
                 Row {
@@ -582,18 +581,17 @@ Variants {
                     onMoved: value => BrightnessState.setLevel(value)
                 }
 
-                DecodeText {
+                Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: window.transientMode === "brightness"
-                    active: window.osdOpen && window.transientMode === "brightness"
-                    duration: 150
                     color: window.fgColor
                     font {
                         family: Style.fontFamily
                         pixelSize: Style.textFontSize
                         weight: Style.fontWeight
                     }
-                    targetText: Math.round(BrightnessState.level * 100) + "%"
+                    renderType: Text.NativeRendering
+                    text: Math.round(BrightnessState.level * 100) + "%"
                 }
 
                 Row {
