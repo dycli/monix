@@ -156,6 +156,9 @@ Variants {
         }
         readonly property int rightStatusExtraDelay: (PowerService.hasBattery ? 70 : 0)
             + (hasNetwork ? 40 : 0) + (hasBtConnected ? 55 : 0)
+        readonly property int wsWaveDelay: pinnedWorkspacesVisible
+            ? Math.max(1, pinnedWorkspaces.workspaceIds.length) * 45 : 0
+        readonly property int pinnedWaveDelay: wsWaveDelay + (pinnedIdle ? 45 : 0)
 
         readonly property real mainContentWidth: visualKind === "osd"
             ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
@@ -225,8 +228,8 @@ Variants {
             }
         }
 
-        // Always-visible pinned top-right strip: workspace switcher (hidden
-        // while the power strip occupies the slot) and active idle-inhibit icon.
+        // Always-visible pinned top-right strip: active idle-inhibit icon to the
+        // left, workspace switcher anchored rightmost (hidden while power strip is open).
         Row {
             id: pinnedRow
 
@@ -238,17 +241,6 @@ Variants {
             spacing: 22
             visible: window.pinnedWorkspacesVisible || window.pinnedIdle
 
-            Workspaces {
-                id: pinnedWorkspaces
-
-                anchors.verticalCenter: parent.verticalCenter
-                visible: window.pinnedWorkspacesVisible
-                screenName: window.screenName
-                foregroundColor: window.fgColor
-                inactiveColor: window.mutedColor
-                revealActive: false
-            }
-
             Item {
                 id: pinnedIdleSlot
 
@@ -257,16 +249,25 @@ Variants {
                 height: Style.hudHeight
                 visible: window.pinnedIdle
 
-                Text {
-                    anchors.centerIn: parent
-                    color: window.fgColor
-                    font {
-                        family: Style.fontFamily
-                        pixelSize: Style.textFontSize
-                        weight: Style.fontWeight
+                GlyphReveal {
+                    anchors.fill: parent
+                    active: window.hudOpen
+                    startDelay: window.wsWaveDelay
+                    duration: 140
+                    seed: 19
+                    glyphColor: window.fgColor
+
+                    Text {
+                        anchors.centerIn: parent
+                        color: window.fgColor
+                        font {
+                            family: Style.fontFamily
+                            pixelSize: Style.textFontSize
+                            weight: Style.fontWeight
+                        }
+                        renderType: Text.NativeRendering
+                        text: ""
                     }
-                    renderType: Text.NativeRendering
-                    text: ""
                 }
 
                 MouseArea {
@@ -274,6 +275,19 @@ Variants {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: PowerService.toggleIdleInhibit()
                 }
+            }
+
+            Workspaces {
+                id: pinnedWorkspaces
+
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.pinnedWorkspacesVisible
+                screenName: window.screenName
+                foregroundColor: window.fgColor
+                inactiveColor: window.mutedColor
+                revealActive: window.hudOpen
+                revealBaseDelay: 0
+                revealStepDelay: 45
             }
         }
 
@@ -289,7 +303,7 @@ Variants {
             }
             opacity: window.anim
 
-            // Full Super-tap HUD: right-to-left glyph wave to the left of pinned [Workspaces] [Idle]:
+            // Full Super-tap HUD: right-to-left glyph wave to the left of pinned [Idle] [Workspaces]:
             // [Media + Systray]  [Bluetooth + Battery + Network]  [Clock]
             Row {
                 id: hudRow
@@ -315,7 +329,7 @@ Variants {
                         anchors.verticalCenter: parent.verticalCenter
                         foregroundColor: window.fgColor
                         revealActive: window.hudOpen
-                        revealBaseDelay: 290 + window.rightStatusExtraDelay
+                        revealBaseDelay: window.pinnedWaveDelay + 290 + window.rightStatusExtraDelay
                         visible: MediaState.available && implicitWidth > 0
                     }
 
@@ -326,7 +340,7 @@ Variants {
                         foregroundColor: window.fgColor
                         darkInk: window.onTitlebar
                         revealActive: window.hudOpen
-                        revealBaseDelay: 200 + window.rightStatusExtraDelay
+                        revealBaseDelay: window.pinnedWaveDelay + 200 + window.rightStatusExtraDelay
                     }
                 }
 
@@ -357,7 +371,7 @@ Variants {
                                 width: 16
                                 height: Style.hudHeight
                                 active: window.hudOpen
-                                startDelay: 145 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                                startDelay: window.pinnedWaveDelay + 145 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
                                 duration: 140
                                 seed: 41
                                 glyphColor: window.fgColor
@@ -379,7 +393,7 @@ Variants {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: window.btBatteryText.length > 0
                                 active: window.hudOpen && window.hasBtConnected
-                                startDelay: 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
+                                startDelay: window.pinnedWaveDelay + 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
                                 duration: 140
                                 color: window.fgColor
                                 font {
@@ -410,7 +424,7 @@ Variants {
                             width: 21
                             height: 14
                             active: window.hudOpen
-                            startDelay: 190 + (window.hasNetwork ? 35 : 0)
+                            startDelay: window.pinnedWaveDelay + 190 + (window.hasNetwork ? 35 : 0)
                             duration: 140
                             seed: 31
                             glyphColor: window.lowBattery ? window.dangerColor : window.fgColor
@@ -429,7 +443,7 @@ Variants {
                             anchors.verticalCenter: parent.verticalCenter
                             active: window.hudOpen
                             duration: 150
-                            startDelay: 130 + (window.hasNetwork ? 35 : 0)
+                            startDelay: window.pinnedWaveDelay + 130 + (window.hasNetwork ? 35 : 0)
                             color: window.lowBattery ? window.dangerColor : window.fgColor
                             font {
                                 family: Style.fontFamily
@@ -448,7 +462,7 @@ Variants {
                         height: Style.hudHeight
                         visible: window.hasNetwork
                         active: window.hudOpen
-                        startDelay: 125
+                        startDelay: window.pinnedWaveDelay + 125
                         duration: 140
                         seed: 47
                         glyphColor: window.fgColor
@@ -476,7 +490,7 @@ Variants {
                 Clock {
                     anchors.verticalCenter: parent.verticalCenter
                     active: window.hudOpen
-                    startDelay: 0
+                    startDelay: window.pinnedWaveDelay
                     foregroundColor: window.fgColor
                     fontPixelSize: Style.textFontSize
                     format: "ddd MMM d  h:mm AP"
