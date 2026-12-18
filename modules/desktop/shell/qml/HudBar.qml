@@ -140,10 +140,13 @@ Variants {
         readonly property bool lowBattery: PowerService.hasBattery
             && PowerService.percentage <= 15 && !PowerService.charging
 
-        readonly property bool hasNetwork: NetworkState.available
+        readonly property bool wifiConnected: NetworkState.available
             && NetworkState.wifiDevice !== null
             && (NetworkState.wifiDevice.connected || NetworkState.connectedWifiNetwork !== null)
-        readonly property string networkIcon: "󰖩"
+        readonly property bool networkOffline: NetworkState.available
+            && !wifiConnected && !NetworkState.wiredConnected
+        readonly property bool hasNetwork: wifiConnected || networkOffline
+        readonly property string networkIcon: wifiConnected ? "󰖩" : "󰖪"
         readonly property bool hasBtConnected: BluetoothState.connected
         readonly property string btBatteryText: {
             const dev = BluetoothState.connectedDevice;
