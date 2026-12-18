@@ -120,6 +120,35 @@
           '';
         };
 
+        systemd.tmpfiles.settings.chute-android = mkIf cfg.enable {
+          "/var/lib/chute-android".d = {
+            user = seat.user;
+            group = "nginx";
+            mode = "0755";
+          };
+        };
+
+        services.nginx.virtualHosts."${cfg.subdomain}.${config.shipProxy.domain}".locations =
+          mkIf cfg.enable
+            {
+              "/android/" = {
+                alias = "/var/lib/chute-android/";
+                extraConfig = ''
+                  autoindex on;
+                  add_header Cache-Control "no-cache";
+                  types { application/vnd.android.package-archive apk; }
+                '';
+              };
+              "= /chute.apk" = {
+                alias = "/var/lib/chute-android/chute.apk";
+                extraConfig = ''
+                  default_type application/vnd.android.package-archive;
+                  add_header Content-Disposition 'attachment; filename="chute.apk"';
+                  add_header Cache-Control "no-cache";
+                '';
+              };
+            };
+
         systemd.services.chute = mkIf cfg.enable {
           description = "Chute cross-device Drop, Sync, Crate, and file sharing server";
           wantedBy = singleton "multi-user.target";
@@ -160,8 +189,7 @@
               "AF_INET6"
             ];
             ReadOnlyPaths =
-              singleton cfg.tokenFile
-              ++ optional (cfg.tailscaleSocket != null) cfg.tailscaleSocket;
+              singleton cfg.tokenFile ++ optional (cfg.tailscaleSocket != null) cfg.tailscaleSocket;
             ExecStart = "${getExe cfg.package} serve";
             Restart = "on-failure";
             RestartSec = 2;
@@ -189,8 +217,7 @@
             CHUTE_TOKEN_FILE = cfg.tokenFile;
             CHUTE_DEVICE = config.networking.hostName;
             CHUTE_DOWNLOADS_DIR = "/home/${cfg.watchUser}/Downloads";
-            CHUTE_SYNC_DIR =
-              if cfg.syncDir != null then cfg.syncDir else "/home/${cfg.watchUser}/Chute/Sync";
+            CHUTE_SYNC_DIR = if cfg.syncDir != null then cfg.syncDir else "/home/${cfg.watchUser}/Chute/Sync";
           };
           serviceConfig = {
             ExecStart = "${getExe cfg.package} watch";
