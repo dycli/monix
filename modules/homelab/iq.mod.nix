@@ -30,8 +30,11 @@
         cp ${./iq/psychometrics.js} $out/psychometrics.js
         cp ${./iq/crypto.js} $out/crypto.js
         cp ${./iq/vocab_bank.json} $out/vocab_bank.json
+        cp ${./iq/viqt_bank.json} $out/viqt_bank.json
+        cp ${./iq/marsib_bank.json} $out/marsib_bank.json
         cp ${./iq/bfas_bank.json} $out/bfas_bank.json
         cp ${./iq/rationality_bank.json} $out/rationality_bank.json
+        cp -r ${./iq/marsib} $out/marsib
       '';
       iqBin = pkgs.writeShellApplication {
         name = "iq-server";

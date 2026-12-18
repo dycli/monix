@@ -39,9 +39,13 @@ STATIC_FILES = {
     "/psychometrics.js": ("psychometrics.js", "application/javascript; charset=utf-8", "no-cache"),
     "/crypto.js": ("crypto.js", "application/javascript; charset=utf-8", "no-cache"),
     "/banks/vocab.json": ("vocab_bank.json", "application/json; charset=utf-8", "public, max-age=3600"),
+    "/banks/viqt.json": ("viqt_bank.json", "application/json; charset=utf-8", "public, max-age=3600"),
+    "/banks/marsib.json": ("marsib_bank.json", "application/json; charset=utf-8", "public, max-age=3600"),
     "/banks/bfas.json": ("bfas_bank.json", "application/json; charset=utf-8", "public, max-age=3600"),
     "/banks/rationality.json": ("rationality_bank.json", "application/json; charset=utf-8", "public, max-age=3600"),
 }
+
+MARSIB_FILE_RE = re.compile(r"^/assets/marsib/(m\d{2}_(?:q|t[1-4])\.jpeg)$")
 
 DB_LOCK = threading.Lock()
 
@@ -147,6 +151,21 @@ class IQHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/healthz":
             return self._send_json(HTTPStatus.OK, {"ok": True})
+
+        m_img = MARSIB_FILE_RE.match(path)
+        if m_img:
+            fp = BASE_DIR / "marsib" / m_img.group(1)
+            if not fp.is_file():
+                return self._send_json(HTTPStatus.NOT_FOUND, {"error": "Image missing"})
+            body = fp.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self._send_security_headers()
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         entry = STATIC_FILES.get(path)
         if not entry:

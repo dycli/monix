@@ -577,6 +577,57 @@ button, input, select {
   font-weight: 600;
 }
 
+/* MaRs-IB Matrix images (clean crisp white frame for high-contrast UCL color matrices) */
+.mars-matrix-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 14px auto 18px;
+}
+.mars-matrix-frame {
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 10px;
+  border: 2px solid var(--border-strong);
+  display: inline-flex;
+}
+.mars-matrix-frame img {
+  display: block;
+  width: 280px;
+  height: 280px;
+  object-fit: contain;
+}
+.mars-opts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 520px;
+  margin: 0 auto 18px;
+}
+.mars-opt {
+  position: relative;
+  background: #ffffff;
+  border: 3px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.1s, transform 0.06s;
+}
+.mars-opt:hover { border-color: var(--accent); }
+.mars-opt.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+.mars-opt img {
+  display: block;
+  width: 86px;
+  height: 86px;
+  object-fit: contain;
+}
+.mars-opt .opt-badge {
+  color: #334155;
+  font-weight: 700;
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;

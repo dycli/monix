@@ -14,6 +14,8 @@ import {
   scoreBFAS,
   generateCRTBattery,
   scoreAOT,
+  scoreVIQT,
+  scoreMaRsIB,
   computeMasterComposite,
   CHC_DOMAINS,
   CHC_META,
@@ -56,6 +58,8 @@ const state = {
   // Cached public banks
   banks: {
     vocab: null,
+    viqt: null,
+    marsib: null,
     bfas: null,
     rationality: null,
   },
@@ -511,7 +515,7 @@ function buildOverviewHtml() {
             ${CHC_DOMAINS.map(dom => {
               const ds = comp.domainScores[dom];
               const meta = CHC_META[dom];
-              const testId = { VCI: "vocab", FRI: "matrices", VSI: "rotation", WMI: "digit_span", PSI: "symbol_search" }[dom];
+              const testId = { VCI: "viqt", FRI: "marsib", VSI: "rotation", WMI: "digit_span", PSI: "symbol_search" }[dom];
               return `
                 <div class="bar-row">
                   <div class="row-between small">
@@ -647,75 +651,102 @@ function buildCognitiveTabHtml() {
     runsBy[s.test] = (runsBy[s.test] || 0) + 1;
   }
 
-  const cards = [
+  const normedCards = [
+    {
+      id: "viqt",
+      domain: "VCI · Gc",
+      title: "OpenPsychometrics VIQT-45",
+      badge: "Human-Normed · N=8,368",
+      desc: "The exact 45-item 5-word pick-2 vocabulary test, scored directly against 8,368 native English adults post-stratified to US Census adult education (authentic −0.35 wrong-guess penalty + Skip option).",
+      meta: "45 fixed items · ~8 min · Exact human CDF",
+    },
+    {
+      id: "marsib",
+      domain: "FRI · Gf",
+      title: "MaRs-IB Fluid Reasoning (UCL)",
+      badge: "Peer-Reviewed · N=659",
+      desc: "Chierchia et al. (2019, Royal Society Open Science) 3×3 color matrix reasoning bank (minimal-difference distractors, 8-minute timed protocol) with empirical adult item accuracies & throughput norms.",
+      meta: "48 progressive items · 8 min timed · CC-BY-NC",
+    },
     {
       id: "vocab",
       domain: "VCI · Gc",
-      title: "Verbal Synonyms CAT",
-      badge: `${remainingVocab} fresh items left`,
-      desc: "OpenPsychometrics 5-word pick-2 format, upgraded with 3PL IRT computerized adaptive testing and 942 items empirically difficulty-calibrated via Brysbaert et al. (2019) (221,268 native speakers). Matched distractor prevalence eliminates rarity-guessing.",
+      title: "Verbal Synonyms CAT (Fresh)",
+      badge: `${remainingVocab} fresh · Calibrated`,
+      desc: "Zero-repeat 5-word pick-2 adaptive test across 942 unique items, empirically calibrated onto the 8,368-adult VIQT × 221,268-speaker Brysbaert (2019) curve. Matched distractor prevalence eliminates rarity-guessing.",
       meta: "25 adaptive items · ~5 min · Zero repeats",
-    },
-    {
-      id: "matrices",
-      domain: "FRI · Gf",
-      title: "Progressive Matrices CAT",
-      badge: "Infinite procedural",
-      desc: "Raven's / ICAR-MR style 3×3 vector matrices (8 choices, c=0.125) adapting across 6 rule tiers: Latin squares, rotations, multi-rule compounds, and row/column bitwise XOR segment cancellation.",
-      meta: "18 adaptive items · Untimed (~12–20 min)",
-    },
-    {
-      id: "rotation",
-      domain: "VSI · Gv",
-      title: "3D Mental Rotation CAT",
-      badge: "Infinite chiral 3D",
-      desc: "Shepard-Metzler / ICAR-3D style polycube assemblies. Every stimulus is mathematically verified strictly chiral under all 24 proper 3D cube rotations; distractors are mirror enantiomorphs and structural mutations.",
-      meta: "16 adaptive items · Untimed (~8–12 min)",
     },
     {
       id: "digit_span",
       domain: "WMI · Gsm",
       title: "WAIS-IV Digit Span",
-      badge: `Age ${state.vault.ageBand} norms`,
-      desc: "Exact clinical 3-stage administration: Forward (2–9), Backward (2–8), and Ascending Sequencing (2–9) at 1 digit/sec with clinical discontinue rules (2 misses at same length). Outputs Scaled Score (1–19) and WMI IQ.",
+      badge: `Clinical · Age ${state.vault.ageBand}`,
+      desc: "Exact clinical 3-stage administration: Forward (2–9), Backward (2–8), and Ascending Sequencing (2–9) at 1 digit/sec with clinical discontinue rules (2 misses at same length). Scaled Score (1–19) & WMI IQ.",
       meta: "3 stages · ~6–8 min · Fresh sequences",
     },
     {
       id: "symbol_search",
       domain: "PSI · Gs",
       title: "WAIS-IV Symbol Search",
-      badge: "120s timed",
+      badge: "Clinical · 120s timed",
       desc: "Clinical visual discrimination speed test: scan 2 target glyphs against 5 search glyphs and hit Match (Y/1) or No Match (N/2). Scored as net (correct − incorrect) against age-adjusted adult norms.",
       meta: "3 practice + 120s sprint · Keyboard-first",
     },
   ];
 
+  const proceduralCards = [
+    {
+      id: "rotation",
+      domain: "VSI · Gv",
+      title: "3D Mental Rotation CAT",
+      badge: "Infinite chiral 3D",
+      desc: "Shepard-Metzler / ICAR-3D style polycube assemblies mathematically verified strictly chiral under all 24 proper 3D cube rotations; distractors are mirror enantiomorphs and structural mutations.",
+      meta: "16 adaptive items · Untimed (~8–12 min)",
+    },
+    {
+      id: "matrices",
+      domain: "FRI · Gf",
+      title: "Procedural Matrices CAT",
+      badge: "Infinite procedural",
+      desc: "Unlimited vector 3×3 matrices (8 choices, c=0.125) adapting across 6 rule tiers up to row/column bitwise XOR segment cancellation. Great untimed supplement alongside human-normed MaRs-IB.",
+      meta: "18 adaptive items · Untimed (~12–20 min)",
+    },
+  ];
+
+  const renderCard = (c, highlight = false) => `
+    <div class="card stack" style="justify-content:space-between;">
+      <div class="stack" style="gap:8px;">
+        <div class="row-between">
+          <span class="pill pill-accent">${c.domain}</span>
+          <span class="pill ${highlight ? "pill-good" : ""}">${c.badge}</span>
+        </div>
+        <h3 class="card-title" style="margin-top:2px;">${c.title}</h3>
+        <p class="small muted" style="margin:0;">${c.desc}</p>
+      </div>
+      <div class="row-between" style="padding-top:12px; border-top:1px solid var(--border);">
+        <span class="xsmall dim">${c.meta}${runsBy[c.id] ? ` · ${runsBy[c.id]} run${runsBy[c.id] === 1 ? "" : "s"}` : ""}</span>
+        <button class="btn btn-primary btn-sm" data-start="${c.id}">Start Test</button>
+      </div>
+    </div>
+  `;
+
   return `
     <div class="stack">
       <div>
-        <h2 style="margin:0 0 4px; font-size:20px;">Cognitive Ability Battery (CHC 5-Domain)</h2>
+        <h2 style="margin:0 0 4px; font-size:20px;">Empirically Human-Normed In-House Tests</h2>
         <p class="small muted" style="margin:0;">
-          Every subtest produces novel items and stores results strictly inside your encrypted vault. For cleanest measurement, take each test rested and without distractions.
+          Anchored directly to published human norm datasets &amp; clinical protocols inside <code>iq.su.is</code>. Take rested; first attempts anchor your Master IQ.
         </p>
       </div>
-      <div class="grid-2">
-        ${cards.map(c => `
-          <div class="card stack" style="justify-content:space-between;">
-            <div class="stack" style="gap:8px;">
-              <div class="row-between">
-                <span class="pill pill-accent">${c.domain}</span>
-                <span class="pill">${c.badge}</span>
-              </div>
-              <h3 class="card-title" style="margin-top:2px;">${c.title}</h3>
-              <p class="small muted" style="margin:0;">${c.desc}</p>
-            </div>
-            <div class="row-between" style="padding-top:12px; border-top:1px solid var(--border);">
-              <span class="xsmall dim">${c.meta}${runsBy[c.id] ? ` · ${runsBy[c.id]} run${runsBy[c.id] === 1 ? "" : "s"}` : ""}</span>
-              <button class="btn btn-primary btn-sm" data-start="${c.id}">Start Test</button>
-            </div>
-          </div>
-        `).join("")}
+      <div class="grid-2">${normedCards.map(c => renderCard(c, true)).join("")}</div>
+
+      <div style="margin-top:8px;">
+        <h3 style="margin:0 0 4px; font-size:17px;">Infinite Procedural Spatial &amp; Fluid Supplements</h3>
+        <p class="small muted" style="margin:0;">
+          Mathematically verified novel generators for VSI coverage and unlimited untimed fluid reasoning (lower composite weight than human-normed tests).
+        </p>
       </div>
+      <div class="grid-2">${proceduralCards.map(c => renderCard(c, false)).join("")}</div>
     </div>
   `;
 }
@@ -1088,7 +1119,45 @@ function bindDashboardEvents() {
 
 async function startTest(testId) {
   stopRunnerTimers();
-  if (testId === "vocab") {
+  if (testId === "viqt") {
+    const bank = await loadBank("viqt");
+    state.runner = {
+      type: "viqt",
+      title: "OpenPsychometrics VIQT-45 (Human-Normed VCI)",
+      bank,
+      idx: 0,
+      selected: [],
+      responses: [],
+      done: false,
+      result: null,
+      timers: [],
+    };
+  } else if (testId === "marsib") {
+    const bank = await loadBank("marsib");
+    // Shuffle the 4 options for each item at runtime so T1 is never fixed in slot 1
+    const prepared = bank.items.map(it => {
+      const perm = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+      return {
+        ...it,
+        shuffledOpts: perm.map(i => it.options[i]),
+        correctIndex: perm.indexOf(0),
+      };
+    });
+    state.runner = {
+      type: "marsib",
+      title: "MaRs-IB Fluid Reasoning (UCL · Human-Normed FRI)",
+      meta: bank.meta,
+      items: prepared,
+      phase: "intro", // "intro" | "active"
+      idx: 0,
+      selected: null,
+      secondsLeft: bank.meta.timed_seconds || 480,
+      responses: [],
+      done: false,
+      result: null,
+      timers: [],
+    };
+  } else if (testId === "vocab") {
     const bank = await loadBank("vocab");
     const seen = new Set(state.vault.seenVocab || []);
     const total = 25;
@@ -1217,7 +1286,9 @@ async function startTest(testId) {
 function renderRunnerShell() {
   const r = state.runner;
   let inner = "";
-  if (r.type === "vocab") inner = renderVocabRunner(r);
+  if (r.type === "viqt") inner = renderVIQTRunner(r);
+  else if (r.type === "marsib") inner = renderMaRsIBRunner(r);
+  else if (r.type === "vocab") inner = renderVocabRunner(r);
   else if (r.type === "matrices") inner = renderMatrixRunner(r);
   else if (r.type === "rotation") inner = renderRotationRunner(r);
   else if (r.type === "digit_span") inner = renderDigitSpanRunner(r);
@@ -1245,6 +1316,156 @@ function renderRunnerShell() {
   };
 
   bindRunnerEvents(r);
+}
+
+// ---------- 0A. OPENPSYCHOMETRICS VIQT-45 (Human-Normed N=8,368) ----------
+function renderVIQTRunner(r) {
+  if (r.done) {
+    const res = r.result;
+    return `
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <div class="xsmall muted" style="text-transform:uppercase;">VIQT-45 Human-Normed Benchmark (N=8,368 US-Census-Weighted Adults)</div>
+            <div class="row" style="align-items:baseline; margin-top:6px;">
+              <span class="iq-number">${res.iq.toFixed(1)}</span>
+              <span class="pill pill-accent">${ordinal(res.percentile)} US adult pct</span>
+              <span class="pill">${ordinal(res.pctViqt)} VIQT sample pct</span>
+            </div>
+            <div class="iq-ci">
+              95% CI: <strong>${res.ci95[0]} – ${res.ci95[1]}</strong>
+              · Net Score: <strong>${res.rawNet.toFixed(2)} / 45</strong>
+              (${res.right}✓, ${res.wrong}✗ [−0.35], ${res.skipped} skipped)
+            </div>
+          </div>
+          <button class="btn" id="btn-finish">Dashboard</button>
+        </div>
+        <div style="border-top:1px solid var(--border); padding-top:14px;" class="stack">
+          <div class="small" style="font-weight:600;">Item Review (with Empirical Adult Pass Rates)</div>
+          ${r.responses.map((x, i) => {
+            const pair = [x.item.words[x.item.ans[0]], x.item.words[x.item.ans[1]]];
+            const status = x.skipped ? "Skipped" : (x.correct ? "Correct" : `Picked: ${x.picked.map(k => x.item.words[k]).join(" + ")}`);
+            return `
+              <div class="review-item ${x.correct ? "ok" : "miss"}">
+                <div class="row-between">
+                  <span><strong>Q${i + 1} ${esc(pair[0])} = ${esc(pair[1])}</strong> <span class="xsmall muted">(${Math.round(x.item.p_census * 100)}% of adults)</span></span>
+                  <span class="xsmall muted">${esc(status)}</span>
+                </div>
+                <div class="xsmall dim" style="margin-top:2px;">Set: ${esc(x.item.words.join(", "))}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  const item = r.bank.items[r.idx];
+  const pct = (r.idx / r.bank.items.length) * 100;
+  return `
+    <div class="card">
+      <div class="row-between small muted">
+        <span>Question <strong style="color:var(--text);">${r.idx + 1}</strong> of ${r.bank.items.length}</span>
+        <span class="pill pill-warn">Wrong answer penalty: −0.35 (Skip = 0)</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+      <div style="text-align:center;">
+        <div style="font-size:18px; font-weight:600;">Select the TWO words closest in meaning</div>
+        <div class="xsmall muted" style="margin-top:4px;">Keys <span class="mono">1–5</span> toggle · <span class="mono">Enter</span> submit · <span class="mono">S</span> skip if unsure</div>
+      </div>
+      <div class="vocab-grid">
+        ${item.words.map((w, idx) => `
+          <button class="word-btn ${r.selected.includes(idx) ? "selected" : ""}" data-widx="${idx}">
+            <span class="word-text">${esc(w)}</span>
+            <span class="key-hint">${idx + 1}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div class="row-between">
+        <button class="btn btn-ghost" id="viqt-skip">Don't Know / Skip (S)</button>
+        <button class="btn btn-primary" id="viqt-submit" ${r.selected.length !== 2 ? "disabled" : ""}>Submit Answer (Enter)</button>
+      </div>
+    </div>
+  `;
+}
+
+// ---------- 0B. MaRs-IB PEER-REVIEWED FLUID REASONING (UCL, N=659) ----------
+function fmtMinSec(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function renderMaRsIBRunner(r) {
+  if (r.done) {
+    const res = r.result;
+    return `
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <div class="xsmall muted" style="text-transform:uppercase;">Fluid Reasoning (FRI · MaRs-IB, Chierchia et al. 2019)</div>
+            <div class="row" style="align-items:baseline; margin-top:6px;">
+              <span class="iq-number">${res.iq.toFixed(1)}</span>
+              <span class="pill pill-accent">${ordinal(res.percentile)} percentile</span>
+            </div>
+            <div class="iq-ci">
+              95% CI: <strong>${res.ci95[0]} – ${res.ci95[1]}</strong>
+              · Solved: <strong>${res.correct} / ${res.attempted}</strong> (${res.accuracy}% accuracy)
+            </div>
+          </div>
+          <button class="btn" id="btn-finish">Dashboard</button>
+        </div>
+        <div class="xsmall muted" style="border-top:1px solid var(--border); padding-top:12px;">
+          Benchmark reference (Chierchia, Fuhrmann, Knoll, Pi-Sunyer, Sakhardande, &amp; Blakemore, 2019, <em>Royal Society Open Science</em> 6(10):190232): adult validation sample (N=106 adults / 659 total) averaged ~25 correct out of ~33–34 attempted in 8 minutes.
+        </div>
+      </div>
+    `;
+  }
+
+  if (r.phase === "intro") {
+    return `
+      <div class="card stack" style="text-align:center; padding:30px;">
+        <span class="pill pill-good" style="align-self:center;">Peer-Reviewed Open Science · UCL Blakemore Lab</span>
+        <h2 style="margin:4px 0;">MaRs-IB Matrix Reasoning (8 Minutes)</h2>
+        <p class="small muted" style="max-width:540px; margin:0 auto;">
+          You have <strong>8 minutes</strong> to solve as many 3×3 visual matrices as accurately as possible (up to 48 items, escalating in complexity, using the harder minimal-difference distractor set). Both <strong>accuracy</strong> and <strong>number solved</strong> are scored against Chierchia et al. (2019) adult performance data.
+        </p>
+        <div style="margin-top:10px;">
+          <button class="btn btn-primary btn-lg" id="mars-begin">Start 8-Minute Timer</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const item = r.items[r.idx];
+  const pct = (r.idx / r.items.length) * 100;
+  return `
+    <div class="card">
+      <div class="row-between small muted">
+        <span>Matrix <strong style="color:var(--text);">${r.idx + 1}</strong> of ${r.items.length}</span>
+        <span class="pill pill-accent mono">Time Left: ${fmtMinSec(r.secondsLeft)}</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+      <div style="text-align:center;" class="small muted">Choose the tile that completes the bottom-right corner. Keys <span class="mono">1–4</span> + <span class="mono">Enter</span>.</div>
+      <div class="mars-matrix-wrap">
+        <div class="mars-matrix-frame">
+          <img src="/assets/marsib/${esc(item.matrix)}" alt="MaRs-IB Matrix ${item.num}" />
+        </div>
+      </div>
+      <div class="mars-opts">
+        ${item.shuffledOpts.map((fn, idx) => `
+          <button class="mars-opt ${r.selected === idx ? "selected" : ""}" data-oidx="${idx}">
+            <span class="opt-badge">${idx + 1}</span>
+            <img src="/assets/marsib/${esc(fn)}" alt="Option ${idx + 1}" />
+          </button>
+        `).join("")}
+      </div>
+      <div class="row-between">
+        <span class="xsmall muted">${r.selected !== null ? `Selected #${r.selected + 1}` : "Choose 1–4"}</span>
+        <button class="btn btn-primary" id="mars-submit" ${r.selected === null ? "disabled" : ""}>Submit (Enter)</button>
+      </div>
+    </div>
+  `;
 }
 
 // ---------- 1. VERBAL SYNONYMS CAT ----------
@@ -1769,8 +1990,129 @@ function bindRunnerEvents(r) {
 
   if (r.done) return;
 
+  // --- VIQT-45 ---
+  if (r.type === "viqt") {
+    const toggle = (idx) => {
+      const pos = r.selected.indexOf(idx);
+      if (pos >= 0) r.selected.splice(pos, 1);
+      else if (r.selected.length < 2) r.selected.push(idx);
+      render();
+    };
+    const recordAndAdvance = async (skipped) => {
+      const item = r.bank.items[r.idx];
+      let correct = false;
+      let picked = [];
+      if (!skipped) {
+        if (r.selected.length !== 2) return;
+        picked = r.selected.slice().sort((a, b) => a - b);
+        correct = picked[0] === item.ans[0] && picked[1] === item.ans[1];
+      }
+      r.responses.push({ item, picked, correct, skipped });
+      if (r.idx + 1 >= r.bank.items.length) {
+        const right = r.responses.filter(x => x.correct).length;
+        const wrong = r.responses.filter(x => !x.skipped && !x.correct).length;
+        const sk = r.responses.filter(x => x.skipped).length;
+        const res = scoreVIQT(right, wrong, sk, r.bank.cdf);
+        r.result = res;
+        r.done = true;
+        state.vault.sessions.push({
+          test: "viqt",
+          domain: "VCI",
+          label: "OpenPsychometrics VIQT-45",
+          iq: res.iq,
+          se: res.se,
+          ci95: res.ci95,
+          detail: `Net ${res.rawNet.toFixed(2)}/45 (${right}✓ ${wrong}✗ ${sk} skip, N=8,368 norm)`,
+          ts: Date.now(),
+        });
+        await saveVault();
+      } else {
+        r.idx++;
+        r.selected = [];
+      }
+      render();
+    };
+    for (const btn of appRoot.querySelectorAll("[data-widx]")) {
+      btn.onclick = () => toggle(parseInt(btn.dataset.widx, 10));
+    }
+    document.getElementById("viqt-submit").onclick = () => recordAndAdvance(false);
+    document.getElementById("viqt-skip").onclick = () => recordAndAdvance(true);
+    setKeyHandler((e) => {
+      if (e.key >= "1" && e.key <= "5") { e.preventDefault(); toggle(parseInt(e.key, 10) - 1); }
+      else if (e.key === "Enter" && r.selected.length === 2) { e.preventDefault(); recordAndAdvance(false); }
+      else if (e.key.toLowerCase() === "s") { e.preventDefault(); recordAndAdvance(true); }
+    });
+  }
+
+  // --- MaRs-IB ---
+  else if (r.type === "marsib") {
+    const finishMaRsIB = async () => {
+      stopRunnerTimers();
+      if (r.done) return;
+      const res = scoreMaRsIB(r.responses, r.meta);
+      r.result = res;
+      r.done = true;
+      state.vault.sessions.push({
+        test: "marsib",
+        domain: "FRI",
+        label: "MaRs-IB Fluid Reasoning (UCL)",
+        iq: res.iq,
+        se: res.se,
+        ci95: res.ci95,
+        detail: `${res.correct}/${res.attempted} correct (${res.accuracy}%, 8-min UCL norm)`,
+        ts: Date.now(),
+      });
+      await saveVault();
+      render();
+    };
+
+    if (r.phase === "intro") {
+      document.getElementById("mars-begin").onclick = () => {
+        r.phase = "active";
+        const iv = setInterval(() => {
+          if (!state.runner || state.runner !== r || r.done) { clearInterval(iv); return; }
+          r.secondsLeft--;
+          if (r.secondsLeft <= 0) {
+            clearInterval(iv);
+            finishMaRsIB();
+            return;
+          }
+          // Lightweight timer text update without blowing away focus
+          const pill = appRoot.querySelector(".pill-accent.mono");
+          if (pill) pill.textContent = `Time Left: ${fmtMinSec(r.secondsLeft)}`;
+        }, 1000);
+        r.timers.push(iv);
+        render();
+      };
+      return;
+    }
+
+    const select = (idx) => { r.selected = idx; render(); };
+    const submit = async () => {
+      if (r.selected === null) return;
+      const item = r.items[r.idx];
+      const correct = r.selected === item.correctIndex;
+      r.responses.push({ item, picked: r.selected, correct, a: item.a, b: item.b, c: item.c });
+      if (r.idx + 1 >= r.items.length) {
+        await finishMaRsIB();
+        return;
+      }
+      r.idx++;
+      r.selected = null;
+      render();
+    };
+    for (const btn of appRoot.querySelectorAll("[data-oidx]")) {
+      btn.onclick = () => select(parseInt(btn.dataset.oidx, 10));
+    }
+    document.getElementById("mars-submit").onclick = submit;
+    setKeyHandler((e) => {
+      if (e.key >= "1" && e.key <= "4") { e.preventDefault(); select(parseInt(e.key, 10) - 1); }
+      else if (e.key === "Enter" && r.selected !== null) { e.preventDefault(); submit(); }
+    });
+  }
+
   // --- VERBAL ---
-  if (r.type === "vocab") {
+  else if (r.type === "vocab") {
     const toggle = (idx) => {
       const pos = r.selected.indexOf(idx);
       if (pos >= 0) r.selected.splice(pos, 1);

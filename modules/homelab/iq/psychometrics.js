@@ -1126,6 +1126,70 @@ export function scoreAOT(items, answersMap, norms) {
 }
 
 // ============================================================================
+// 6B. IN-HOUSE HUMAN-NORMED BENCHMARKS: VIQT-45 (N=8,368) & MaRs-IB (UCL N=659)
+// ============================================================================
+
+export function scoreVIQT(right, wrong, skipped, cdfTable) {
+  const rawNet = Math.max(0, Math.min(45, right - 0.35 * wrong));
+  // Linear interpolation over the 0.5-step US-Census-weighted empirical CDF
+  let lo = cdfTable[0];
+  let hi = cdfTable[cdfTable.length - 1];
+  for (let i = 0; i < cdfTable.length - 1; i++) {
+    if (rawNet >= cdfTable[i].score && rawNet <= cdfTable[i + 1].score) {
+      lo = cdfTable[i];
+      hi = cdfTable[i + 1];
+      break;
+    }
+  }
+  const span = Math.max(1e-6, hi.score - lo.score);
+  const frac = Math.max(0, Math.min(1, (rawNet - lo.score) / span));
+  const iq = Math.round((lo.iq + frac * (hi.iq - lo.iq)) * 10) / 10;
+  const pctViqt = Math.round((lo.pct_viqt + frac * (hi.pct_viqt - lo.pct_viqt)) * 10) / 10;
+  const z = iqToZ(iq);
+  const se = 0.28;
+  return {
+    right,
+    wrong,
+    skipped,
+    rawNet: Math.round(rawNet * 100) / 100,
+    iq,
+    pctViqt,
+    percentile: zToPercentile(z),
+    se,
+    ci95: [Math.round(zToIQ(z - 1.96 * se)), Math.round(zToIQ(z + 1.96 * se))],
+  };
+}
+
+export function scoreMaRsIB(responses, meta) {
+  const attempted = responses.length;
+  const correct = responses.filter(r => r.correct).length;
+  const accuracy = attempted > 0 ? Math.round((correct / attempted) * 1000) / 10 : 0;
+
+  // Component 1: Exact 3PL IRT EAP on empirical adult item difficulties from Chierchia et al. (2019)
+  const irt = eapEstimate(responses);
+  // Component 2: 8-minute adult throughput norm (Chierchia et al. 2019: ~25.0 correct in 8 min, SD ~ 6.3,
+  // with +0.25 SD conservative adjustment for the UCL adult sample mean IQ ~104)
+  const meanC = (meta && meta.adult_8min_correct_mean) || 25.0;
+  const sdC = (meta && meta.adult_8min_correct_sd) || 6.3;
+  const zSpeed = (correct - meanC) / sdC + 0.25;
+  // Blend 55% throughput norm + 45% empirical item-level 3PL IRT (so high-ability fast solvers
+  // aren't artificially capped by the 4-choice item ceiling, while careless rushing is penalized)
+  const zFinal = Math.max(-2.8, Math.min(3.0, 0.55 * zSpeed + 0.45 * irt.theta));
+  const se = Math.max(0.28, Math.min(0.42, irt.se * 0.85));
+  const iq = Math.round(zToIQ(zFinal) * 10) / 10;
+  return {
+    attempted,
+    correct,
+    accuracy,
+    iq,
+    theta: Math.round(zFinal * 1000) / 1000,
+    se: Math.round(se * 1000) / 1000,
+    ci95: [Math.round(zToIQ(zFinal - 1.96 * se)), Math.round(zToIQ(zFinal + 1.96 * se))],
+    percentile: zToPercentile(zFinal),
+  };
+}
+
+// ============================================================================
 // 7. CHC g-WEIGHTED COMPOSITE ESTIMATOR & EXTERNAL BENCHMARK FUSION
 // ============================================================================
 
@@ -1273,82 +1337,90 @@ export function computeMasterComposite(vault) {
   const sessions = vault.sessions || [];
   const externals = vault.externals || [];
 
-  // Group internal sessions by test type; prioritize FIRST valid attempt to prevent practice inflation,
-  // while still reporting latest & best separately.
-  const testToDomain = {
-    vocab: "VCI",
-    matrices: "FRI",
-    rotation: "VSI",
-    digit_span: "WMI",
-    symbol_search: "PSI",
-  };
-  const testReliability = {
-    vocab: 0.89,
-    matrices: 0.86,
-    rotation: 0.83,
-    digit_span: 0.88,
-    symbol_search: 0.84,
+  // Group internal sessions by test type; prioritize FIRST valid attempt to prevent practice inflation.
+  // Human-normed in-house tests (viqt, marsib) carry higher empirical anchor weight than procedural tests.
+  const testSpecs = {
+    viqt:          { dom: "VCI", rel: 0.90, weightMul: 1.05, normed: true },
+    vocab:         { dom: "VCI", rel: 0.89, weightMul: 0.95, normed: true },
+    marsib:        { dom: "FRI", rel: 0.87, weightMul: 1.05, normed: true },
+    matrices:      { dom: "FRI", rel: 0.84, weightMul: 0.72, normed: false },
+    rotation:      { dom: "VSI", rel: 0.82, weightMul: 0.75, normed: false },
+    digit_span:    { dom: "WMI", rel: 0.88, weightMul: 0.95, normed: true },
+    symbol_search: { dom: "PSI", rel: 0.84, weightMul: 0.90, normed: true },
   };
 
   const domainScores = {};
+  const domainObs = { VCI: [], FRI: [], VSI: [], WMI: [], PSI: [] };
   const observations = [];
 
-  for (const [testId, dom] of Object.entries(testToDomain)) {
+  for (const [testId, spec] of Object.entries(testSpecs)) {
+    const dom = spec.dom;
     const runs = sessions
       .filter(s => s.test === testId && typeof s.iq === "number")
       .sort((a, b) => (a.ts || 0) - (b.ts || 0));
     if (runs.length === 0) continue;
 
-    // For Verbal Synonyms (zero-repeat novel bank), we can safely pool up to 3 independent fresh runs
-    // weighted by inverse variance (1/SE^2) because there is ZERO item repetition!
-    // For Matrices/Rotation/DigitSpan/SymbolSearch, first attempt is cleanest against practice effects;
-    // subsequent attempts are flagged as practice-adjusted.
     let zEst, seEst, practiceNote;
     if (testId === "vocab") {
       const freshRuns = runs.slice(-3);
       let invVarSum = 0, weightedZ = 0;
       for (const r of freshRuns) {
-        const se = r.se || 0.32;
+        const se = r.se || 0.30;
         const iv = 1 / (se * se);
         invVarSum += iv;
         weightedZ += iqToZ(r.iq) * iv;
       }
       zEst = weightedZ / invVarSum;
       seEst = Math.max(0.18, 1 / Math.sqrt(invVarSum));
-      practiceNote = runs.length > 1 ? `Pooled ${freshRuns.length} fresh non-repeating runs` : "First run";
+      practiceNote = runs.length > 1 ? `Pooled ${freshRuns.length} fresh non-repeating CAT runs` : "Empirically calibrated CAT";
     } else {
       const first = runs[0];
       zEst = iqToZ(first.iq);
-      seEst = first.se || 0.34;
+      seEst = first.se || 0.32;
       practiceNote = runs.length > 1
-        ? `Anchored to 1st attempt (${runs.length} runs total; retakes excluded to avoid practice inflation)`
-        : "First attempt (clean baseline)";
+        ? `Anchored to 1st attempt (${runs.length} runs; retakes excluded)`
+        : (spec.normed ? "Human-normed 1st attempt" : "Procedural 1st attempt");
     }
 
-    const iqEst = Math.round(zToIQ(zEst) * 10) / 10;
-    domainScores[dom] = {
-      domain: dom,
-      label: CHC_META[dom].label,
-      short: CHC_META[dom].short,
-      iq: iqEst,
-      z: Math.round(zEst * 1000) / 1000,
-      se: Math.round(seEst * 1000) / 1000,
-      ci95: [Math.round(zToIQ(zEst - 1.96 * seEst)), Math.round(zToIQ(zEst + 1.96 * seEst))],
-      percentile: zToPercentile(zEst),
-      runs: runs.length,
-      latestIq: runs[runs.length - 1].iq,
-      practiceNote,
-    };
-
+    domainObs[dom].push({ testId, zEst, seEst, runs: runs.length, latestIq: runs[runs.length - 1].iq, practiceNote, normed: spec.normed, weightMul: spec.weightMul });
     observations.push({
       sourceKey: `local:${testId}`,
       label: CHC_META[dom].short,
       z: zEst,
       gLoad: CHC_META[dom].gLoad,
-      reliability: testReliability[testId],
+      reliability: spec.rel,
       domains: [dom],
-      weight: CHC_META[dom].gLoad * testReliability[testId] * 0.85, // slightly lower weight than clinical full-scale external norms
+      weight: CHC_META[dom].gLoad * spec.rel * spec.weightMul,
     });
+  }
+
+  for (const dom of CHC_DOMAINS) {
+    const list = domainObs[dom];
+    if (list.length === 0) continue;
+    let wSum = 0, wzSum = 0, invVar = 0, totalRuns = 0;
+    for (const o of list) {
+      const w = o.weightMul / (o.seEst * o.seEst);
+      wSum += w;
+      wzSum += w * o.zEst;
+      invVar += 1 / (o.seEst * o.seEst);
+      totalRuns += o.runs;
+    }
+    const zDom = wzSum / wSum;
+    const seDom = Math.max(0.18, 1 / Math.sqrt(invVar));
+    const hasNormed = list.some(o => o.normed);
+    domainScores[dom] = {
+      domain: dom,
+      label: CHC_META[dom].label,
+      short: CHC_META[dom].short,
+      iq: Math.round(zToIQ(zDom) * 10) / 10,
+      z: Math.round(zDom * 1000) / 1000,
+      se: Math.round(seDom * 1000) / 1000,
+      ci95: [Math.round(zToIQ(zDom - 1.96 * seDom)), Math.round(zToIQ(zDom + 1.96 * seDom))],
+      percentile: zToPercentile(zDom),
+      runs: totalRuns,
+      normed: hasNormed,
+      practiceNote: list.map(o => o.practiceNote).join(" · "),
+    };
   }
 
   for (const ext of externals) {
@@ -1415,16 +1487,18 @@ export function computeMasterComposite(vault) {
   const ciHi = Math.round(zToIQ(zComp + 1.96 * seTrueG));
 
   // Pick the highest-value next test that hasn't been taken yet to shrink 95% CI fastest
+  const takenTests = new Set(sessions.map(s => s.test));
   const localPriority = [
-    ["vocab", "VCI", "Verbal Synonyms CAT (VCI)", "Adds Crystallized Intelligence (Gc, g=0.85) with Brysbaert human prevalence norms."],
-    ["matrices", "FRI", "Progressive Matrices CAT (FRI)", "Adds Fluid Reasoning (Gf, g=0.88) — strongest single non-verbal predictor of g."],
-    ["digit_span", "WMI", "WAIS-IV Digit Span (WMI)", "Adds Working Memory (Gsm, g=0.70) using standard clinical Forward/Backward/Sequencing rules."],
-    ["rotation", "VSI", "3D Mental Rotation CAT (VSI)", "Adds Visual-Spatial Processing (Gv, g=0.74) with chiral 3D polycubes."],
-    ["symbol_search", "PSI", "WAIS-IV Symbol Search (PSI)", "Completes all 5 CHC broad domains with 120-second Processing Speed (Gs)."],
+    ["viqt", "OpenPsychometrics VIQT-45 (Human-Normed VCI)", "Exact 45-item 5-word synonym benchmark normed on 8,368 US-Census-weighted native English adults."],
+    ["marsib", "MaRs-IB Fluid Reasoning (Peer-Reviewed FRI)", "8-minute UCL Royal Society Open Science 3×3 matrix test with empirical adult item norms (N=659)."],
+    ["vocab", "Verbal Synonyms CAT (942 Fresh Items)", "Adaptive 3PL IRT run calibrated onto the 8,368-adult VIQT × 221k Brysbaert curve with zero repeats."],
+    ["digit_span", "WAIS-IV Digit Span (Clinical WMI)", "Adds Working Memory (Gsm, g=0.70) using standard clinical Forward/Backward/Sequencing rules."],
+    ["rotation", "3D Mental Rotation CAT (VSI)", "Adds Visual-Spatial Processing (Gv, g=0.74) with chiral 3D polycubes."],
+    ["symbol_search", "WAIS-IV Symbol Search (Clinical PSI)", "Completes all 5 CHC broad domains with 120-second Processing Speed (Gs)."],
   ];
   let nextRec = null;
-  for (const [id, dom, title, reason] of localPriority) {
-    if (!domainScores[dom]) {
+  for (const [id, title, reason] of localPriority) {
+    if (!takenTests.has(id)) {
       nextRec = { id, title, reason, external: false };
       break;
     }
