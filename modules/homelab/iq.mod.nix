@@ -21,8 +21,13 @@
       inherit (lib.ship) fences;
 
       port = 8996;
-      iqAssets = pkgs.runCommand "iq-assets" { } ''
-        mkdir -p $out
+      marsibTf1 = pkgs.fetchurl {
+        url = "https://osf.io/download/nd7qs/";
+        name = "marsib-tf1.zip";
+        hash = "sha256-phz+a/cJXTGFCwcsYjJUKndeYIDP7Q5ComLM8jYqmQI=";
+      };
+      iqAssets = pkgs.runCommand "iq-assets" { nativeBuildInputs = singleton pkgs.unzip; } ''
+        mkdir -p $out/marsib
         cp ${./iq/server.py} $out/server.py
         cp ${./iq/index.html} $out/index.html
         cp ${./iq/style.css} $out/style.css
@@ -34,7 +39,21 @@
         cp ${./iq/marsib_bank.json} $out/marsib_bank.json
         cp ${./iq/bfas_bank.json} $out/bfas_bank.json
         cp ${./iq/rationality_bank.json} $out/rationality_bank.json
-        cp -r ${./iq/marsib} $out/marsib
+
+        unzip -q ${marsibTf1} -d tmp_marsib
+        for i in $(seq 1 48); do
+          num=$(printf '%02d' "$i")
+          for ss in 1 2 3; do
+            m="tmp_marsib/tf1/tf1_''${i}_M_ss''${ss}.jpeg"
+            if [ -f "$m" ]; then
+              cp "$m" "$out/marsib/m''${num}_q.jpeg"
+              for t in 1 2 3 4; do
+                cp "tmp_marsib/tf1/tf1_''${i}_T''${t}_ss''${ss}_md.jpeg" "$out/marsib/m''${num}_t''${t}.jpeg"
+              done
+              break
+            fi
+          done
+        done
       '';
       iqBin = pkgs.writeShellApplication {
         name = "iq-server";
