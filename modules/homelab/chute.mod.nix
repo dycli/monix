@@ -56,6 +56,18 @@
           description = "Path to the 32-byte AES-256-GCM chunk encryption key (auto-created 0600 on first start).";
         };
 
+        tailscaleSocket = mkOption {
+          type = types.nullOr types.str;
+          default = "/run/tailscale/tailscaled.sock";
+          description = "Local tailscaled Unix socket for zero-password Tailnet WhoIs browser SSO.";
+        };
+
+        adminTailscale = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "Tailscale login email automatically bound to the owner admin account (user #1).";
+        };
+
         subdomain = mkOption {
           type = types.str;
           default = "chute";
@@ -127,6 +139,12 @@
           // optionalAttrs (cfg.encryptionKeyFile != null) {
             CHUTE_ENCRYPTION_KEY_FILE = cfg.encryptionKeyFile;
           }
+          // optionalAttrs (cfg.tailscaleSocket != null) {
+            CHUTE_TAILSCALE_SOCKET = cfg.tailscaleSocket;
+          }
+          // optionalAttrs (cfg.adminTailscale != null) {
+            CHUTE_ADMIN_TAILSCALE = cfg.adminTailscale;
+          }
           // optionalAttrs (cfg.apkPath != null) {
             CHUTE_APK_PATH = cfg.apkPath;
           };
@@ -136,7 +154,14 @@
             StateDirectory = "chute";
             StateDirectoryMode = "0750";
             UMask = "0027";
-            ReadOnlyPaths = singleton cfg.tokenFile;
+            RestrictAddressFamilies = [
+              "AF_UNIX"
+              "AF_INET"
+              "AF_INET6"
+            ];
+            ReadOnlyPaths =
+              singleton cfg.tokenFile
+              ++ optional (cfg.tailscaleSocket != null) cfg.tailscaleSocket;
             ExecStart = "${getExe cfg.package} serve";
             Restart = "on-failure";
             RestartSec = 2;

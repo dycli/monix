@@ -183,6 +183,7 @@
         services.chute = {
           enable = true;
           watchUser = config.primaryUser;
+          adminTailscale = "owner@tailnet.example";
         };
 
         services.parasail = {
