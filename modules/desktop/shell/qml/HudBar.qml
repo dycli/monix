@@ -102,7 +102,7 @@ Variants {
             const rotated = transform === 1 || transform === 3 || transform === 5 || transform === 7;
             const monW = Math.round((rotated ? activeMonitor.height : activeMonitor.width) / scale);
             const sampleX = monX + monW - Style.hudRightMargin - 10;
-            const sampleY = monY + Math.floor(Style.hudHeight / 2);
+            const sampleY = monY + Style.hudTopMargin + Math.floor(Style.hudHeight / 2);
 
             let hasHit = false;
             for (let i = 0; i < wins.length; i++) {
@@ -177,7 +177,7 @@ Variants {
             right: true
         }
         margins {
-            top: 0
+            top: Style.hudTopMargin
             right: 4
         }
 
@@ -385,6 +385,8 @@ Variants {
 
                             DecodeText {
                                 anchors.verticalCenter: parent.verticalCenter
+                                height: Style.hudHeight
+                                verticalAlignment: Text.AlignVCenter
                                 visible: window.btBatteryText.length > 0
                                 active: window.hudOpen && window.hasBtConnected
                                 startDelay: window.pinnedWaveDelay + 120 + (PowerService.hasBattery ? 60 : 0) + (window.hasNetwork ? 35 : 0)
@@ -416,7 +418,7 @@ Variants {
                         GlyphReveal {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 21
-                            height: 14
+                            height: Style.hudHeight
                             active: window.hudOpen
                             startDelay: window.pinnedWaveDelay + 190 + (window.hasNetwork ? 35 : 0)
                             duration: 140
@@ -435,6 +437,8 @@ Variants {
 
                         DecodeText {
                             anchors.verticalCenter: parent.verticalCenter
+                            height: Style.hudHeight
+                            verticalAlignment: Text.AlignVCenter
                             active: window.hudOpen
                             duration: 150
                             startDelay: window.pinnedWaveDelay + 130 + (window.hasNetwork ? 35 : 0)
@@ -483,6 +487,8 @@ Variants {
 
                 Clock {
                     anchors.verticalCenter: parent.verticalCenter
+                    height: Style.hudHeight
+                    verticalAlignment: Text.AlignVCenter
                     active: window.hudOpen
                     startDelay: window.pinnedWaveDelay
                     foregroundColor: window.fgColor
@@ -520,6 +526,8 @@ Variants {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    height: Style.hudHeight
+                    verticalAlignment: Text.AlignVCenter
                     visible: window.transientMode === "volume"
                     color: window.fgColor
                     font {
@@ -538,6 +546,8 @@ Variants {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        height: Style.hudHeight
+                        verticalAlignment: Text.AlignVCenter
                         color: window.fgColor
                         font {
                             family: Style.fontFamily
@@ -550,6 +560,8 @@ Variants {
 
                     DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
+                        height: Style.hudHeight
+                        verticalAlignment: Text.AlignVCenter
                         active: window.osdOpen && window.transientMode === "microphone"
                         duration: 160
                         color: window.fgColor
@@ -577,6 +589,8 @@ Variants {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    height: Style.hudHeight
+                    verticalAlignment: Text.AlignVCenter
                     visible: window.transientMode === "brightness"
                     color: window.fgColor
                     font {
@@ -595,6 +609,8 @@ Variants {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        height: Style.hudHeight
+                        verticalAlignment: Text.AlignVCenter
                         color: window.fgColor
                         font {
                             family: Style.fontFamily
@@ -607,6 +623,8 @@ Variants {
 
                     DecodeText {
                         anchors.verticalCenter: parent.verticalCenter
+                        height: Style.hudHeight
+                        verticalAlignment: Text.AlignVCenter
                         active: window.osdOpen && window.transientMode === "idle"
                         trigger: BarModeService.transientGeneration
                         duration: 160

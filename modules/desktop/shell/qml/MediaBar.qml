@@ -11,7 +11,7 @@ Item {
     property int revealStepDelay: 48
 
     implicitWidth: controls.implicitWidth
-    implicitHeight: 24
+    implicitHeight: Style.hudHeight
     width: implicitWidth
     height: implicitHeight
 
@@ -19,7 +19,7 @@ Item {
         id: controls
 
         anchors.verticalCenter: parent.verticalCenter
-        height: 24
+        height: Style.hudHeight
         spacing: 2
 
         Repeater {
@@ -57,7 +57,7 @@ Item {
                 }
 
                 width: available ? 20 : 0
-                height: 24
+                height: Style.hudHeight
                 visible: available
 
                 GlyphReveal {

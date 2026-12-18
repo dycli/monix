@@ -20,7 +20,7 @@ Item {
     readonly property bool hasItems: trayRepeater.count > 0
 
     implicitWidth: trayRow.implicitWidth
-    implicitHeight: 24
+    implicitHeight: Style.hudHeight
     width: implicitWidth
     height: implicitHeight
     visible: hasItems
@@ -44,7 +44,7 @@ Item {
                 readonly property int revIndex: Math.max(0, trayRepeater.count - 1 - index)
 
                 width: root.itemSize
-                height: 24
+                height: Style.hudHeight
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
 

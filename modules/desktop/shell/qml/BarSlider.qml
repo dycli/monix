@@ -18,7 +18,7 @@ Item {
     property color trackColor: Style.inactiveWorkspaceColor
 
     implicitWidth: 82
-    implicitHeight: 24
+    implicitHeight: Style.hudHeight
 
     Item {
         id: iconSlot
