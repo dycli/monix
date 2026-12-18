@@ -100,7 +100,7 @@ PanelWindow {
     }
 
     color: "transparent"
-    implicitWidth: Math.max(1, Math.ceil(actionRow.implicitWidth) + (pinnedIdle ? 38 : 0) + 12)
+    implicitWidth: Math.max(1, Math.ceil(actionRow.implicitWidth) + (pinnedIdle ? 16 : 0) + 12)
     implicitHeight: Style.hudHeight
     screen: targetScreen
     visible: shown || anim > 0.001
@@ -180,7 +180,7 @@ PanelWindow {
             bottom: parent.bottom
             left: parent.left
             right: parent.right
-            rightMargin: root.pinnedIdle ? 38 : 0
+            rightMargin: root.pinnedIdle ? 16 : 0
         }
         focus: root.shown
         opacity: root.anim
