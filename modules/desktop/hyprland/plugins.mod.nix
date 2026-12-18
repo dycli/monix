@@ -51,25 +51,27 @@
             -- is required. Actions spawn as shell commands, and under the Lua
             -- config `hyprctl dispatch` takes Lua expressions — legacy
             -- dispatcher syntax fails silently.
+            -- Geometric circle glyphs matching the workspace switcher:
+            -- solid circle (close), open circle (maximize), ringed dot (float).
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
               size = 20,
-              icon = "󰖭",
+              icon = "󰝥",
               action = "hyprctl dispatch 'hl.dsp.window.close()'",
             })
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
               size = 20,
-              icon = "󰖯",
+              icon = "󰝦",
               action = [=[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized" })']=],
             })
             hl.plugin.hyprbars.add_button({
               bg_color = "rgba(00000000)",
               fg_color = "rgb(222222)",
               size = 20,
-              icon = "󰖲",
+              icon = "󰐾",
               action = "hyprctl eval 'floating_panes.toggle_float()'",
             })
           end
