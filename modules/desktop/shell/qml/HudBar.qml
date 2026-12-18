@@ -156,9 +156,8 @@ Variants {
         }
         readonly property int rightStatusExtraDelay: (PowerService.hasBattery ? 70 : 0)
             + (hasNetwork ? 40 : 0) + (hasBtConnected ? 55 : 0)
-        readonly property int wsWaveDelay: pinnedWorkspacesVisible
+        readonly property int pinnedWaveDelay: pinnedWorkspacesVisible
             ? Math.max(1, pinnedWorkspaces.workspaceIds.length) * 45 : 0
-        readonly property int pinnedWaveDelay: wsWaveDelay + (pinnedIdle ? 45 : 0)
 
         readonly property real mainContentWidth: visualKind === "osd"
             ? osdRow.implicitWidth : (visualKind === "hud" ? hudRow.implicitWidth : 0)
@@ -179,7 +178,7 @@ Variants {
         }
         margins {
             top: 0
-            right: Style.hudRightMargin
+            right: 4
         }
 
         WlrLayershell.layer: WlrLayer.Top
@@ -228,8 +227,9 @@ Variants {
             }
         }
 
-        // Always-visible pinned top-right strip: active idle-inhibit icon to the
-        // left, workspace switcher anchored rightmost (hidden while power strip is open).
+        // Always-visible pinned top-right strip: fixed workspace switcher with a
+        // permanently reserved right-hand slot for the small idle-inhibit dot so
+        // toggling idle inhibit never shifts the workspace switcher.
         Row {
             id: pinnedRow
 
@@ -238,44 +238,8 @@ Variants {
                 verticalCenter: parent.verticalCenter
             }
             height: Style.hudHeight
-            spacing: 22
+            spacing: 0
             visible: window.pinnedWorkspacesVisible || window.pinnedIdle
-
-            Item {
-                id: pinnedIdleSlot
-
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: Style.hudHeight
-                visible: window.pinnedIdle
-
-                GlyphReveal {
-                    anchors.fill: parent
-                    active: window.hudOpen
-                    startDelay: window.wsWaveDelay
-                    duration: 140
-                    seed: 19
-                    glyphColor: window.fgColor
-
-                    Text {
-                        anchors.centerIn: parent
-                        color: window.fgColor
-                        font {
-                            family: Style.fontFamily
-                            pixelSize: Style.textFontSize
-                            weight: Style.fontWeight
-                        }
-                        renderType: Text.NativeRendering
-                        text: ""
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: PowerService.toggleIdleInhibit()
-                }
-            }
 
             Workspaces {
                 id: pinnedWorkspaces
@@ -288,6 +252,36 @@ Variants {
                 revealActive: window.hudOpen
                 revealBaseDelay: 0
                 revealStepDelay: 45
+            }
+
+            Item {
+                id: pinnedIdleSlot
+
+                anchors.verticalCenter: parent.verticalCenter
+                width: 10
+                height: Style.hudHeight
+                visible: window.pinnedWorkspacesVisible || window.pinnedIdle
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 5
+                    height: 5
+                    radius: 2.5
+                    antialiasing: true
+                    color: window.fgColor
+                    opacity: window.pinnedIdle ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 140 }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: window.pinnedIdle
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: PowerService.toggleIdleInhibit()
+                }
             }
         }
 
@@ -303,7 +297,7 @@ Variants {
             }
             opacity: window.anim
 
-            // Full Super-tap HUD: right-to-left glyph wave to the left of pinned [Idle] [Workspaces]:
+            // Full Super-tap HUD: right-to-left glyph wave to the left of pinned [Workspaces] [·]:
             // [Media + Systray]  [Bluetooth + Battery + Network]  [Clock]
             Row {
                 id: hudRow
