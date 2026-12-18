@@ -77,10 +77,14 @@
             '';
           };
         };
-        # lfish writes each file's page as <path>.html and content-hashes
-        # everything under /_/.
+        # dylanc.com bumps ?v= on every asset change, so versioned URLs cache
+        # immutably for a year; HTML and unversioned files stay fresh at the
+        # edge with async stale-while-revalidate.
         "dylanc.com" = {
-          locations."/".tryFiles = "$uri $uri.html $uri/index.html =404";
+          locations."/" = {
+            tryFiles = "$uri $uri.html $uri/index.html =404";
+            extraConfig = "add_header Cache-Control $dylanc_cache;";
+          };
           locations."/_/".extraConfig = "expires max;";
           extraConfig = "error_page 404 /404.html;";
         };
@@ -124,6 +128,10 @@
           appendHttpConfig = ''
             map $arg_v $suis_cache {
               "" no-cache;
+              default "public, max-age=31536000, immutable";
+            }
+            map $arg_v $dylanc_cache {
+              "" "public, max-age=60, stale-while-revalidate=86400";
               default "public, max-age=31536000, immutable";
             }
           '';
