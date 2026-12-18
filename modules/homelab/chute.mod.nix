@@ -38,6 +38,24 @@
           description = "Loopback TCP port for the Chute HTTP and SSE server.";
         };
 
+        publicPort = mkOption {
+          type = types.nullOr types.port;
+          default = 8987;
+          description = "Isolated loopback TCP port serving ONLY /s/* share links and /u/* blind file requests (404 on everything else).";
+        };
+
+        publicUrl = mkOption {
+          type = types.nullOr types.str;
+          default = "https://${cfg.subdomain}.su.is";
+          description = "Base URL used when generating public share and file request links.";
+        };
+
+        encryptionKeyFile = mkOption {
+          type = types.nullOr types.str;
+          default = "/var/lib/chute/chunk.key";
+          description = "Path to the 32-byte AES-256-GCM chunk encryption key (auto-created 0600 on first start).";
+        };
+
         subdomain = mkOption {
           type = types.str;
           default = "chute";
@@ -58,7 +76,13 @@
         watchUser = mkOption {
           type = types.nullOr types.str;
           default = null;
-          description = "Desktop user running the chute-watch Wayland clipboard sync user service.";
+          description = "Desktop user running the chute-watch Wayland clipboard + Sync folder user service.";
+        };
+
+        syncDir = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "Local folder auto-synced by chute-watch (defaults to /home/<watchUser>/Chute/Sync when watchUser is set).";
         };
       };
 
@@ -77,7 +101,7 @@
         shipProxy.routes.${cfg.subdomain} = mkIf cfg.enable {
           inherit (cfg) port;
           proxyExtra = ''
-            client_max_body_size 260m;
+            client_max_body_size 0;
             proxy_buffering off;
             proxy_request_buffering off;
             proxy_read_timeout 3600s;
@@ -85,7 +109,7 @@
         };
 
         systemd.services.chute = mkIf cfg.enable {
-          description = "Chute cross-device shared clipboard and file drop server";
+          description = "Chute cross-device Drop, Sync, Crate, and file sharing server";
           wantedBy = singleton "multi-user.target";
           after = singleton "network-online.target";
           wants = singleton "network-online.target";
@@ -93,6 +117,15 @@
             CHUTE_LISTEN = "127.0.0.1:${toString cfg.port}";
             CHUTE_DATA_DIR = "/var/lib/chute";
             CHUTE_TOKEN_FILE = cfg.tokenFile;
+          }
+          // optionalAttrs (cfg.publicPort != null) {
+            CHUTE_PUBLIC_LISTEN = "127.0.0.1:${toString cfg.publicPort}";
+          }
+          // optionalAttrs (cfg.publicUrl != null) {
+            CHUTE_PUBLIC_URL = cfg.publicUrl;
+          }
+          // optionalAttrs (cfg.encryptionKeyFile != null) {
+            CHUTE_ENCRYPTION_KEY_FILE = cfg.encryptionKeyFile;
           }
           // optionalAttrs (cfg.apkPath != null) {
             CHUTE_APK_PATH = cfg.apkPath;
@@ -108,14 +141,16 @@
             Restart = "on-failure";
             RestartSec = 2;
             SocketBindDeny = "any";
-            SocketBindAllow = singleton "tcp:${toString cfg.port}";
+            SocketBindAllow =
+              singleton "tcp:${toString cfg.port}"
+              ++ optional (cfg.publicPort != null) "tcp:${toString cfg.publicPort}";
             IPAddressAllow = fences.loopback;
             IPAddressDeny = "any";
           };
         };
 
         systemd.user.services.chute-watch = mkIf (cfg.enable && cfg.watchUser != null) {
-          description = "Chute Wayland clipboard sync daemon";
+          description = "Chute Wayland clipboard and Sync folder daemon";
           unitConfig.ConditionUser = cfg.watchUser;
           partOf = singleton "graphical-session.target";
           after = singleton "graphical-session.target";
@@ -129,6 +164,8 @@
             CHUTE_TOKEN_FILE = cfg.tokenFile;
             CHUTE_DEVICE = config.networking.hostName;
             CHUTE_DOWNLOADS_DIR = "/home/${cfg.watchUser}/Downloads";
+            CHUTE_SYNC_DIR =
+              if cfg.syncDir != null then cfg.syncDir else "/home/${cfg.watchUser}/Chute/Sync";
           };
           serviceConfig = {
             ExecStart = "${getExe cfg.package} watch";
