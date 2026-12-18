@@ -183,6 +183,7 @@
         services.chute = {
           enable = true;
           watchUser = config.primaryUser;
+          adminTailscale = "ddcleary1@gmail.com";
         };
 
         services.parasail = {
