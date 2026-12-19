@@ -172,8 +172,10 @@
         systemd.services.chute = mkIf cfg.enable {
           description = "Chute cross-device Drop, Sync, Crate, and file sharing server";
           wantedBy = singleton "multi-user.target";
-          after = singleton "network-online.target";
-          wants = singleton "network-online.target";
+          after =
+            singleton "network-online.target" ++ optional (cfg.tailscaleSocket != null) "tailscaled.service";
+          wants =
+            singleton "network-online.target" ++ optional (cfg.tailscaleSocket != null) "tailscaled.service";
           environment = {
             CHUTE_LISTEN = "127.0.0.1:${toString cfg.port}";
             CHUTE_DATA_DIR = "/var/lib/chute";
@@ -209,7 +211,8 @@
               "AF_INET6"
             ];
             ReadOnlyPaths =
-              singleton cfg.tokenFile ++ optional (cfg.tailscaleSocket != null) cfg.tailscaleSocket;
+              singleton cfg.tokenFile
+              ++ optional (cfg.tailscaleSocket != null) "-${lib.dirOf cfg.tailscaleSocket}";
             ExecStart = "${getExe cfg.package} serve";
             Restart = "on-failure";
             RestartSec = 2;

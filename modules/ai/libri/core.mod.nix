@@ -342,23 +342,21 @@
             ${assistant.group} = optionalAttrs (assistant.gid != null) { inherit (assistant) gid; };
           };
 
-          users.users = optionalAttrs (assistantUserAttrs != { }) {
-            ${assistant.user} = assistantUserAttrs;
-          };
+          users.users =
+            optionalAttrs (assistantUserAttrs != { }) {
+              ${assistant.user} = assistantUserAttrs;
+            }
+            // optionalAttrs (prefix == "libri" && config.primaryUser != assistant.user) {
+              ${config.primaryUser}.packages = singleton (
+                pkgs.writeShellScriptBin "libri" ''
+                  export LIBRI_SYSTEM_CONFIG_DIR="''${LIBRI_SYSTEM_CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/libri-core/system}"
+                  exec ${core} "$@"
+                ''
+              );
+            };
 
           environment.etc.${etcRelPath}.source = coreSetup;
           environment.sessionVariables = mkIf assistant.setSessionVariables coreEnvironment;
-          environment.systemPackages = lib.lists.optionals (prefix == "libri") (
-            singleton (
-              pkgs.writeShellScriptBin "libri" ''
-                if [ "$(${getExe' pkgs.coreutils "id"} -un)" = ${escapeShellArg assistant.user} ]; then
-                  export LIBRI_DATA_DIR="''${LIBRI_DATA_DIR:-${assistant.dataDir}}"
-                  export LIBRI_RUNTIME_DIR="''${LIBRI_RUNTIME_DIR:-${assistant.runtimeDir}}"
-                fi
-                exec ${core} "$@"
-              ''
-            )
-          );
 
           systemd.tmpfiles.settings =
             optionalAttrs rootOwnedConfigDir {
@@ -426,7 +424,6 @@
       users.groups = mkMerge (built |> map (a: a.users.groups));
       environment.etc = mkMerge (built |> map (a: a.environment.etc));
       environment.sessionVariables = mkMerge (built |> map (a: a.environment.sessionVariables));
-      environment.systemPackages = mkMerge (built |> map (a: a.environment.systemPackages));
       systemd.tmpfiles.settings = mkMerge (built |> map (a: a.systemd.tmpfiles.settings));
       systemd.services = mkMerge (built |> map (a: a.systemd.services));
     };
