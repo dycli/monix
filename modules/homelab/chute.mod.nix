@@ -247,4 +247,25 @@
         };
       };
     };
+
+  flake.nixosModules.desktop = self.nixosModules.chute-desktop;
+  flake.nixosModules.chute-desktop =
+    { lib, pkgs, ... }:
+    let
+      inherit (lib.generators) toJSON;
+      inherit (lib.lists) singleton;
+      desktopPkg = inputs.chute.packages.${pkgs.stdenv.hostPlatform.system}.desktop;
+      nativeHostManifest = toJSON { } {
+        name = "is.su.chute";
+        description = "Chute Desktop linked Zero-Knowledge Vault unlock host";
+        path = "${desktopPkg}/bin/chute-native-host";
+        type = "stdio";
+        allowed_origins = singleton "chrome-extension://balfohelflingnaaepnkdodogimfbnmm/";
+      };
+    in
+    {
+      environment.systemPackages = singleton desktopPkg;
+      environment.etc."brave/native-messaging-hosts/is.su.chute.json".text = nativeHostManifest;
+      environment.etc."chromium/native-messaging-hosts/is.su.chute.json".text = nativeHostManifest;
+    };
 }
