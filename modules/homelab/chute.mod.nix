@@ -94,7 +94,7 @@
         syncDir = mkOption {
           type = types.nullOr types.str;
           default = null;
-          description = "Local folder auto-synced by chute-watch (defaults to /home/<watchUser>/chute when watchUser is set, overridable via ~/.config/chute/config.toml).";
+          description = "Optional explicit override for the local folder auto-synced by chute-watch (defaults to /home/<watchUser>/chute/sync under CHUTE_DEFAULT_DIR, overridable via ~/.config/chute/config.toml).";
         };
       };
 
@@ -236,14 +236,11 @@
             CHUTE_URL = "http://127.0.0.1:${toString cfg.port}";
             CHUTE_TOKEN_FILE = cfg.tokenFile;
             CHUTE_DEVICE = config.networking.hostName;
-            CHUTE_DOWNLOADS_DIR = "/home/${cfg.watchUser}/Downloads";
+            CHUTE_DEFAULT_DIR = "/home/${cfg.watchUser}/chute";
           }
-          // (
-            if cfg.syncDir != null then
-              { CHUTE_SYNC_DIR = cfg.syncDir; }
-            else
-              { CHUTE_DEFAULT_SYNC_DIR = "/home/${cfg.watchUser}/chute"; }
-          );
+          // optionalAttrs (cfg.syncDir != null) {
+            CHUTE_SYNC_DIR = cfg.syncDir;
+          };
           serviceConfig = {
             ExecStart = "${getExe cfg.package} watch";
             Restart = "on-failure";
