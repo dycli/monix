@@ -55,6 +55,10 @@
             disable_splash_rendering = true;
             # Lets a restarted hyprlock take over a lock whose client crashed.
             allow_session_lock_restore = true;
+            # Wake monitors directly on input in the compositor so a hypridle
+            # restart or systemd idle-inhibit toggle cannot strand DPMS off.
+            key_press_enables_dpms = true;
+            mouse_move_enables_dpms = true;
           };
 
           cursor = {
