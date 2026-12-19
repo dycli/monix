@@ -655,9 +655,22 @@ function buildChiralPolycube(nCubes, rng) {
       }
       const nxt = [cur[0] + curDir[0], cur[1] + curDir[1], cur[2] + curDir[2]];
       const k = nxt.join(",");
-      if (occ.has(k)) {
-        // Try another orthogonal turn
-        const cands = shuffleWith(dirs, rng).filter(d => !occ.has([cur[0]+d[0], cur[1]+d[1], cur[2]+d[2]].join(",")));
+      // Classic Shepard-Metzler snake: each new cube touches ONLY `cur` (no 2x2 clumps or loops)
+      const touchesOther = dirs.some(d => {
+        const nk = `${nxt[0] + d[0]},${nxt[1] + d[1]},${nxt[2] + d[2]}`;
+        return occ.has(nk) && nk !== cur.join(",");
+      });
+      if (occ.has(k) || touchesOther) {
+        // Try another orthogonal turn that doesn't collide or touch non-parent cubes
+        const cands = shuffleWith(dirs, rng).filter(d => {
+          const cx = cur[0] + d[0], cy = cur[1] + d[1], cz = cur[2] + d[2];
+          const ck = `${cx},${cy},${cz}`;
+          if (occ.has(ck)) return false;
+          return !dirs.some(d2 => {
+            const nk = `${cx + d2[0]},${cy + d2[1]},${cz + d2[2]}`;
+            return occ.has(nk) && nk !== cur.join(",");
+          });
+        });
         if (cands.length === 0) { stuck = true; break; }
         curDir = cands[0];
         lastAxis = curDir[0] !== 0 ? 0 : curDir[1] !== 0 ? 1 : 2;
@@ -697,6 +710,231 @@ function mutatePolycube(cubes, origCanon, mirrorCanon, rng) {
   return mirrorCubes(cubes);
 }
 
+// Candidate non-degenerate trimetric camera angles in one front-upper octant:
+// - Strictly avoids axis alignments (0, π/2) and exact isometric diagonal (π/4 ≈ 0.785)
+// - Keeping candidates in one octant ensures disjoint CUBE_ROTATIONS_24 orientations
+//   never collapse to duplicate screen views!
+const CLEAR_CAMERA_CANDIDATES = (() => {
+  const yaws = [0.34, 0.56, 0.98, 1.18];
+  const pitches = [0.36, 0.46, 0.56];
+  const list = [];
+  for (const yaw of yaws) {
+    for (const pitch of pitches) {
+      list.push({ yaw, pitch });
+    }
+  }
+  return list;
+})();
+
+const CUBE_FACES = [
+  { n: [0, 1, 0],  v: [[0,1,0],[1,1,0],[1,1,1],[0,1,1]] },
+  { n: [0, -1, 0], v: [[0,0,0],[0,0,1],[1,0,1],[1,0,0]] },
+  { n: [1, 0, 0],  v: [[1,0,0],[1,0,1],[1,1,1],[1,1,0]] },
+  { n: [-1, 0, 0], v: [[0,0,0],[0,1,0],[0,1,1],[0,0,1]] },
+  { n: [0, 0, 1],  v: [[0,0,1],[0,1,1],[1,1,1],[1,0,1]] },
+  { n: [0, 0, -1], v: [[0,0,0],[1,0,0],[1,1,0],[0,1,0]] },
+];
+
+// Build exact back-to-front cube geometry for orthographic trimetric projection.
+// Sorting WHOLE cubes by (cubeCenter · viewVector) is mathematically an exact topological
+// sort of the occlusion DAG for axis-aligned unit cubes whenever vx, vy, vz are non-zero,
+// eliminating Escher face-sort overlaps completely.
+function buildProjectedPolycube(cubes, yaw, pitch) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+
+  // Camera view vector pointing toward viewer in world coords (matches z2 = dx*vx + dy*vy + dz*vz)
+  const vx = -sy * cp;
+  const vy = sp;
+  const vz = cy * cp;
+
+  let sx = 0, syc = 0, sz = 0;
+  for (const [x, y, z] of cubes) { sx += x; syc += y; sz += z; }
+  const cx0 = sx / cubes.length, cy0 = syc / cubes.length, cz0 = sz / cubes.length;
+
+  function proj(x, y, z) {
+    const dx = x - cx0, dy = y - cy0, dz = z - cz0;
+    const x1 = dx * cy + dz * sy;
+    const z1 = -dx * sy + dz * cy;
+    const y2 = dy * cp - z1 * sp;
+    const z2 = dy * sp + z1 * cp;
+    return [x1, -y2, z2];
+  }
+
+  // Sort cubes strictly back-to-front by view-direction depth
+  const ordered = cubes
+    .map((c, idx) => ({
+      c,
+      idx,
+      depth: (c[0] - cx0) * vx + (c[1] - cy0) * vy + (c[2] - cz0) * vz,
+      center2d: proj(c[0], c[1], c[2]),
+    }))
+    .sort((a, b) => a.depth - b.depth);
+
+  // Precompute front-facing faces & consistent camera-space directional lighting
+  // Light from upper-left-front in camera space: top brightest, left mid-bright, right shaded
+  const visibleFaces = [];
+  for (const face of CUBE_FACES) {
+    const [nx, ny, nz] = face.n;
+    const nx1 = nx * cy + nz * sy;
+    const nz1 = -nx * sy + nz * cy;
+    const ny2 = ny * cp - nz1 * sp;
+    const nz2 = ny * sp + nz1 * cp;
+    if (nz2 <= 0.04) continue;
+
+    // Consistent 3-tone shading based on camera-space face normal
+    let shade;
+    if (ny2 > 0.45) {
+      shade = "var(--cube-top, #e6edf7)";
+    } else if (nx1 < 0) {
+      shade = "var(--cube-front, #bac7db)";
+    } else {
+      shade = "var(--cube-right, #8898b2)";
+    }
+    visibleFaces.push({ face, shade });
+  }
+
+  const occ = new Set(cubes.map(c => c.join(",")));
+  const polys = [];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+  for (const item of ordered) {
+    const [bx, by, bz] = item.c;
+    for (const { face, shade } of visibleFaces) {
+      // Cull internal faces shared between adjacent cubes
+      if (occ.has(`${bx + face.n[0]},${by + face.n[1]},${bz + face.n[2]}`)) continue;
+      const pts = face.v.map(([fx, fy, fz]) => proj(bx + fx - 0.5, by + fy - 0.5, bz + fz - 0.5));
+      for (const p of pts) {
+        if (p[0] < minX) minX = p[0];
+        if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minY) minY = p[1];
+        if (p[1] > maxY) maxY = p[1];
+      }
+      polys.push({ pts, shade, cubeIdx: item.idx });
+    }
+  }
+
+  return { ordered, polys, minX, maxX, minY, maxY };
+}
+
+// Rasterize projected polycube onto a compact 48x48 cube-ID buffer in exact back-to-front order
+// to measure how many unoccluded pixels every single cube shows from (yaw, pitch).
+function evaluateCameraVisibility(cubes, yaw, pitch) {
+  const { ordered, polys, minX, maxX, minY, maxY } = buildProjectedPolycube(cubes, yaw, pitch);
+  const N = 48;
+  const span = Math.max(maxX - minX, maxY - minY, 2.5);
+  const scale = (N - 6) / span;
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const buf = new Int16Array(N * N);
+  buf.fill(-1);
+
+  const toGrid = ([x, y]) => [N / 2 + (x - midX) * scale, N / 2 + (y - midY) * scale];
+
+  function fillTri(ax, ay, bx, by, cx, cy, id) {
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+    const x1 = Math.min(N - 1, Math.ceil(Math.max(ax, bx, cx)));
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+    const y1 = Math.min(N - 1, Math.ceil(Math.max(ay, by, cy)));
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (Math.abs(area) < 1e-4) return;
+    const sgn = area > 0 ? 1 : -1;
+    for (let py = y0; py <= y1; py++) {
+      const y = py + 0.5;
+      for (let px = x0; px <= x1; px++) {
+        const x = px + 0.5;
+        const w0 = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) * sgn;
+        if (w0 < 0) continue;
+        const w1 = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) * sgn;
+        if (w1 < 0) continue;
+        const w2 = ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) * sgn;
+        if (w2 < 0) continue;
+        buf[py * N + px] = id;
+      }
+    }
+  }
+
+  for (const poly of polys) {
+    const p0 = toGrid(poly.pts[0]);
+    const p1 = toGrid(poly.pts[1]);
+    const p2 = toGrid(poly.pts[2]);
+    const p3 = toGrid(poly.pts[3]);
+    fillTri(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], poly.cubeIdx);
+    fillTri(p0[0], p0[1], p2[0], p2[1], p3[0], p3[1], poly.cubeIdx);
+  }
+
+  const counts = new Int32Array(cubes.length);
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] >= 0) counts[buf[i]]++;
+  }
+  let minVis = Infinity;
+  for (let i = 0; i < counts.length; i++) {
+    if (counts[i] < minVis) minVis = counts[i];
+  }
+
+  // Minimum 2D center separation between any two cubes (prevents near-coincident silhouettes)
+  let minSep = Infinity;
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i].center2d;
+    for (let j = i + 1; j < ordered.length; j++) {
+      const b = ordered[j].center2d;
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (d < minSep) minSep = d;
+    }
+  }
+
+  return { minVis, minSep, score: minVis * 100 + Math.min(minSep, 1.0) * 40 };
+}
+
+function chooseClearCamera(cubes, rng, preferredOctant = null) {
+  let scored = [];
+  for (const cand of CLEAR_CAMERA_CANDIDATES) {
+    if (preferredOctant !== null && Math.sign(cand.yaw) !== preferredOctant) continue;
+    const ev = evaluateCameraVisibility(cubes, cand.yaw, cand.pitch);
+    scored.push({ ...cand, ...ev });
+  }
+  if (scored.length === 0) {
+    scored = CLEAR_CAMERA_CANDIDATES.map(cand => ({
+      ...cand,
+      ...evaluateCameraVisibility(cubes, cand.yaw, cand.pitch),
+    }));
+  }
+  scored.sort((a, b) => b.score - a.score);
+  // Pick among the top clearly-visible angles (within 85% of best minVis and >= 18 px per cube)
+  const bestMinVis = scored[0].minVis;
+  const floor = Math.max(18, Math.floor(bestMinVis * 0.85));
+  const pool = scored.filter(c => c.minVis >= floor).slice(0, 6);
+  const chosen = pool.length > 0 ? pick(pool, rng) : scored[0];
+  return { yaw: chosen.yaw, pitch: chosen.pitch, minVis: chosen.minVis };
+}
+
+function pickClearRotation(baseCubes, rotPool, rng, usedExactSigs) {
+  let best = null;
+  for (const rot of rotPool) {
+    const rotated = normalizeCubes(applyIntMat(baseCubes, rot));
+    const sig = cubesSig(rotated);
+    if (usedExactSigs && usedExactSigs.has(sig)) continue;
+    const cam = chooseClearCamera(rotated, rng);
+    if (!best || cam.minVis > best.minVis) {
+      best = { cubes: rotated, sig, yaw: cam.yaw, pitch: cam.pitch, minVis: cam.minVis };
+    }
+  }
+  if (!best) {
+    // Fallback over all 24 rotations if the slice all collided under C2 symmetry
+    for (const rot of CUBE_ROTATIONS_24) {
+      const rotated = normalizeCubes(applyIntMat(baseCubes, rot));
+      const sig = cubesSig(rotated);
+      if (usedExactSigs && usedExactSigs.has(sig)) continue;
+      const cam = chooseClearCamera(rotated, rng);
+      if (!best || cam.minVis > best.minVis) {
+        best = { cubes: rotated, sig, yaw: cam.yaw, pitch: cam.pitch, minVis: cam.minVis };
+      }
+    }
+  }
+  if (best && usedExactSigs) usedExactSigs.add(best.sig);
+  return best;
+}
+
 export function generateRotationItem(targetB, seed) {
   const rng = mulberry32(seed);
   // Higher difficulty -> more cubes & harder 3D rotation angles (non-identity, multi-axis)
@@ -706,22 +944,23 @@ export function generateRotationItem(targetB, seed) {
   const mirrored = normalizeCubes(mirrorCubes(target));
   const mirrorCanon = canonicalRotationSig(mirrored);
 
-  // Pick a distinct non-trivial proper rotation for the correct option
+  // Pick a clear non-occluded camera for the target figure
+  const targetCam = chooseClearCamera(target, rng);
+
+  // Disjoint rotation pools + exact-sig dedup guarantee all 4 options and target show distinct 3D orientations
+  const usedExactSigs = new Set([cubesSig(target)]);
   const nonIdentityRots = shuffleWith(CUBE_ROTATIONS_24.slice(1), rng);
-  const correctCubes = normalizeCubes(applyIntMat(target, nonIdentityRots[0]));
-
-  // Distractors: 2 distinct rotations of the mirror enantiomorph + 1 structural mutation
-  const d1 = normalizeCubes(applyIntMat(mirrored, nonIdentityRots[1]));
-  const d2 = normalizeCubes(applyIntMat(mirrored, nonIdentityRots[2]));
+  const correctSpec = pickClearRotation(target, nonIdentityRots.slice(0, 6), rng, usedExactSigs);
+  const d1Spec = pickClearRotation(mirrored, nonIdentityRots.slice(6, 12), rng, usedExactSigs);
+  const d2Spec = pickClearRotation(mirrored, nonIdentityRots.slice(12, 18), rng, usedExactSigs);
   const mut = mutatePolycube(target, targetCanon, mirrorCanon, rng);
-  const d3 = normalizeCubes(applyIntMat(mut, nonIdentityRots[3]));
+  const d3Spec = pickClearRotation(mut, nonIdentityRots.slice(18, 23), rng, usedExactSigs);
 
-  // Give each option a distinct subtle camera yaw/pitch offset for authentic 3D feel
   const all = [
-    { cubes: correctCubes, isCorrect: true, yaw: 0.58 + rng() * 0.22, pitch: 0.44 + rng() * 0.16 },
-    { cubes: d1, isCorrect: false, yaw: 0.58 + rng() * 0.22, pitch: 0.44 + rng() * 0.16 },
-    { cubes: d2, isCorrect: false, yaw: 0.58 + rng() * 0.22, pitch: 0.44 + rng() * 0.16 },
-    { cubes: d3, isCorrect: false, yaw: 0.58 + rng() * 0.22, pitch: 0.44 + rng() * 0.16 },
+    { cubes: correctSpec.cubes, isCorrect: true, yaw: correctSpec.yaw, pitch: correctSpec.pitch },
+    { cubes: d1Spec.cubes, isCorrect: false, yaw: d1Spec.yaw, pitch: d1Spec.pitch },
+    { cubes: d2Spec.cubes, isCorrect: false, yaw: d2Spec.yaw, pitch: d2Spec.pitch },
+    { cubes: d3Spec.cubes, isCorrect: false, yaw: d3Spec.yaw, pitch: d3Spec.pitch },
   ];
   const order = shuffleWith([0, 1, 2, 3], rng);
   const options = order.map(i => all[i]);
@@ -733,71 +972,17 @@ export function generateRotationItem(targetB, seed) {
     a: 1.35,
     c: 0.25,
     nCubes,
-    target: { cubes: target, yaw: 0.65, pitch: 0.48 },
+    target: { cubes: target, yaw: targetCam.yaw, pitch: targetCam.pitch },
     options,
     correctIndex,
   };
 }
 
-// Render 3D polycube assembly to crisp shaded isometric SVG with exact painter's algorithm
+// Render 3D polycube assembly to crisp shaded trimetric SVG with exact per-cube painter's sort
 export function renderPolycubeSVG(spec, sizePx = 150) {
-  const { cubes, yaw = 0.65, pitch = 0.48 } = spec;
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const { cubes, yaw = 0.56, pitch = 0.46 } = spec;
+  const { polys, minX, maxX, minY, maxY } = buildProjectedPolycube(cubes, yaw, pitch);
 
-  // Center polycube at origin
-  let sx = 0, syc = 0, sz = 0;
-  for (const [x, y, z] of cubes) { sx += x; syc += y; sz += z; }
-  const cx0 = sx / cubes.length, cy0 = syc / cubes.length, cz0 = sz / cubes.length;
-
-  function proj(x, y, z) {
-    const dx = x - cx0, dy = y - cy0, dz = z - cz0;
-    // Rotate around Y (yaw), then around X (pitch)
-    const x1 = dx * cy + dz * sy;
-    const z1 = -dx * sy + dz * cy;
-    const y2 = dy * cp - z1 * sp;
-    const z2 = dy * sp + z1 * cp;
-    return [x1, -y2, z2]; // screen x, screen y (down), depth z2 (larger = closer)
-  }
-
-  // Unit cube face definitions (outward normals & 4 CCW corners)
-  const FACES = [
-    { n: [0, 1, 0],  shade: "var(--cube-top, #e6edf7)",   v: [[0,1,0],[1,1,0],[1,1,1],[0,1,1]] },
-    { n: [0, -1, 0], shade: "var(--cube-bot, #495264)",   v: [[0,0,0],[0,0,1],[1,0,1],[1,0,0]] },
-    { n: [1, 0, 0],  shade: "var(--cube-right, #9aa8bf)", v: [[1,0,0],[1,0,1],[1,1,1],[1,1,0]] },
-    { n: [-1, 0, 0], shade: "var(--cube-left, #6a778e)",  v: [[0,0,0],[0,1,0],[0,1,1],[0,0,1]] },
-    { n: [0, 0, 1],  shade: "var(--cube-front, #bac7db)", v: [[0,0,1],[0,1,1],[1,1,1],[1,0,1]] },
-    { n: [0, 0, -1], shade: "var(--cube-back, #576277)",  v: [[0,0,0],[1,0,0],[1,1,0],[0,1,0]] },
-  ];
-
-  const occ = new Set(cubes.map(c => c.join(",")));
-  const polys = [];
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-
-  for (const [bx, by, bz] of cubes) {
-    for (const face of FACES) {
-      // Hidden-face cull internal faces shared by adjacent cubes
-      if (occ.has(`${bx + face.n[0]},${by + face.n[1]},${bz + face.n[2]}`)) continue;
-      // Rotate face normal to check front-facing (normal.z2 > 0)
-      const [nx, ny, nz] = face.n;
-      const nz1 = -nx * sy + nz * cy;
-      const nz2 = ny * sp + nz1 * cp;
-      if (nz2 <= 0.02) continue;
-
-      const pts = face.v.map(([vx, vy, vz]) => proj(bx + vx - 0.5, by + vy - 0.5, bz + vz - 0.5));
-      let depth = 0;
-      for (const p of pts) {
-        if (p[0] < minX) minX = p[0];
-        if (p[0] > maxX) maxX = p[0];
-        if (p[1] < minY) minY = p[1];
-        if (p[1] > maxY) maxY = p[1];
-        depth += p[2];
-      }
-      polys.push({ pts, depth: depth / 4, shade: face.shade });
-    }
-  }
-
-  polys.sort((a, b) => a.depth - b.depth);
   const span = Math.max(maxX - minX, maxY - minY, 2.5);
   const scale = 76 / span;
   const midX = (minX + maxX) / 2;
