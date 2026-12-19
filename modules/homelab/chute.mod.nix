@@ -126,6 +126,11 @@
             group = "nginx";
             mode = "0755";
           };
+          "/var/lib/chute-extension".d = {
+            user = seat.user;
+            group = "nginx";
+            mode = "0755";
+          };
         };
 
         services.nginx.virtualHosts."${cfg.subdomain}.${config.shipProxy.domain}".locations =
@@ -145,6 +150,21 @@
                   default_type application/vnd.android.package-archive;
                   add_header Content-Disposition 'attachment; filename="chute.apk"';
                   add_header Cache-Control "no-cache";
+                '';
+              };
+              "/extension/" = {
+                alias = "/var/lib/chute-extension/";
+                extraConfig = ''
+                  autoindex on;
+                  add_header Cache-Control "no-cache";
+                  types {
+                    application/x-chrome-extension crx;
+                    application/x-xpinstall xpi;
+                    application/xml xml;
+                    application/json json;
+                    application/zip zip;
+                    text/plain txt;
+                  }
                 '';
               };
             };

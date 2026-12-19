@@ -20,10 +20,14 @@
   BraveWebDiscoveryEnabled = false;
   MetricsReportingEnabled = false;
 
-  # keepassxc owns credentials and identity data.
+  # Chute Vault owns credentials, passkeys, and identity data.
   PasswordManagerEnabled = false;
   AutofillCreditCardEnabled = false;
   AutofillAddressEnabled = false;
+  ExtensionInstallSources = [ "https://chute.su.is/extension/*" ];
+  ExtensionInstallForcelist = [
+    "balfohelflingnaaepnkdodogimfbnmm;https://chute.su.is/extension/update.xml"
+  ];
 
   # WebRTC must not enumerate tailnet or LAN addresses.
   WebRtcIPHandling = "default_public_interface_only";
