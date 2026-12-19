@@ -426,6 +426,7 @@
       users.groups = mkMerge (built |> map (a: a.users.groups));
       environment.etc = mkMerge (built |> map (a: a.environment.etc));
       environment.sessionVariables = mkMerge (built |> map (a: a.environment.sessionVariables));
+      environment.systemPackages = mkMerge (built |> map (a: a.environment.systemPackages));
       systemd.tmpfiles.settings = mkMerge (built |> map (a: a.systemd.tmpfiles.settings));
       systemd.services = mkMerge (built |> map (a: a.systemd.services));
     };
