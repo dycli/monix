@@ -48,8 +48,9 @@ in
 
       modelsDir = "/var/lib/models";
 
-      # Workaround: nixpkgs llama-cpp 1.1.1 predates NemoChonk (PR #35028) and
-      # built-in MTP (PR #35052); drop once nixpkgs bumps past 3ea58b12.
+      # Workaround: nixpkgs llama-cpp 1.1.1 predates NemoChonk (PR #35028),
+      # built-in MTP (PR #35052), and Muse Glimmer 1.5 vision/video (PR #35153);
+      # drop once nixpkgs bumps past b4db4ebf.
       llamaCpp =
         (pkgs.llama-cpp.override {
           rocmSupport = true;
@@ -61,8 +62,8 @@ in
               src = pkgs.fetchFromGitHub {
                 owner = "ggml-org";
                 repo = "llama.cpp";
-                rev = "3ea58b123c87a5a9f414fd9cd7476092655e6b8f";
-                hash = "sha256-j1GNe1kjM017pT7PxVFKNZQTTnIZCAkrl78n6GM7IC8=";
+                rev = "b4db4ebf88c515e9d525c4065748741e0912e829";
+                hash = "sha256-+7LW7yrRtrwTX4lB+OBYvILdVK9lTxnYIAXbPxFgIZk=";
               };
               npmDepsHash = "sha256-DTRhawes52okfj8z8F5fhrU7KeAOUoxyAcb1xaaRyiw=";
               doCheck = false;

@@ -763,6 +763,47 @@
           ];
         };
 
+        # Muse Glimmer 1.5 (30B dense, UD-Q4_K_XL + Q8_0 ViT-G/14 vision +
+        # DFlash-2 speculative drafter), fully resident on Water's 7900 XTX.
+        inference.models."muse-glimmer-1.5" = {
+          file = "muse-glimmer-1.5/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf";
+          mmproj = "muse-glimmer-1.5/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf";
+          vision = true;
+          fullOffload = true;
+          context = 65536;
+          output = 16384;
+          # The template accepts low, medium, high and xhigh and raises on any
+          # other level, which omp's minimal would send.
+          efforts = {
+            minimal = "low";
+          };
+          flags = [
+            "--model-draft"
+            "/var/lib/models/muse-glimmer-1.5/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+            "--spec-type"
+            "draft-dflash2"
+            "--spec-draft-n-max"
+            "15"
+            "--flash-attn"
+            "on"
+            "--jinja"
+            "--fit"
+            "on"
+            "--fit-target"
+            "3072"
+            "-np"
+            "1"
+            "-t"
+            "24"
+            "--temp"
+            "1.0"
+            "--top-p"
+            "0.95"
+            "--top-k"
+            "64"
+          ];
+        };
+
         system.stateVersion = "26.05";
       }
     )
