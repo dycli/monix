@@ -76,7 +76,7 @@
           inherit port;
           proxyExtra = "proxy_buffering off;";
         };
-        shipProxy.routes.home = {
+        shipProxy.routes.hob = {
           inherit port;
           # Disable nginx buffering so live fMP4 camera streams start immediately.
           proxyExtra = "proxy_buffering off;";
@@ -85,7 +85,7 @@
           proxyPass = "http://127.0.0.1:1984/api/ws";
           proxyWebsockets = true;
         };
-        services.nginx.virtualHosts."home.${config.shipProxy.domain}".locations = {
+        services.nginx.virtualHosts."hob.${config.shipProxy.domain}".locations = {
           "= /" = {
             proxyPass = "http://127.0.0.1:${toString port}/home";
           };
@@ -94,6 +94,11 @@
             proxyPass = "http://127.0.0.1:1984/api/ws";
             proxyWebsockets = true;
           };
+        };
+        services.nginx.virtualHosts."home.${config.shipProxy.domain}" = {
+          useACMEHost = config.shipProxy.domain;
+          forceSSL = true;
+          locations."/".return = "301 https://hob.${config.shipProxy.domain}$request_uri";
         };
         networking.firewall.interfaces.${cfg.lan.interface}.allowedTCPPorts = singleton port;
 

@@ -1400,8 +1400,21 @@ const CHC_CORR = {
 // Gold-standard external human-normed benchmarks Dylan can take & log
 export const EXTERNAL_BENCHMARKS = [
   {
+    id: "core",
+    name: "CORE (CognitiveMetrics)",
+    url: "https://cognitivemetrics.com/test/CORE",
+    gLoad: 0.91,
+    reliability: 0.97,
+    domains: ["VCI", "FRI", "VSI", "WMI", "PSI"],
+    type: "Full Scale",
+    cost: "Free / paid breakdown",
+    time: "60–90 min (modular)",
+    notes: "CognitiveMetrics' modern successor to CAIT: 17-subtest CHC full battery with IRT scoring, WAIS-5-aligned age norms, and α ≈ 0.97 reliability (Visual Puzzles, Spatial Awareness, Figure Weights, Matrix Reasoning, Graph Mapping, Analogies, Antonyms, etc.).",
+    priority: 1,
+  },
+  {
     id: "cait",
-    name: "CAIT (CognitiveMetrics)",
+    name: "CAIT (CognitiveMetrics — Legacy)",
     url: "https://cognitivemetrics.com/test/CAIT",
     gLoad: 0.88,
     reliability: 0.94,
@@ -1409,8 +1422,8 @@ export const EXTERNAL_BENCHMARKS = [
     type: "Full Scale",
     cost: "Free (basic) / paid breakdown",
     time: "40–50 min",
-    notes: "Closest online analog to the clinical WAIS-IV (r ≈ 0.85–0.90). Multi-domain: Vocab, General Knowledge, Visual Puzzles, Figure Weights, Block Design, Digit Span, Symbol Search.",
-    priority: 1,
+    notes: "Superseded by CORE. Streamlined WAIS-IV-inspired battery (Vocab, General Knowledge, Visual Puzzles, Figure Weights, Block Design, Digit Span, Symbol Search).",
+    priority: 2,
   },
   {
     id: "jcti",
