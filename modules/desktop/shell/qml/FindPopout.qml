@@ -16,7 +16,6 @@ PanelWindow {
     property int selectedIndex: 0
     readonly property bool shown: BarModeService.isOpen("find", screenName)
     readonly property bool inSettings: BarModeService.settingsSection.length > 0
-    property real anim: shown ? 1 : 0
 
     readonly property real screenHeight: targetScreen ? targetScreen.height : 900
     readonly property int topOffset: Math.max(48, Math.round(screenHeight * 0.14))
@@ -212,7 +211,7 @@ PanelWindow {
 
     color: "transparent"
     screen: targetScreen
-    visible: shown || anim > 0.001
+    visible: root.shown
 
     anchors {
         top: true
@@ -225,14 +224,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "kestrel:popout"
     WlrLayershell.keyboardFocus: root.shown
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    Behavior on anim {
-        NumberAnimation {
-            duration: root.shown ? 45 : 70
-            easing.type: root.shown ? Easing.OutCubic : Easing.InCubic
-        }
-    }
+        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     onResultsChanged: selectedIndex = Math.min(selectedIndex, Math.max(0, results.length - 1))
     onSettingCatalogChanged: ensureValidSettingsSection()
@@ -240,6 +232,7 @@ PanelWindow {
         if (inSettings) {
             ensureValidSettingsSection();
         } else if (shown) {
+            search.forceActiveFocus();
             focusTimer.start();
         }
     }
@@ -249,8 +242,10 @@ PanelWindow {
             FileSearchService.clear();
             selectedIndex = 0;
             ensureValidSettingsSection();
-            if (!inSettings)
+            if (!inSettings) {
+                search.forceActiveFocus();
                 focusTimer.start();
+            }
         } else {
             root.dragging = false;
             FileSearchService.clear();
@@ -267,7 +262,10 @@ PanelWindow {
         id: focusTimer
 
         interval: 0
-        onTriggered: search.forceActiveFocus()
+        onTriggered: {
+            if (root.shown && !root.inSettings && !search.activeFocus)
+                search.forceActiveFocus();
+        }
     }
 
     Shortcut {
@@ -293,14 +291,7 @@ PanelWindow {
         height: root.cardHeight
         x: Math.max(12, Math.min(root.width - width - 12, defaultX + root.dragOffsetX))
         y: Math.max(12, Math.min(root.height - height - 12, defaultY + root.dragOffsetY))
-        opacity: root.anim
-
-        Behavior on height {
-            NumberAnimation {
-                duration: 150
-                easing.type: Easing.OutCubic
-            }
-        }
+        opacity: 1
 
         PopupSurface {
             // Drag anywhere on empty card chrome/header to reposition the launcher;

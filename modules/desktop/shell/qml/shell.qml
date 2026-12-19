@@ -3,6 +3,7 @@
 //@ pragma UseQApplication
 
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import QtQuick
 
@@ -11,6 +12,46 @@ ShellRoot {
         DisplayState.refresh();
         InputState.applyNow();
         PowerSettingsState.applyAutomaticProfile();
+    }
+
+    // Zero-fork Wayland global shortcuts routed straight from Hyprland into the
+    // already-running shell daemon (<1 ms, no cold `quickshell` process spawn).
+    GlobalShortcut {
+        appid: "kestrel"
+        name: "launcher"
+        description: "Toggle application launcher"
+        onPressed: BarModeService.toggle("find", OsdService.focusedScreenName)
+    }
+
+    GlobalShortcut {
+        appid: "kestrel"
+        name: "settings"
+        description: "Toggle settings"
+        onPressed: BarModeService.toggleSettings(OsdService.focusedScreenName)
+    }
+
+    GlobalShortcut {
+        appid: "kestrel"
+        name: "session"
+        description: "Toggle power menu"
+        onPressed: BarModeService.toggle("session", OsdService.focusedScreenName)
+    }
+
+    GlobalShortcut {
+        appid: "kestrel"
+        name: "clipboard"
+        description: "Toggle clipboard history"
+        onPressed: BarModeService.toggle("clipboard", OsdService.focusedScreenName)
+    }
+
+    GlobalShortcut {
+        appid: "kestrel"
+        name: "idleInhibit"
+        description: "Toggle idle inhibit"
+        onPressed: {
+            PowerService.toggleIdleInhibit();
+            OsdService.showIdleInhibit();
+        }
     }
 
     HudBar {}

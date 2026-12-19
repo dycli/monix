@@ -259,16 +259,8 @@
           "Toggle status HUD"
           { release = true; }
         )
-        (mkBind "SUPER + SEMICOLON"
-          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call settings toggle")''
-          "Open settings"
-          { }
-        )
-        (mkBind "SUPER + BACKSPACE"
-          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call session toggle")''
-          "Power menu"
-          { }
-        )
+        (mkBind "SUPER + SEMICOLON" ''hl.dsp.global("kestrel:settings")'' "Open settings" { })
+        (mkBind "SUPER + BACKSPACE" ''hl.dsp.global("kestrel:session")'' "Power menu" { })
         (mkBind "SUPER + SLASH" ''hl.dsp.exec_cmd("${passwordManager}")'' "Open password manager" { })
         (mkBind "SUPER + C" ''hl.dsp.send_shortcut({ mods = "CTRL", key = "Insert" })''
           "Copy (send Ctrl+Insert to focused window)"
@@ -284,11 +276,7 @@
           "Open calculator"
           { }
         )
-        (mkBind "SUPER + D"
-          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call launcher toggle")''
-          "Find applications"
-          { }
-        )
+        (mkBind "SUPER + D" ''hl.dsp.global("kestrel:launcher")'' "Find applications" { })
         (mkBind "SUPER + E" ''hl.dsp.exec_cmd("${email}")'' "Open email" { })
         (mkBind "SUPER + N" ''hl.dsp.exec_cmd("${terminal} -e ${editor}")'' "Open editor" { })
         (mkBind "SUPER + R" ''hl.dsp.exec_cmd("${terminal} -e lf")'' "Open file manager" { })
@@ -316,11 +304,7 @@
         (mkBind "SUPER + SHIFT + ESCAPE" "hl.dsp.exit()" "Exit Hyprland" { })
         (mkBind "SUPER + CTRL + ESCAPE" ''hl.dsp.exec_cmd("reboot")'' "Reboot" { })
         (mkBind "SUPER + SHIFT + CTRL + ESCAPE" ''hl.dsp.exec_cmd("systemctl poweroff")'' "Power off" { })
-        (mkBind "SUPER + I"
-          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call power toggleIdleInhibit")''
-          "Toggle idle inhibit"
-          { }
-        )
+        (mkBind "SUPER + I" ''hl.dsp.global("kestrel:idleInhibit")'' "Toggle idle inhibit" { })
 
         (mkBind "SUPER + T" "function() layout_dispatch.toggle_split() end"
           "Flip split or stack orientation"
@@ -427,11 +411,7 @@
         )
         (mkBind "SUPER + PRINT" ''hl.dsp.exec_cmd("${getExe pkgs.hyprpicker} -a")'' "Pick color" { })
 
-        (mkBind "SUPER + SHIFT + V"
-          ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call clipboard toggle")''
-          "Clipboard history"
-          { }
-        )
+        (mkBind "SUPER + SHIFT + V" ''hl.dsp.global("kestrel:clipboard")'' "Clipboard history" { })
 
         (mkBind "SUPER + mouse:272" "hl.dsp.window.drag()" "Move window" { mouse = true; })
         (mkBind "SUPER + mouse:273" "hl.dsp.window.resize()" "Resize window" { mouse = true; })

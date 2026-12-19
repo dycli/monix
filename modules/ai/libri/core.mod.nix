@@ -348,6 +348,17 @@
 
           environment.etc.${etcRelPath}.source = coreSetup;
           environment.sessionVariables = mkIf assistant.setSessionVariables coreEnvironment;
+          environment.systemPackages = lib.lists.optionals (prefix == "libri") (
+            singleton (
+              pkgs.writeShellScriptBin "libri" ''
+                if [ "$(${getExe' pkgs.coreutils "id"} -un)" = ${escapeShellArg assistant.user} ]; then
+                  export LIBRI_DATA_DIR="''${LIBRI_DATA_DIR:-${assistant.dataDir}}"
+                  export LIBRI_RUNTIME_DIR="''${LIBRI_RUNTIME_DIR:-${assistant.runtimeDir}}"
+                fi
+                exec ${core} "$@"
+              ''
+            )
+          );
 
           systemd.tmpfiles.settings =
             optionalAttrs rootOwnedConfigDir {

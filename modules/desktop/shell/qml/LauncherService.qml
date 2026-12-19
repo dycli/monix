@@ -11,6 +11,33 @@ QtObject {
     id: root
 
     readonly property var applications: DesktopEntries.applications.values
+    // Pre-normalized app index rebuilt only when desktop entries change (zero regexes per keystroke).
+    readonly property var indexedApplications: {
+        const seen = new Set();
+        const list = [];
+        for (const app of applications) {
+            if (!app || !app.id || seen.has(app.id))
+                continue;
+            seen.add(app.id);
+            const name = normalize(app.name);
+            const words = name.length > 0 ? name.split(" ") : [];
+            const compactName = name.replace(/ /g, "");
+            const searchable = [
+                name,
+                normalize(app.genericName),
+                normalize((app.keywords || []).join(" ")),
+                normalize(app.comment)
+            ].join(" ");
+            list.push({
+                "app": app,
+                "name": name,
+                "words": words,
+                "compactName": compactName,
+                "searchable": searchable
+            });
+        }
+        return list;
+    }
     property var usage: ({})
     property bool historyLoaded: false
     property var pendingWindowActions: []
@@ -83,49 +110,39 @@ QtObject {
         return 1000 - gaps * 8 - position;
     }
 
-    function matchScore(app, query: string): real {
-        const needle = normalize(query);
+    function matchEntryScore(entry, needle: string, compactNeedle: string, tokens): real {
         if (needle.length === 0)
-            return usageScore(app);
+            return usageScore(entry.app);
 
-        const name = normalize(app.name);
-        const genericName = normalize(app.genericName);
-        const keywords = normalize((app.keywords || []).join(" "));
-        const comment = normalize(app.comment);
-        const searchable = [name, genericName, keywords, comment].join(" ");
-        const tokens = needle.split(" ").filter(token => token.length > 0);
-        if (!tokens.every(token => searchable.includes(token))) {
-            const compactNeedle = needle.replace(/ /g, "");
-            const compactName = name.replace(/ /g, "");
-            const fuzzy = subsequenceScore(compactNeedle, compactName);
-            return fuzzy < 0 ? -1 : fuzzy + usageScore(app) * 0.05;
+        if (!tokens.every(token => entry.searchable.includes(token))) {
+            const fuzzy = subsequenceScore(compactNeedle, entry.compactName);
+            return fuzzy < 0 ? -1 : fuzzy + usageScore(entry.app) * 0.05;
         }
 
         let score = 3000;
-        if (name === needle)
+        if (entry.name === needle)
             score = 10000;
-        else if (name.startsWith(needle))
-            score = 8000 - name.length;
-        else if (name.split(" ").some(word => word.startsWith(needle)))
+        else if (entry.name.startsWith(needle))
+            score = 8000 - entry.name.length;
+        else if (entry.words.some(word => word.startsWith(needle)))
             score = 6500;
-        else if (name.includes(needle))
+        else if (entry.name.includes(needle))
             score = 5000;
-        else if (tokens.every(token => name.split(" ").some(word => word.startsWith(token))))
+        else if (tokens.every(token => entry.words.some(word => word.startsWith(token))))
             score = 4200;
 
-        return score + usageScore(app) * 0.05;
+        return score + usageScore(entry.app) * 0.05;
     }
 
     function results(query: string, limit: int): var {
-        const seen = new Set();
+        const needle = normalize(query);
+        const compactNeedle = needle.replace(/ /g, "");
+        const tokens = needle.length > 0 ? needle.split(" ").filter(token => token.length > 0) : [];
         const matches = [];
-        for (const app of applications) {
-            if (!app || !app.id || seen.has(app.id))
-                continue;
-            seen.add(app.id);
-            const score = matchScore(app, query);
+        for (const entry of indexedApplications) {
+            const score = matchEntryScore(entry, needle, compactNeedle, tokens);
             if (score >= 0)
-                matches.push({ "app": app, "score": score });
+                matches.push({ "app": entry.app, "score": score });
         }
 
         matches.sort((left, right) => {
