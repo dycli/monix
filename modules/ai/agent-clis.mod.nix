@@ -76,6 +76,7 @@
             claude-code
             codex
             dsh
+            grok
             muse-code
             omp
             pi

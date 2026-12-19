@@ -238,6 +238,7 @@
               codex.child_mode = "never";
               agy.child_mode = "full-access";
               dsh.child_mode = "full-access";
+              grok.child_mode = "full-access";
               muse.child_mode = "allowAll";
               omp.child_mode = "full-access";
               opencode.child_mode = "full-access";

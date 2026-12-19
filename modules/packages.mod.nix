@@ -151,6 +151,7 @@ in
         pkgs.clippy
         pkgs.codex
         pkgs.gcc
+        pkgs.grok
         pkgs.opencode
         pkgs.omp
         pkgs.pi
