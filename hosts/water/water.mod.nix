@@ -246,7 +246,7 @@
           };
 
           a2a = {
-            enable = true;
+            enable = false;
             port = 8951;
             peersFile = "/var/lib/libri-core/a2a-peers.json";
             tokenFile = "/var/lib/libri-core/a2a.token";
@@ -334,7 +334,7 @@
             };
             ui.enable = true;
             a2a = {
-              enable = true;
+              enable = false;
               environment = {
                 LIBRI_A2A_NAME = "Bridge";
                 LIBRI_A2A_PEERS_FILE = "/var/lib/libri-core/a2a-peers.json";
@@ -361,7 +361,6 @@
             "hippo2.service"
             "libri-core.service"
             "libri-gateway.service"
-            "libri-addon-a2a.service"
             "nginx.service"
             "tuwunel.service"
           ];
