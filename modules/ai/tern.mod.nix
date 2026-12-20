@@ -43,8 +43,8 @@
     {
       # System remote service (root, logins through PAM) lets a tailnet login
       # or authorized SSH key open sessions as either bridge or the primary
-      # user without passwords. katara's own `tern remote serve --user` keeps
-      # UDP 8376, so this one takes 8377.
+      # user without passwords on Tern's default UDP port (8376) so tailnet
+      # discovery and portless hostnames work out of the box.
       # tailscale = true is safe here: tailscale0 is the only interface the
       # firewall trusts, so only tailscaled delivers tailnet addresses.
       environment.etc."tern/access.toml".text = ''
@@ -76,7 +76,7 @@
         ];
         wants = singleton "network-online.target";
         serviceConfig = {
-          ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8377 --state-dir /var/lib/tern --access /etc/tern/access.toml";
+          ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8376 --state-dir /var/lib/tern --access /etc/tern/access.toml";
           StateDirectory = "tern";
           StateDirectoryMode = "0700";
           Restart = "on-failure";
