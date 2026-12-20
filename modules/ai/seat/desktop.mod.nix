@@ -178,6 +178,7 @@ in
         libri-addon-desktop = session // {
           serviceConfig = seatRuntimeAccess;
         };
+        tern-remote = session;
 
         seat-vnc = {
           description = "VNC to the seat's session, on the tailnet";

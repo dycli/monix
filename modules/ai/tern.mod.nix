@@ -1,0 +1,102 @@
+# Tern 1.0 (Stencil Labs, MIT): native Rust terminal workspace with a session
+# daemon, remote hosts over Tailscale, and Android/macOS clients.
+{ self, ... }:
+{
+  flake.nixosModules.lab = self.nixosModules.tern;
+  flake.nixosModules.tern =
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
+    let
+      inherit (lib.lists) singleton;
+      inherit (lib.meta) getExe';
+
+      tern = pkgs.stdenv.mkDerivation {
+        pname = "tern";
+        version = "1.0.0";
+        src = pkgs.fetchurl {
+          url = "https://dl.stencil.so/builds/tern/20261220-103148-02e75c1/Tern-1.0.0-linux-x86_64.tar.gz";
+          sha256 = "d939da715c2c45a9597a7b454c96576b98961cf389f4c9cb4d1540fcbaab9443";
+        };
+        sourceRoot = "tern";
+        nativeBuildInputs = singleton pkgs.autoPatchelfHook;
+        buildInputs = singleton pkgs.stdenv.cc.cc.lib;
+        # The window, audio, and remote logins (libpam) load libraries by name
+        # at run time (dlopen), which autoPatchelf cannot see; runtimeDependencies
+        # puts them on the binary's search path.
+        runtimeDependencies = [
+          pkgs.alsa-lib
+          pkgs.libglvnd
+          pkgs.libpulseaudio
+          pkgs.libxkbcommon
+          pkgs.linux-pam
+          pkgs.vulkan-loader
+          pkgs.wayland
+        ];
+        installPhase = "install -Dm755 tern $out/bin/tern";
+        meta.license = lib.licenses.mit;
+      };
+    in
+    {
+      # System remote service (root, logins through PAM) lets a tailnet login
+      # or authorized SSH key open sessions as either bridge or the primary
+      # user without passwords. katara's own `tern remote serve --user` keeps
+      # UDP 8376, so this one takes 8377.
+      # tailscale = true is safe here: tailscale0 is the only interface the
+      # firewall trusts, so only tailscaled delivers tailnet addresses.
+      environment.etc."tern/access.toml".text = ''
+        tailscale = true
+
+        [[allow]]
+        method = "tailscale"
+        identity = "owner@tailnet.example"
+        users = ["bridge", "${config.primaryUser}"]
+
+        # The phone's replies outgrow the 1280-byte tailnet MTU before the
+        # tailnet check runs, so it signs in with a key in authorized_keys instead.
+        [[allow]]
+        method = "ssh-key"
+        identity = "*"
+        users = ["bridge", "${config.primaryUser}"]
+      '';
+      # Tern opens each session through PAM (account and session stages,
+      # no password step), under the service name "tern".
+      security.pam.services.tern = { };
+      systemd.services.tern-remote = {
+        # Tern reads access.toml only at start.
+        restartTriggers = singleton config.environment.etc."tern/access.toml".source;
+        description = "Tern remote sessions";
+        wantedBy = singleton "multi-user.target";
+        after = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        wants = singleton "network-online.target";
+        serviceConfig = {
+          ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8377 --state-dir /var/lib/tern --access /etc/tern/access.toml";
+          StateDirectory = "tern";
+          StateDirectoryMode = "0700";
+          Restart = "on-failure";
+        };
+      };
+
+      environment.systemPackages = [
+        tern
+        # The tarball ships no icon or desktop file.
+        (pkgs.makeDesktopItem {
+          name = "tern";
+          desktopName = "Tern";
+          comment = "Terminal workspace";
+          exec = "${getExe' tern "tern"} %U";
+          icon = "utilities-terminal";
+          categories = [
+            "System"
+            "TerminalEmulator"
+          ];
+        })
+      ];
+    };
+}
