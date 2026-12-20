@@ -6,8 +6,10 @@
 { self, ... }:
 let
   # nu inherits SHIP_NU, so a bash or zsh launched from within nu stays put.
+  # Skip non-tty / env-capture shells (e.g. Tern's `$SHELL -l -i -c` probe with
+  # TERN_ENV_CAPTURE=1 and /dev/null stdin) so `-c` completes cleanly.
   enterNushell = ''
-    if [[ $- == *i* ]] && [[ -z "''${SHIP_NU:-}" ]] && command -v nu >/dev/null 2>&1; then
+    if [[ $- == *i* ]] && [[ -t 0 ]] && [[ -z "''${TERN_ENV_CAPTURE:-}" ]] && [[ -z "''${SHIP_NU:-}" ]] && command -v nu >/dev/null 2>&1; then
       export SHIP_NU=1
       exec nu
     fi
