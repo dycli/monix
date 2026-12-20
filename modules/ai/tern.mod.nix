@@ -150,5 +150,35 @@ in
           Restart = "on-failure";
         };
       };
+
+      # Start bridge's Tern session daemon automatically at boot so Tern host
+      # plugins (e.g. `tern-jobs` scheduled agent jobs) run 24/7 across reboots
+      # even before any desktop attaches. If a daemon is already listening on
+      # the socket (e.g. during switcharoo), `tern daemon` exits 0 cleanly
+      # without disturbing live panes.
+      systemd.services.tern-daemon-bridge = {
+        description = "Boot-persistent Tern session daemon for bridge";
+        wantedBy = singleton "multi-user.target";
+        after = [
+          "network-online.target"
+          "tern-remote.service"
+        ];
+        wants = singleton "network-online.target";
+        restartIfChanged = false;
+        stopIfChanged = false;
+        serviceConfig = {
+          Type = "simple";
+          User = "bridge";
+          Group = "bridge";
+          WorkingDirectory = "/home/bridge";
+          Environment = [
+            "HOME=/home/bridge"
+            "PATH=/etc/profiles/per-user/bridge/bin:/home/bridge/.local/state/tern/remote-bin:/run/current-system/sw/bin"
+          ];
+          ExecStart = "${getExe' tern "tern"} daemon --socket /home/bridge/.config/tern/daemon.sock";
+          Restart = "on-failure";
+          RestartSec = "5s";
+        };
+      };
     };
 }
