@@ -150,7 +150,6 @@ in
     chute.restartTriggers = singleton ./secrets/chute-token.age;
   };
   libri.assistants.bridge.addons.search.environment = searchSockets;
-  libri.assistants.suki.addons.search.environment = searchSockets;
   nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
   news.decisionsSocket = "/run/key-proxy/gemini_decisions.sock";
   services.parasail.geminiKeyFile = config.secrets.gemini-api-key.path;

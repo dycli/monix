@@ -1,20 +1,14 @@
 # The assistants' code runners (assistant-computer.mod.nix), their own network
 # (assistant-network.mod.nix) and the assistant that drives them
 # (modules/ai/libri/) agree on these.
-lib:
-let
-  inherit (lib.attrsets) listToAttrs nameValuePair;
-  inherit (lib.lists) imap1 singleton;
-in
-{
+_lib: {
   bridge = "br-pcs";
   hostAddr = "10.101.0.1";
   subnet = "10.101.0.0/24";
   # The nth computer, from 1.
   addr = index: "10.101.0.${toString (10 + index)}";
-  # Each owner's index, from 1; a rename costs the computer nothing but its
-  # address.
-  indexes = imap1 (i: n: nameValuePair n i) (singleton "suki") |> listToAttrs;
+  # Each owner's index, from 1; empty while no isolated assistant runner is active.
+  indexes = { };
   # Public resolvers: the guest is internet-only and must not depend on
   # the host's.
   nameservers = [
