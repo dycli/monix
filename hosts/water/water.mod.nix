@@ -400,8 +400,13 @@
             "claude-code"
             "codex"
             "omp"
+            "pi"
             "opencode"
             "muse"
+            "agy"
+            "dsh"
+            "grok"
+            "vibe"
           ];
         };
 
