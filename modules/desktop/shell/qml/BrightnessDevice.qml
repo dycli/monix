@@ -45,8 +45,7 @@ QtObject {
     }
 
     property Timer refreshTimer: Timer {
-        interval: root.backend === "ddc"
-            ? 30000 : (root.refreshFailures >= 3 ? 60000 : 3000)
+        interval: 60000
         repeat: true
         running: true
         triggeredOnStart: true

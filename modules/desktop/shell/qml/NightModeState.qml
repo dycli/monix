@@ -50,7 +50,7 @@ QtObject {
     }
 
     property Timer refreshTimer: Timer {
-        interval: 5000
+        interval: 60000
         repeat: true
         running: true
         onTriggered: root.refresh()

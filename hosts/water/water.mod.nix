@@ -271,7 +271,7 @@
               MemoryHigh = harnessMemory.high;
               MemoryMax = harnessMemory.maximum;
               MemorySwapMax = harnessMemory.swap;
-              TasksMax = 4096;
+              TasksMax = 16384;
             };
           };
 

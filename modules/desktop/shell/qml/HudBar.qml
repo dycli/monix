@@ -46,8 +46,10 @@ Variants {
         }
 
         onShownChanged: {
-            if (shown)
+            if (shown) {
                 Hyprland.refreshToplevels();
+                PowerService.refreshIdle();
+            }
         }
 
         onActiveWorkspaceIdChanged: {
@@ -76,11 +78,11 @@ Variants {
         readonly property bool hasWorkspaceWindows: (activeWorkspace?.toplevels?.values?.length || 0) > 0
 
         // Track live window geometry (e.g. while dragging a window by its titlebar)
-        // when the HUD/OSD is open or windows are present on the active workspace.
+        // only while the HUD/OSD is shown; Hyprland.onRawEvent covers idle window changes.
         Timer {
-            interval: window.shown ? 140 : 250
+            interval: 140
             repeat: true
-            running: window.visible && (window.shown || window.hasWorkspaceWindows)
+            running: window.visible && window.shown
             onTriggered: {
                 Hyprland.refreshToplevels();
                 window.geometryTick++;

@@ -83,8 +83,12 @@
               name = "cryptroot";
 
               # Without discards an SSD under LUKS never learns which blocks
-              # are free.
-              settings.allowDiscards = true;
+              # are free. Bypass dm-crypt workqueues so fast NVMe crypto runs
+              # inline instead of bouncing through kcryptd thread pools.
+              settings = {
+                allowDiscards = true;
+                bypassWorkqueues = true;
+              };
 
               content = {
                 type = "btrfs";
@@ -92,7 +96,7 @@
                   mountpoint = "/";
                   mountOptions = [
                     "noatime"
-                    "compress=zstd"
+                    "compress=zstd:1"
                   ];
                 };
               };
@@ -102,12 +106,31 @@
 
         # POWER
         boot.kernelParams = [
-          "amdgpu.runpm=1"
           "video.use_native_backlight=1"
-          "amdgpu.abmlevel=1"
+          # Expose /sys/class/power_supply/BAT1/charge_control_end_threshold on Framework EC.
+          "cros_charge_control.probe_with_fwk_charge_control=1"
           # The hibernation swapfile's physical offset (see the swap block).
           "resume_offset=294525629"
         ];
+
+        # Re-enable Panel Self-Refresh (lossless idle power savings on eDP-1;
+        # nixos-hardware disabled it for an older 2024 amdgpu workaround).
+        hardware.amdgpu.dcDebugMask.disablePsr = mkForce false;
+
+        # Use the none I/O scheduler for NVMe instead of Zen's kyber default.
+        services.udev.extraRules = ''
+          ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+        '';
+
+        # Keep heavy Persistent=true maintenance timers from firing on battery,
+        # and drop NetworkManager-wait-online (+4.2s boot delay).
+        systemd.services = {
+          nix-gc.unitConfig.ConditionACPower = true;
+          "btrfs-scrub@".unitConfig.ConditionACPower = true;
+          fstrim.unitConfig.ConditionACPower = true;
+          fwupd-refresh.unitConfig.ConditionACPower = true;
+          NetworkManager-wait-online.enable = false;
+        };
 
         boot.kernel.sysctl = {
           "kernel.nmi_watchdog" = 0;
@@ -138,7 +161,10 @@
         # FRAMEWORK QUIRKS
         hardware.framework.enableKmod = mkForce false;
         hardware.sensor.iio.enable = false;
-        hardware.fw-fanctrl.enable = true;
+        hardware.fw-fanctrl = {
+          enable = true;
+          settings.strategyOnDischarging = "laziest";
+        };
 
         # AUDIO + DISPLAY CALIBRATION
         home-manager.users.${config.primaryUser} = {

@@ -36,7 +36,7 @@ QtObject {
     }
 
     property Timer idleRefreshTimer: Timer {
-        interval: 5000
+        interval: 60000
         repeat: true
         running: true
         onTriggered: root.refreshIdle()

@@ -31,7 +31,7 @@
               passes = 3;
               # Default 1; darkened so text stays legible on the glass.
               brightness = 0.7;
-              new_optimizations = false;
+              new_optimizations = true;
             };
           };
 
@@ -66,6 +66,8 @@
           };
 
           xwayland.force_zero_scaling = true;
+
+          render.direct_scanout = 1;
 
           ecosystem.no_update_news = true;
         };
