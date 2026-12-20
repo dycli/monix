@@ -22,21 +22,33 @@
           sha256 = "d939da715c2c45a9597a7b454c96576b98961cf389f4c9cb4d1540fcbaab9443";
         };
         sourceRoot = "tern";
-        nativeBuildInputs = singleton pkgs.autoPatchelfHook;
+        nativeBuildInputs = [
+          pkgs.autoPatchelfHook
+          pkgs.makeWrapper
+        ];
         buildInputs = singleton pkgs.stdenv.cc.cc.lib;
-        # The window, audio, and remote logins (libpam) load libraries by name
-        # at run time (dlopen), which autoPatchelf cannot see; runtimeDependencies
-        # puts them on the binary's search path.
+        # The window, audio, browser blocks (WebKitGTK 4.1), and remote logins
+        # (libpam) load libraries by name at run time (dlopen), which
+        # autoPatchelf cannot see; runtimeDependencies puts them on the
+        # binary's search path.
         runtimeDependencies = [
           pkgs.alsa-lib
+          pkgs.cairo
+          pkgs.glib
+          pkgs.gtk3
           pkgs.libglvnd
           pkgs.libpulseaudio
           pkgs.libxkbcommon
           pkgs.linux-pam
           pkgs.vulkan-loader
           pkgs.wayland
+          pkgs.webkitgtk_4_1
         ];
-        installPhase = "install -Dm755 tern $out/bin/tern";
+        installPhase = ''
+          install -Dm755 tern $out/bin/tern
+          wrapProgram $out/bin/tern \
+            --prefix GIO_EXTRA_MODULES : "${pkgs.glib-networking}/lib/gio/modules"
+        '';
         meta.license = lib.licenses.mit;
       };
     in
