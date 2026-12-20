@@ -41,9 +41,6 @@
       '';
     in
     {
-      home.file.".omp/agent/mcp.json".force = true;
-      home.file.".omp/agent/mcp.json".text = toJSON { mcpServers.hippo2 = server; };
-
       home.file.".claude/commands/memory.md".text = memoryCommand;
       home.file.".config/opencode/commands/memory.md".text = memoryCommand;
       home.file.".codex/prompts/memory.md".text = memoryCommand;
