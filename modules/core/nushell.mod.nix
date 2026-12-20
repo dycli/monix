@@ -52,6 +52,20 @@ in
         # The pre-26.11 behaviour, kept: nushell does not source
         # home.sessionVariables itself.
         loadSessionVariables = false;
+        # Direct `nu -l` launches (e.g. Tern panes from systemd's tern-remote)
+        # bypass bash's /etc/profile, so ensure NixOS user and system bins are
+        # always on PATH with /run/wrappers/bin first for setuid wrappers.
+        extraEnv = ''
+          let ship_paths = [
+            "/run/wrappers/bin"
+            $"($nu.home-dir)/.local/bin"
+            $"($nu.home-dir)/.nix-profile/bin"
+            "/etc/profiles/per-user/${config.home.username}/bin"
+            "/run/current-system/sw/bin"
+            "/nix/var/nix/profiles/default/bin"
+          ] | where {|p| $p | path exists }
+          $env.PATH = ($ship_paths ++ $env.PATH | uniq)
+        '';
         extraConfig = ''
           $env.config.show_banner = false
 
