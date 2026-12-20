@@ -58,7 +58,7 @@
         harnessMemory = {
           high = "44G";
           maximum = "48G";
-          swap = "12G";
+          swap = "4G";
         };
         seatPath = lib.strings.concatStringsSep ":" [
           "/etc/profiles/per-user/${seat.user}/bin"
@@ -162,10 +162,28 @@
         # swap holds about 4.5G of RAM, so the slice at its MemoryHigh and
         # a full swap still leave the desktop and services 15G.
         systemd.slices.work.sliceConfig = {
+          # Reserve 8 of 48 hardware threads and prioritize user.slice/system.slice
+          # so saturated agent/build workloads cannot starve the desktop, SSH, or
+          # rescue/repair tooling.
+          CPUQuota = "4000%";
+          CPUWeight = 20;
+          IOWeight = 20;
           MemoryMin = "1G";
           MemoryHigh = "74G";
           MemoryMax = "80G";
           MemorySwapMax = "16G";
+        };
+        # Propagate an 8G MemoryMin floor + high CPU/IO priority to Dylan's desktop
+        # (cgroup v2 requires MemoryMin on both parent user.slice and user-1000.slice).
+        systemd.slices.user.sliceConfig = {
+          CPUWeight = 500;
+          IOWeight = 500;
+          MemoryMin = "8G";
+        };
+        systemd.slices."user-1000".sliceConfig = {
+          CPUWeight = 500;
+          IOWeight = 500;
+          MemoryMin = "8G";
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
 
@@ -245,15 +263,15 @@
               pi.child_mode = "full-access";
               vibe.child_mode = "full-access";
             };
-            # Workers' processes slow past 44G and are killed past 48G. At 32G,
-            # some twenty agents (0.4-1.8G each) with two Gradle builds filled it;
-            # 12G of swap takes cold Claude Code heaps and costs at most 3.4G of
-            # RAM in zram, staying inside the slice's 16G.
+            # Workers' processes slow past 44G and are killed past 48G. Swap is
+            # kept tight (4G) so a runaway allocator gets OOM-reaped quickly
+            # instead of churning 12G of swap for 30 minutes and stalling Libri.
             extraServiceConfig = {
               Slice = "work.slice";
               MemoryHigh = harnessMemory.high;
               MemoryMax = harnessMemory.maximum;
               MemorySwapMax = harnessMemory.swap;
+              TasksMax = 4096;
             };
           };
 
