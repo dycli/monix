@@ -11,6 +11,7 @@
         final: _:
         let
           inherit (lib.lists) optionals singleton;
+          inherit (lib.meta) getExe;
           system = final.stdenv.hostPlatform.system;
           agents = inputs.llm-agents.packages.${system};
 
@@ -69,10 +70,30 @@
             '';
             inherit (agents.mistral-vibe) meta;
           };
+
+          # Bridge Tern's `_session/steering` to `agy acp`'s concurrent
+          # `session/prompt` so mid-turn steering works everywhere without
+          # sending `session/cancel`. Non-`acp` invocations exec the real `agy`
+          # directly; self-disables once upstream `agy` advertises native support.
+          agyWrapper = final.writeShellScript "agy" ''
+            if [ "''${1:-}" = "acp" ]; then
+              exec ${getExe final.python3} -u ${./agy-acp-steer.py} ${agents.antigravity-cli}/bin/agy "$@"
+            fi
+            exec ${agents.antigravity-cli}/bin/agy "$@"
+          '';
+
+          antigravity-cli = final.symlinkJoin {
+            name = "antigravity-cli-${agents.antigravity-cli.version}";
+            paths = singleton agents.antigravity-cli;
+            postBuild = ''
+              rm "$out/bin/agy"
+              ln -s ${agyWrapper} "$out/bin/agy"
+            '';
+            inherit (agents.antigravity-cli) meta;
+          };
         in
         {
           inherit (agents)
-            antigravity-cli
             claude-code
             codex
             dsh
@@ -81,7 +102,7 @@
             omp
             pi
             ;
-          inherit mistral-vibe;
+          inherit antigravity-cli mistral-vibe;
           # llm-agents keeps OpenCode 1.x as `opencode`; 2.x is `opencode2`.
           opencode = agents.opencode2;
         }
