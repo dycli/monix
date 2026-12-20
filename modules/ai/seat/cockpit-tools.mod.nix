@@ -196,37 +196,46 @@
         ---
         # Profile & Memory Switcher
 
-        Profiles live in `~/.config/profiles/*.md`.
+        Profiles (also in `~/.config/profiles/<name>.md`):
 
-        When asked to switch to a profile (e.g. `learn`, `search`, `shop`, `build`, `scratch`, `jobs`, `post`, `director`, `admin`, `chat`) or a `hippo2` memory:
-        1. Read `~/.config/profiles/<name>.md` if it exists to get its `hippo2` memory name, skill path, and focus rules.
-        2. Call `hippo2`'s `memory_use` tool with that memory name immediately so recall and transcript filing move to that memory.
-        3. If the profile names a skill `SKILL.md`, read and follow it for the rest of the session.
+        | Profile | `hippo2` memory | Skill | Focus |
+        | --- | --- | --- | --- |
+        | `chat` | `main` | — | General daily assistant, personal ops, cross-domain coordination |
+        | `build` | `main` | — | Engineering across `~/ark/monix`, `~/ark/chute`, `~/ark/libri`, `su.is`; verify end to end |
+        | `admin` | `main` | — | Host ops (Water, Earth, Air, Metal), `switcharoo`, fleet updates, wiki maintenance |
+        | `search` | `researcher` | `~/.agents/skills/genealogy-researcher/SKILL.md` | Archival genealogy research and primary-source verification |
+        | `learn` | `tutor` | `~/.agents/skills/socratic-tutor/SKILL.md` | Socratic tutoring, WGU CS mastery, `learn.su.is` FSRS spaced review |
+        | `post` | `socials` | — | Social media drafts and publishing ideas; never post externally without approval |
+        | `shop` | `shop` | — | Shopping watchlist, hardware/deal research, domain drop monitoring |
+        | `scratch` | `scratch` | — | Throwaway experiments and isolated tests kept out of `main` |
+        | `jobs` | `jobs` | — | Job search and career prep; never submit externally without approval |
+        | `director` | `director` | `~/.agents/skills/director/SKILL.md` | Surreal AI short films, character bibles, shot lists under `Director/` |
+
+        When asked to switch to a profile or `hippo2` memory:
+        1. Look up the profile above (or read `~/.config/profiles/<name>.md` if it is a custom profile; default to using `<name>` as the memory name).
+        2. Call `hippo2`'s `memory_use` tool with that memory name immediately so recall and transcript filing switch now.
+        3. If the profile lists a skill `SKILL.md`, read and follow it for the rest of the session.
         4. Confirm in one concise line which profile and memory are now active.
       '';
 
-      # Out-of-store symlinks preserve in-place editing of user skills under
-      # `~/.config/libri-core/skills` while exposing them through the standard
-      # `~/.agents/skills/` path (omp, codex, agy, opencode, grok, vibe) and
-      # `~/.claude/skills/` (Claude Code, alongside its existing `synced/` dir).
-      sharedSkills = {
-        canvi = "/etc/libri-core/skills/canvi";
+      # Out-of-store symlinks for user-owned skills that already live inside
+      # `/home/bridge` (no `/nix/store` path escape for harness sandboxes).
+      userSkills = {
         director = "${seat.home}/.config/libri-core/skills/director";
         genealogy-researcher = "${seat.home}/.config/libri-core/skills/genealogy-researcher";
         socratic-tutor = "${seat.home}/.config/libri-core/skills/socratic-tutor";
       };
 
-      profileFiles =
-        profiles
-        |> mapAttrs' (
-          name: text: {
-            name = ".config/profiles/${name}.md";
-            value = { inherit text; };
-          }
-        );
+      profileSkillFile = pkgs.writeText "profile-SKILL.md" profileSkill;
+      profileDir = pkgs.linkFarm "seat-profiles" (
+        lib.attrsets.mapAttrsToList (name: text: {
+          name = "${name}.md";
+          path = pkgs.writeText "profile-${name}.md" text;
+        }) profiles
+      );
 
       agentSkillLinks =
-        sharedSkills
+        userSkills
         |> mapAttrs' (
           name: target: {
             name = ".agents/skills/${name}";
@@ -235,7 +244,7 @@
         );
 
       claudeSkillLinks =
-        sharedSkills
+        userSkills
         |> mapAttrs' (
           name: target: {
             name = ".claude/skills/${name}";
@@ -245,8 +254,7 @@
     in
     {
       home.file =
-        profileFiles
-        // agentSkillLinks
+        agentSkillLinks
         // claudeSkillLinks
         // {
           # Standalone omp MCP config: hippo2 direct + Code Mode toolbox router.
@@ -261,10 +269,6 @@
             text = toJSON { mcpServers = agyMcp; };
           };
 
-          # Universal profile skill (auto-discovered by omp, codex, agy, opencode, grok, vibe, claude).
-          ".agents/skills/profile/SKILL.md".text = profileSkill;
-          ".claude/skills/profile/SKILL.md".text = profileSkill;
-
           # Mid-session /profile and /mem slash commands across every CLI.
           ".omp/agent/commands/profile.md".text = profileCommand;
           ".omp/agent/commands/mem.md".text = memCommand;
@@ -275,6 +279,32 @@
           ".config/opencode/commands/profile.md".text = profileCommand;
           ".config/opencode/commands/mem.md".text = memCommand;
         };
+
+      # Materialize Nix-generated skills and profile specs as regular files
+      # under `$HOME` instead of `/nix/store` symlinks so harnesses with
+      # workspace/home read guards (e.g. Antigravity in Tern) never prompt
+      # about reading `../../nix/store/...`.
+      home.activation.cockpitFiles = lib.hm.dag.entryAfter (singleton "writeBoundary") ''
+        if [[ ! -v DRY_RUN ]]; then
+          copy_file() {
+            local src=$1 dst=$2
+            mkdir -p "$(dirname "$dst")"
+            rm -f "$dst"
+            install -m 0644 "$src" "$dst"
+          }
+          for base in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
+            if [ -L "$base/canvi" ]; then rm -f "$base/canvi"; fi
+            copy_file ${escapeShellArg "${profileSkillFile}"} "$base/profile/SKILL.md"
+            if [ -r /etc/libri-core/skills/canvi/SKILL.md ]; then
+              copy_file /etc/libri-core/skills/canvi/SKILL.md "$base/canvi/SKILL.md"
+            fi
+          done
+          mkdir -p "$HOME/.config/profiles"
+          for src in ${escapeShellArg "${profileDir}"}/*.md; do
+            copy_file "$src" "$HOME/.config/profiles/$(basename "$src")"
+          done
+        fi
+      '';
 
       # Merge the Code Mode `toolbox` server into Claude Code's ~/.claude.json
       # alongside `hippo2` (ignored by Libri Core, which uses --strict-mcp-config).
