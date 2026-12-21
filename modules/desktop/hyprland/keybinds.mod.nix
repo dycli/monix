@@ -249,6 +249,7 @@
           "Open floating terminal"
           { }
         )
+        (mkBind "SUPER + APOSTROPHE" ''hl.dsp.exec_cmd("tern")'' "Open Tern" { })
         (mkBind "SUPER + Super_L"
           ''hl.dsp.exec_cmd("${getExe pkgs.quickshell} -p ${../shell/qml} ipc call hud toggle")''
           "Toggle status HUD"
