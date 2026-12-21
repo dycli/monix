@@ -21,6 +21,7 @@ in
 
   "hosts/air/aang-password.age".publicKeys = singleton air ++ admin;
   "hosts/air/air-tunnel-token.age".publicKeys = singleton air ++ admin;
+  "hosts/air/extra-vhosts.conf.age".publicKeys = singleton air ++ admin;
 
   "hosts/fire/zuko-password.age".publicKeys = singleton fire ++ admin;
 
@@ -91,4 +92,8 @@ in
   "hosts/water/secrets/chute-token.age".publicKeys = singleton water ++ admin;
   # Gemini API key (water-gemini), raw, for Parasail (katara + bridge, never suki).
   "hosts/water/secrets/gemini-api-key.age".publicKeys = singleton water ++ admin;
+  # CHUTE_ADMIN_TAILSCALE=... and LIBRI_GATEWAY_TAILNET_OWNER=...
+  "hosts/water/secrets/tailnet-owner.env.age".publicKeys = singleton water ++ admin;
+  # Tern remote access policy (/etc/tern/access.toml).
+  "hosts/water/secrets/tern-access.toml.age".publicKeys = singleton water ++ admin;
 }

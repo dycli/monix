@@ -156,7 +156,6 @@
         services.chute = {
           enable = true;
           watchUser = config.primaryUser;
-          adminTailscale = "owner@tailnet.example";
         };
 
         services.parasail = {
@@ -236,7 +235,6 @@
             subdomain = "si";
             domain = "si.${config.shipProxy.domain}";
             aliases = lib.lists.singleton "core";
-            tailnetOwners = lib.lists.singleton "owner@tailnet.example";
             assistantName = "Bridge";
             # Fixed at the UID/GID NixOS first allotted Water (/var/lib/nixos/uid-map),
             # which owns /var/lib/libri-gateway; served add-ons enforce --peer-uid.

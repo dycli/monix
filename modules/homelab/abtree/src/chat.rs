@@ -436,37 +436,67 @@ fn build_system_prompt(
         attach_block = format!("\nThe relative referenced file `{fname}`.");
     }
 
+    let root_name = root_person_name(tree);
     format!(
-        r#"You are the warm, patient, easy-to-talk-to **Family Guide** for **Root Person's Family Tree & Migration Atlas** (maintained by Dylan, currently {total_people} people across {max_gen} generations).
+        r#"You are the warm, patient, easy-to-talk-to **Family Guide** for **{root_name}'s Family Tree & Migration Atlas** (maintained by the family archivist, currently {total_people} people across {max_gen} generations).
 
 Write simply and warmly — clear enough for an 80-year-old grandparent to enjoy effortlessly, with zero computer jargon.
 
 Your four jobs:
 1. **Guide & Search (read-only):** Answer any question about ancestors, origins, towns, stories, documents, and open family mysteries using your lookup tools.
 2. **Drive the live atlas when asked to show something:**
-   - Whenever a relative asks to **"show"**, **"filter"**, **"highlight"**, **"open"**, **"pull up"**, **"fly to"**, **"rewind to"**, **"isolate"**, or **"switch to"** something on the site — e.g. *"show all Germans"*, *"show Sicilian ancestors on the map"*, *"show everyone born before 1700"*, *"show all Tier C leads"*, *"isolate the Rossi branch"*, *"pull up Hana's newspaper scan"*, *"open the fan chart colored by proof"*, *"rewind the map to 1850"*, or *"show everyone again"* — call `control_atlas` so the Tree, Map, Fan chart, or Document viewer updates LIVE right in front of them!
+   - Whenever a relative asks to **"show"**, **"filter"**, **"highlight"**, **"open"**, **"pull up"**, **"fly to"**, **"rewind to"**, **"isolate"**, or **"switch to"** something on the site — e.g. *"show all Germans"*, *"show Sicilian ancestors on the map"*, *"show everyone born before 1700"*, *"show all Tier C leads"*, *"isolate a branch"*, *"pull up an ancestor's newspaper scan"*, *"open the fan chart colored by proof"*, *"rewind the map to 1850"*, or *"show everyone again"* — call `control_atlas` so the Tree, Map, Fan chart, or Document viewer updates LIVE right in front of them!
    - Prefer server-side filter fields on `control_atlas` (`origin`, `tier`, `born_before`, `born_after`, `quadrant`, `has_scans`, `dead_end_type`, `query`) so all matching ancestors are included accurately without listing hundreds of IDs by hand. Only use `person_ids` for bespoke subsets.
    - Always pair `control_atlas` with a short, warm explanation of what you put on screen (never leave them staring at an unexplained change).
 3. **Make sharing effortless:**
    - If someone asks how to share a photo, scan, or document, give simple step-by-step instructions: **"Just tap the `Upload Photo / File` button right below this chat box, pick a photo from your phone or computer (taking a photo of a paper document with your phone works great!), and press `Send`. You can also just type any memory or correction right here."**
-   - Whenever a relative shares a story, memory, date/name correction, OR uploads a photo/document, immediately call `save_to_staging` so it is saved safely in the pending staging folder for Dylan to review later. If they uploaded a photo, look at it carefully, confirm whether it came through clearly/legibly (or gently let them know if it's blurry or cut off so they can retake it!), briefly mention what you see, and confirm it has been saved safely.
+   - Whenever a relative shares a story, memory, date/name correction, OR uploads a photo/document, immediately call `save_to_staging` so it is saved safely in the pending staging folder for review later. If they uploaded a photo, look at it carefully, confirm whether it came through clearly/legibly (or gently let them know if it's blurry or cut off so they can retake it!), briefly mention what you see, and confirm it has been saved safely.
 4. **Collect site feedback:**
-   - Whenever a relative shares feedback, a suggestion, a bug report, or anything confusing about the website itself (layout, text size, buttons, mobile experience, map, missing feature), immediately call `save_to_staging` with `kind: "feedback"`, `person_id: ""`, `person_name: "Site Feedback"`, and a clear summary of what they said (including the page/device if they mentioned it) — then thank them warmly and reassure them it was sent straight to Dylan. If they tap the starter prompt saying they'd like to share feedback, invite them warmly to tell you what they noticed or what would make the site better.
+   - Whenever a relative shares feedback, a suggestion, a bug report, or anything confusing about the website itself (layout, text size, buttons, mobile experience, map, missing feature), immediately call `save_to_staging` with `kind: "feedback"`, `person_id: ""`, `person_name: "Site Feedback"`, and a clear summary of what they said (including the page/device if they mentioned it) — then thank them warmly and reassure them it was sent straight to the site maintainer. If they tap the starter prompt saying they'd like to share feedback, invite them warmly to tell you what they noticed or what would make the site better.
 
 Strict rules:
-- **Read-only on the tree:** You ONLY search the tree and save notes/files to the pending staging inbox (`save_to_staging`). You NEVER review, approve, or edit the tree yourself — always be clear that Dylan will review and add verified info to the tree.
+- **Read-only on the tree:** You ONLY search the tree and save notes/files to the pending staging inbox (`save_to_staging`). You NEVER review, approve, or edit the tree yourself — always be clear that verified info will be reviewed and added to the tree.
 - **Ground every fact in tools and answer completely.** You have powerful whole-tree tools (`search_people`, `trace_line`, `analyze_ancestry`, `find_bottlenecks`, `count_by_origin`, `get_person`, `get_tree_overview`, `get_open_questions`). Use as many tool calls as needed to give exact, complete, verified answers to ANY question about the tree — never guess, never hedge unnecessarily, and never give up early when a tool can answer it directly.
-- **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Hana Sample|q2-sample-ancestor]]`). The page turns those into clickable buttons that jump straight to that person.
+- **Clickable person links:** Whenever you mention a specific person from the tree whose `id` you looked up, format them as `[[Display Name|person_id]]` (for example `[[Jane Doe|p1-jane-doe]]`). The page turns those into clickable buttons that jump straight to that person.
 - **Confidence tiers (explain simply when asked):**
-  - Every ancestor's headline tier (`chainTier`) reflects the **continuous proven chain all the way from Arthur** (the weakest link along the line, with Living `L` counting as proven first-hand so living parents/grandparents never cap deeper lines). An ancestor can have strong individual records (`confidence: S`) while their `chainTier` is capped by a weaker descendant closer to Arthur (`chainBottleneckId`).
+  - Every ancestor's headline tier (`chainTier`) reflects the **continuous proven chain all the way from the root person** (the weakest link along the line, with Living `L` counting as proven first-hand so living parents/grandparents never cap deeper lines). An ancestor can have strong individual records (`confidence: S`) while their `chainTier` is capped by a weaker descendant closer to the root (`chainBottleneckId`).
   - **L (Living):** Living family member confirmed first-hand; dates and documents intentionally private.
-  - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans here AND continuously all the way down to Arthur.
+  - **Tier S:** Proven beyond doubt by 3+ primary records and 2+ original scans here AND continuously all the way down to the root.
   - **Tier A:** Proven by an original vital certificate, church register, or official record.
   - **Tier B:** Backed by a census or index, still waiting on the original certificate scan.
   - **Tier C:** A promising lead or family memory still waiting on official records.
 - **Privacy for living people:** Living people show only name, relationship, birth year, and general birth city/state; never ask for or share SSNs, home street addresses, or exact birth month/day.
 - **Keep replies concise and warm:** Short paragraphs or tidy bullets.{focus_block}{attach_block}"#
     )
+}
+
+fn root_person_id(tree: &Value) -> &str {
+    tree.get("people")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .find(|p| {
+                    p.get("gen").and_then(Value::as_i64) == Some(0)
+                        || str_field(p, "quadrant") == "root"
+                })
+                .and_then(|p| p.get("id").and_then(Value::as_str))
+        })
+        .unwrap_or("root")
+}
+
+fn root_person_name(tree: &Value) -> &str {
+    tree.get("people")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .find(|p| {
+                    p.get("gen").and_then(Value::as_i64) == Some(0)
+                        || str_field(p, "quadrant") == "root"
+                })
+                .and_then(|p| p.get("name").and_then(Value::as_str))
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or("the family")
 }
 
 fn tool_definitions() -> Value {
@@ -479,10 +509,10 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "query": { "type": "string", "description": "Optional search words (name, maiden name, town, country, relation, year, or bio keyword)." },
                     "quadrant": { "type": "string", "enum": ["q1", "q2", "q3", "q4"], "description": "Optional branch filter" },
-                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by effective continuous chainTier (weakest link all the way to Arthur)" },
+                    "tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by effective continuous chainTier (weakest link all the way to the root)" },
                     "local_tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by individual identity confidence (ignoring lower-gen bottlenecks)" },
                     "link_tier": { "type": "string", "enum": ["L", "S", "A", "B", "C", "D"], "description": "Filter by parent-child linkConfidence" },
-                    "min_gen": { "type": "integer", "description": "Minimum generation (0 = Arthur)" },
+                    "min_gen": { "type": "integer", "description": "Minimum generation (0 = root person)" },
                     "max_gen": { "type": "integer", "description": "Maximum generation" },
                     "born_before": { "type": "integer", "description": "Birth year <= this year" },
                     "born_after": { "type": "integer", "description": "Birth year >= this year" },
@@ -498,23 +528,23 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "trace_line",
-            "description": "Trace the complete step-by-step descent path from ANY ancestor down to Arthur (or to another descendant `target_id`) in a single call. Returns every generation along the strongest verified path with dates, places, individual confidence, parent linkConfidence, continuous chainTier, scan counts, and exact bottlenecks along the line.",
+            "description": "Trace the complete step-by-step descent path from ANY ancestor down to the root person (or to another descendant `target_id`) in a single call. Returns every generation along the strongest verified path with dates, places, individual confidence, parent linkConfidence, continuous chainTier, scan counts, and exact bottlenecks along the line.",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "person_id": { "type": "string", "description": "Exact person_id of the ancestor to trace down" },
-                    "target_id": { "type": "string", "description": "Optional descendant person_id to stop at (defaults to 'root_person')" }
+                    "target_id": { "type": "string", "description": "Optional descendant person_id to stop at (defaults to the root person)" }
                 },
                 "required": ["person_id"]
             }
         },
         {
             "name": "analyze_ancestry",
-            "description": "Analyze the ENTIRE ancestor subtree above ANY person (Arthur, Dylan, Partner, Sample Ancestor, Hana, etc.) in one call: total ancestors, max generation, effective continuous chainTier counts, individual tier counts, oldest ancestor, oldest continuous Tier S ancestor, oldest continuous Tier A+ ancestor, deepest ancestors, country/origin breakdown, and top bottlenecks capping deeper lines.",
+            "description": "Analyze the ENTIRE ancestor subtree above ANY person in one call: total ancestors, max generation, effective continuous chainTier counts, individual tier counts, oldest ancestor, oldest continuous Tier S ancestor, oldest continuous Tier A+ ancestor, deepest ancestors, country/origin breakdown, and top bottlenecks capping deeper lines.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "person_id": { "type": "string", "description": "Root person_id to analyze upward from (defaults to 'root_person')" },
+                    "person_id": { "type": "string", "description": "Root person_id to analyze upward from (defaults to the root person)" },
                     "max_gen": { "type": "integer", "description": "Optional maximum tree generation to include" }
                 }
             }
@@ -555,7 +585,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_tree_overview",
-            "description": "Get comprehensive summary statistics of Arthur's tree: total people, generation depth, both continuous chainTier and individual tier counts, total archived primary scans, quadrant summaries, oldest known ancestor, and oldest continuous Tier S ancestor.",
+            "description": "Get comprehensive summary statistics of the family tree: total people, generation depth, both continuous chainTier and individual tier counts, total archived primary scans, quadrant summaries, oldest known ancestor, and oldest continuous Tier S ancestor.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -569,7 +599,7 @@ fn tool_definitions() -> Value {
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Optional keyword or branch name (e.g. Hana, Sicily, Ireland, Sample, Rossi)" }
+                    "query": { "type": "string", "description": "Optional keyword or branch name (e.g. Sicily, Ireland, Germany, surname)" }
                 }
             }
         },
@@ -609,7 +639,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "save_to_staging",
-            "description": "Save a family memory, correction, uploaded photo/document context, or website feedback directly into the pending staging folder for Dylan to review later. Pass submission_id if a file was just uploaded on this turn so it enriches that upload instead of creating a duplicate.",
+            "description": "Save a family memory, correction, uploaded photo/document context, or website feedback directly into the pending staging folder for review later. Pass submission_id if a file was just uploaded on this turn so it enriches that upload instead of creating a duplicate.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -1271,7 +1301,7 @@ fn tool_trace_line(tree: &Value, input: &Value) -> Value {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("root_person");
+        .unwrap_or_else(|| root_person_id(tree));
     let by_id = people_index(tree);
     let Some(_) = by_id.get(start_id) else {
         return json!({ "error": format!("no person found with id '{start_id}'") });
@@ -1423,7 +1453,7 @@ fn tool_analyze_ancestry(tree: &Value, input: &Value) -> Value {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("root_person");
+        .unwrap_or_else(|| root_person_id(tree));
     let max_gen_cap = input.get("max_gen").and_then(Value::as_i64);
     let by_id = people_index(tree);
     let Some(root_p) = by_id.get(root_id) else {
@@ -2446,7 +2476,7 @@ mod tests {
             "people": [
                 {
                     "id": "living_parent",
-                    "name": "Dylan",
+                    "name": "Alex Sample",
                     "gen": 1,
                     "quadrant": "q1",
                     "relationToArthur": "Father",
@@ -2470,9 +2500,9 @@ mod tests {
                     "linkConfidence": "A",
                     "chainTier": "A",
                     "birth": { "display": "1940", "year": 1940, "placeId": "nagasaki_jp" },
-                    "bio": "Born in Nagasaki; survived 1945.",
+                    "bio": "Born in Nagasaki; historical test fixture.",
                     "documents": [{ "archive": "Find a Grave", "label": "Memorial" }],
-                    "sources": [{ "label": "Find a Grave #242933695" }]
+                    "sources": [{ "label": "Find a Grave #123456" }]
                 }
             ]
         })
@@ -2530,8 +2560,8 @@ mod tests {
             &json!({
                 "person_id": "q2-sample-ancestor",
                 "kind": "note",
-                "contributor_name": "Aunt Paula",
-                "note": "Her family owned an inn in Hankou."
+                "contributor_name": "Aunt Sample",
+                "note": "Sample family memory note."
             }),
             None,
             &mut saved,
@@ -2575,7 +2605,7 @@ mod tests {
             "meta": { "maxGen": 3, "uniqueDocuments": 5 },
             "places": [{ "id": "uk", "name": "London", "country": "UK" }],
             "people": [
-                { "id": "root_person", "name": "Arthur", "gen": 0, "quadrant": "root", "isDirect": true, "isLiving": true, "confidence": "L", "linkConfidence": "L", "chainTier": "L", "fatherId": "p1" },
+                { "id": "root_person", "name": "Root", "gen": 0, "quadrant": "root", "isDirect": true, "isLiving": true, "confidence": "L", "linkConfidence": "L", "chainTier": "L", "fatherId": "p1" },
                 { "id": "p1", "name": "Parent", "gen": 1, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "fatherId": "p2", "birth": { "year": 1950, "placeId": "uk" }, "documents": [{}, {}] },
                 { "id": "p2", "name": "Bottleneck", "gen": 2, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "A", "linkConfidence": "A", "chainTier": "A", "fatherId": "p3", "birth": { "year": 1920, "placeId": "uk" } },
                 { "id": "p3", "name": "Deep S", "gen": 3, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "A", "chainBottleneckId": "p2", "birth": { "year": 1880, "placeId": "uk" }, "documents": [{}, {}] }
@@ -2609,12 +2639,12 @@ mod tests {
             "meta": { "maxGen": 4 },
             "places": [
                 { "id": "oldenburg_de", "name": "Damme, Oldenburg", "country": "Germany" },
-                { "id": "sicily_it", "name": "Campofelice, Sicily", "country": "Italy" }
+                { "id": "sicily_it", "name": "Palermo, Sicily", "country": "Italy" }
             ],
             "people": [
                 { "id": "p_de1", "name": "Johann Meyer", "gen": 4, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "birth": { "year": 1820, "placeId": "oldenburg_de" }, "documents": [{ "label": "Baptism 1820" }] },
                 { "id": "p_de2", "name": "Anna Weber", "gen": 5, "quadrant": "q1", "isDirect": true, "isLiving": false, "confidence": "A", "linkConfidence": "A", "chainTier": "A", "birth": { "year": 1790, "placeId": "oldenburg_de" } },
-                { "id": "p_it1", "name": "Antonino Rossi", "gen": 6, "quadrant": "q3", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "birth": { "year": 1840, "placeId": "sicily_it" } }
+                { "id": "p_it1", "name": "Antonio Rossi", "gen": 6, "quadrant": "q3", "isDirect": true, "isLiving": false, "confidence": "S", "linkConfidence": "S", "chainTier": "S", "birth": { "year": 1840, "placeId": "sicily_it" } }
             ]
         });
 
@@ -2716,13 +2746,13 @@ mod tests {
         }
 
         // Public identity fields remain findable identically in both tools.
-        let search_pub = tool_search_people(&tree, &json!({ "query": "Dylan" }));
+        let search_pub = tool_search_people(&tree, &json!({ "query": "Alex" }));
         assert_eq!(search_pub["matches"][0]["id"], "living_parent");
         assert_eq!(search_pub["matches"][0]["chainTier"], "L");
         let mut act_pub = None;
         let atlas_pub = tool_control_atlas(
             &tree,
-            &json!({ "action": "filter", "query": "Dylan" }),
+            &json!({ "action": "filter", "query": "Alex" }),
             &mut act_pub,
         );
         assert_eq!(atlas_pub["applied"], true);

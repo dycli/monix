@@ -85,7 +85,7 @@
                 "${addonName}=${addonSocket addonName}"
               ])
             )
-            ++ optionals (gw.tailnetOwners != [ ]) (
+            ++ optionals (gw.tailnetOwners != [ ] || gw.tailnetOwnersEnvFile != null) (
               singleton "--tailnet-whois"
               ++ (
                 gw.tailnetOwners
@@ -187,39 +187,44 @@
                 // optionalAttrs (gw.desktopVncSocket != null) {
                   LIBRI_GATEWAY_DESKTOP_VNC_SOCKET = gw.desktopVncSocket;
                 };
-              serviceConfig = lib.ship.hardened.tenant // {
-                User = gw.user;
-                Group = gw.group;
-                SupplementaryGroups = singleton assistant.clientsGroup;
-                # The proxy's SO_PEERCRED must carry nginx's real UID for
-                # --proxy-uid to match.
-                PrivateUsers = false;
-                StateDirectory = "${prefix}-gateway";
-                StateDirectoryMode = "0700";
-                RuntimeDirectory = "${prefix}-gateway";
-                RuntimeDirectoryMode = "0750";
-                ExecStart = gatewayServe;
-                # The core's socket, tailscaled's LocalAPI, the proxy and add-on
-                # sockets, and netlink, by which Iroh follows the host's
-                # interfaces.
-                RestrictAddressFamilies = [
-                  "AF_UNIX"
-                  "AF_NETLINK"
-                  "AF_INET"
-                  "AF_INET6"
-                ];
-                # Iroh's QUIC binds UDP; any UDP port, since Iroh picks its own.
-                SocketBindAllow = [
-                  "tcp:${toString gw.port}"
-                  "udp"
-                ];
-                # The proxy and the tailnet in, and the internet out for pushes;
-                # not the LAN or the seat's loopback addresses.
-                IPAddressAllow = fences.loopback ++ singleton fences.tailnet;
-                IPAddressDeny = fences.internetOnlyDeny ++ singleton "127.0.0.0/8";
-                Restart = "always";
-                RestartSec = 10;
-              };
+              serviceConfig =
+                lib.ship.hardened.tenant
+                // optionalAttrs (gw.tailnetOwnersEnvFile != null) {
+                  EnvironmentFile = gw.tailnetOwnersEnvFile;
+                }
+                // {
+                  User = gw.user;
+                  Group = gw.group;
+                  SupplementaryGroups = singleton assistant.clientsGroup;
+                  # The proxy's SO_PEERCRED must carry nginx's real UID for
+                  # --proxy-uid to match.
+                  PrivateUsers = false;
+                  StateDirectory = "${prefix}-gateway";
+                  StateDirectoryMode = "0700";
+                  RuntimeDirectory = "${prefix}-gateway";
+                  RuntimeDirectoryMode = "0750";
+                  ExecStart = gatewayServe;
+                  # The core's socket, tailscaled's LocalAPI, the proxy and add-on
+                  # sockets, and netlink, by which Iroh follows the host's
+                  # interfaces.
+                  RestrictAddressFamilies = [
+                    "AF_UNIX"
+                    "AF_NETLINK"
+                    "AF_INET"
+                    "AF_INET6"
+                  ];
+                  # Iroh's QUIC binds UDP; any UDP port, since Iroh picks its own.
+                  SocketBindAllow = [
+                    "tcp:${toString gw.port}"
+                    "udp"
+                  ];
+                  # The proxy and the tailnet in, and the internet out for pushes;
+                  # not the LAN or the seat's loopback addresses.
+                  IPAddressAllow = fences.loopback ++ singleton fences.tailnet;
+                  IPAddressDeny = fences.internetOnlyDeny ++ singleton "127.0.0.0/8";
+                  Restart = "always";
+                  RestartSec = 10;
+                };
             };
           };
         };

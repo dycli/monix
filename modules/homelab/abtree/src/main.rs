@@ -1,4 +1,4 @@
-//! Password-gated family gateway and contribution inbox for Root Person's
+//! Password-gated family tree gateway and contribution inbox.
 //! Family Tree & Migration Atlas.
 //!
 //! Served on Water at `https://abtree.su.is/` (tailnet) and proxied from Air at
@@ -1121,7 +1121,7 @@ mod upload_security_tests {
             verify_upload_bytes("pdf", b"%PDF-1.7\n<< /OpenAction << /S /JavaScript >> >>")
                 .is_err()
         );
-        assert!(verify_upload_bytes("txt", b"Grandma Hana notes").is_ok());
+        assert!(verify_upload_bytes("txt", b"Family archive notes").is_ok());
         assert!(verify_upload_bytes("txt", b"<script>alert(1)</script>").is_err());
     }
 

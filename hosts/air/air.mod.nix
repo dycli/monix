@@ -29,6 +29,15 @@
         web.tunnelTokenFile = config.secrets.air-tunnel-token.path;
         systemd.services.web-tunnel.restartTriggers = lib.lists.singleton ./air-tunnel-token.age;
 
+        secrets.air-extra-vhosts = {
+          file = ./extra-vhosts.conf.age;
+          owner = "nginx";
+          group = "nginx";
+          mode = "0400";
+        };
+        web.extraVhostsFile = config.secrets.air-extra-vhosts.path;
+        systemd.services.nginx.restartTriggers = lib.lists.singleton ./extra-vhosts.conf.age;
+
         nixpkgs.hostPlatform = "x86_64-linux";
 
         # Advertised tailnet exit node; "server" enables the forwarding

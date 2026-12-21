@@ -355,6 +355,11 @@
                 default = [ ];
                 description = "Tailscale `login` or `login/device` entries admitted via `--tailnet-whois` (passed as repeated `--tailnet-owner`).";
               };
+              tailnetOwnersEnvFile = mkOption {
+                type = types.nullOr types.path;
+                default = null;
+                description = "Optional EnvironmentFile supplying LIBRI_GATEWAY_TAILNET_OWNER for `--tailnet-whois`.";
+              };
               assistantName = mkOption {
                 type = types.nullOr types.str;
                 default = null;

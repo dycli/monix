@@ -105,79 +105,74 @@ in
     { config, pkgs, ... }:
     let
       tern = mkTernLinux pkgs;
-    in
-    {
-      imports = singleton self.nixosModules.tern-client;
+      defaultAccess = pkgs.writeText "tern-access.toml" ''
+        tailscale = false
 
-      # System remote service (root, logins through PAM) lets a tailnet login
-      # or authorized SSH key open sessions as either bridge or the primary
-      # user without passwords on Tern's default UDP port (8376) so tailnet
-      # discovery and portless hostnames work out of the box.
-      # tailscale = true is safe here: tailscale0 is the only interface the
-      # firewall trusts, so only tailscaled delivers tailnet addresses.
-      environment.etc."tern/access.toml".text = ''
-        tailscale = true
-
-        [[allow]]
-        method = "tailscale"
-        identity = "owner@tailnet.example"
-        users = ["bridge", "${config.primaryUser}"]
-
-        # The phone's replies outgrow the 1280-byte tailnet MTU before the
-        # tailnet check runs, so it signs in with a key in authorized_keys instead.
         [[allow]]
         method = "ssh-key"
         identity = "*"
         users = ["bridge", "${config.primaryUser}"]
       '';
-      # Tern opens each session through PAM (account and session stages,
-      # no password step), under the service name "tern".
-      security.pam.services.tern = { };
-      systemd.services.tern-remote = {
-        # Tern reads access.toml only at start.
-        restartTriggers = singleton config.environment.etc."tern/access.toml".source;
-        description = "Tern remote sessions";
-        wantedBy = singleton "multi-user.target";
-        after = [
-          "network-online.target"
-          "tailscaled.service"
-        ];
-        wants = singleton "network-online.target";
-        serviceConfig = {
-          ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8376 --state-dir /var/lib/tern --access /etc/tern/access.toml";
-          StateDirectory = "tern";
-          StateDirectoryMode = "0700";
-          Restart = "on-failure";
-        };
+      accessPath =
+        if config.tern.accessFile != null then toString config.tern.accessFile else toString defaultAccess;
+    in
+    {
+      imports = singleton self.nixosModules.tern-client;
+
+      options.tern.accessFile = lib.options.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "Host path to Tern remote access.toml (decrypted via agenix when Tailscale identities are configured).";
       };
 
-      # Start bridge's Tern session daemon automatically at boot so Tern host
-      # plugins (e.g. `tern-jobs` scheduled agent jobs) run 24/7 across reboots
-      # even before any desktop attaches. If a daemon is already listening on
-      # the socket (e.g. during switcharoo), `tern daemon` exits 0 cleanly
-      # without disturbing live panes.
-      systemd.services.tern-daemon-bridge = {
-        description = "Boot-persistent Tern session daemon for bridge";
-        wantedBy = singleton "multi-user.target";
-        after = [
-          "network-online.target"
-          "tern-remote.service"
-        ];
-        wants = singleton "network-online.target";
-        restartIfChanged = false;
-        stopIfChanged = false;
-        serviceConfig = {
-          Type = "simple";
-          User = "bridge";
-          Group = "bridge";
-          WorkingDirectory = "/home/bridge";
-          Environment = [
-            "HOME=/home/bridge"
-            "PATH=/etc/profiles/per-user/bridge/bin:/home/bridge/.local/state/tern/remote-bin:/run/current-system/sw/bin"
+      config = {
+        # Tern opens each session through PAM (account and session stages,
+        # no password step), under the service name "tern".
+        security.pam.services.tern = { };
+        systemd.services.tern-remote = {
+          description = "Tern remote sessions";
+          wantedBy = singleton "multi-user.target";
+          after = [
+            "network-online.target"
+            "tailscaled.service"
           ];
-          ExecStart = "${getExe' tern "tern"} daemon --socket /home/bridge/.config/tern/daemon.sock";
-          Restart = "on-failure";
-          RestartSec = "5s";
+          wants = singleton "network-online.target";
+          serviceConfig = {
+            ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8376 --state-dir /var/lib/tern --access ${accessPath}";
+            StateDirectory = "tern";
+            StateDirectoryMode = "0700";
+            Restart = "on-failure";
+          };
+        };
+
+        # Start bridge's Tern session daemon automatically at boot so Tern host
+        # plugins (e.g. `tern-jobs` scheduled agent jobs) run 24/7 across reboots
+        # even before any desktop attaches. If a daemon is already listening on
+        # the socket (e.g. during switcharoo), `tern daemon` exits 0 cleanly
+        # without disturbing live panes.
+        systemd.services.tern-daemon-bridge = {
+          description = "Boot-persistent Tern session daemon for bridge";
+          wantedBy = singleton "multi-user.target";
+          after = [
+            "network-online.target"
+            "tern-remote.service"
+          ];
+          wants = singleton "network-online.target";
+          restartIfChanged = false;
+          stopIfChanged = false;
+          serviceConfig = {
+            Type = "simple";
+            User = "bridge";
+            Group = "bridge";
+            WorkingDirectory = "/home/bridge";
+            Environment = [
+              "HOME=/home/bridge"
+              "PATH=/etc/profiles/per-user/bridge/bin:/home/bridge/.local/state/tern/remote-bin:/run/current-system/sw/bin"
+            ];
+            ExecStart = "${getExe' tern "tern"} daemon --socket /home/bridge/.config/tern/daemon.sock";
+            Restart = "on-failure";
+            RestartSec = "5s";
+          };
         };
       };
     };

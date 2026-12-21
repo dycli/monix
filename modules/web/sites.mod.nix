@@ -27,13 +27,9 @@
       live = [
         "dylanc.com"
         "su.is"
-        "family-hub.example"
-        "family.example"
       ];
 
-      # Other names of ours send visitors to dylanc.com, path kept.
       redirected = [
-        "alias.example"
         "dylandavid.com"
       ];
 
@@ -88,18 +84,18 @@
           locations."/_/".extraConfig = "expires max;";
           extraConfig = "error_page 404 /404.html;";
         };
-        # Hugo writes each page as <path>/index.html and content-hashes
-        # everything under /_/.
-        "family.example" = {
-          locations."/_/".extraConfig = "expires max;";
-          extraConfig = "error_page 404 /404.html;";
-        };
       };
     in
     {
       options.web.tunnelTokenFile = lib.options.mkOption {
         type = lib.types.nullOr lib.types.path;
         description = "Token of the Cloudflare tunnel that carries the public sites to nginx.";
+      };
+
+      options.web.extraVhostsFile = lib.options.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "Optional host-side nginx config snippet (e.g. agenix-encrypted) included inside the http block for additional vhosts.";
       };
 
       config = {
@@ -134,6 +130,9 @@
               "" "public, max-age=60, stale-while-revalidate=86400";
               default "public, max-age=31536000, immutable";
             }
+          ''
+          + lib.strings.optionalString (config.web.extraVhostsFile != null) ''
+            include ${config.web.extraVhostsFile};
           '';
 
           virtualHosts =

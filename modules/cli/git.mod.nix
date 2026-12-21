@@ -12,7 +12,7 @@
 
         settings = {
           user.name = "Dylan";
-          user.email = "dylan@dylanc.com";
+          user.email = "150181579+dycli@users.noreply.github.com";
 
           init.defaultBranch = "main";
           pull.rebase = true;

@@ -68,6 +68,12 @@
           description = "Tailscale login email automatically bound to the owner admin account (user #1).";
         };
 
+        adminTailscaleEnvFile = mkOption {
+          type = types.nullOr types.path;
+          default = null;
+          description = "Optional EnvironmentFile supplying CHUTE_ADMIN_TAILSCALE without hardcoding it in the repo.";
+        };
+
         subdomain = mkOption {
           type = types.str;
           default = "chute";
@@ -199,30 +205,35 @@
           // optionalAttrs (cfg.apkPath != null) {
             CHUTE_APK_PATH = cfg.apkPath;
           };
-          serviceConfig = lib.ship.hardened.tenant // {
-            User = "chute";
-            Group = "chute";
-            StateDirectory = "chute";
-            StateDirectoryMode = "0750";
-            UMask = "0027";
-            RestrictAddressFamilies = [
-              "AF_UNIX"
-              "AF_INET"
-              "AF_INET6"
-            ];
-            ReadOnlyPaths =
-              singleton cfg.tokenFile
-              ++ optional (cfg.tailscaleSocket != null) "-${lib.dirOf cfg.tailscaleSocket}";
-            ExecStart = "${getExe cfg.package} serve";
-            Restart = "on-failure";
-            RestartSec = 2;
-            SocketBindDeny = "any";
-            SocketBindAllow =
-              singleton "tcp:${toString cfg.port}"
-              ++ optional (cfg.publicPort != null) "tcp:${toString cfg.publicPort}";
-            IPAddressAllow = fences.loopback;
-            IPAddressDeny = "any";
-          };
+          serviceConfig =
+            lib.ship.hardened.tenant
+            // optionalAttrs (cfg.adminTailscaleEnvFile != null) {
+              EnvironmentFile = cfg.adminTailscaleEnvFile;
+            }
+            // {
+              User = "chute";
+              Group = "chute";
+              StateDirectory = "chute";
+              StateDirectoryMode = "0750";
+              UMask = "0027";
+              RestrictAddressFamilies = [
+                "AF_UNIX"
+                "AF_INET"
+                "AF_INET6"
+              ];
+              ReadOnlyPaths =
+                singleton cfg.tokenFile
+                ++ optional (cfg.tailscaleSocket != null) "-${lib.dirOf cfg.tailscaleSocket}";
+              ExecStart = "${getExe cfg.package} serve";
+              Restart = "on-failure";
+              RestartSec = 2;
+              SocketBindDeny = "any";
+              SocketBindAllow =
+                singleton "tcp:${toString cfg.port}"
+                ++ optional (cfg.publicPort != null) "tcp:${toString cfg.publicPort}";
+              IPAddressAllow = fences.loopback;
+              IPAddressDeny = "any";
+            };
         };
 
         systemd.user.services.chute-watch = mkIf (cfg.enable && cfg.watchUser != null) {

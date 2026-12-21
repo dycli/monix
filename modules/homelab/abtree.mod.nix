@@ -1,10 +1,9 @@
-# Password-gated family gateway and contribution inbox for Root Person's
-# Family Tree & Migration Atlas: served on the tailnet at https://abtree.su.is
-# and proxied from Air at https://su.is/abtree/.
+# Password-gated family tree gateway and contribution inbox: served on the
+# tailnet at https://abtree.su.is and proxied from Air at https://su.is/abtree/.
 #
-# Reads the built static atlas from /var/lib/labs/arthur-tree (deployed via
-# ~/hold/sites/labs/deploy) and stores password hashes, sessions, notes, and
-# uploaded family scans under /var/lib/abtree on Water's encrypted storage.
+# Reads the built static atlas from /var/lib/labs/arthur-tree and stores
+# password hashes, sessions, notes, and uploaded family scans under
+# /var/lib/abtree on Water's encrypted storage.
 { self, ... }:
 {
   flake.nixosModules.lab = self.nixosModules.abtree;

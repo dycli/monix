@@ -87,7 +87,7 @@
       config = {
         security.acme = {
           acceptTerms = true;
-          defaults.email = "dylan@dylandavid.com";
+          defaults.email = "acme@${cfg.domain}";
           certs.${cfg.domain} = {
             domain = "*.${cfg.domain}";
             dnsProvider = "cloudflare";

@@ -33,6 +33,9 @@ in
   money.environment = "production";
 
   services.chute.tokenFile = config.secrets.chute-token.path;
+  services.chute.adminTailscaleEnvFile = config.secrets.tailnet-owner.path;
+  libri.assistants.bridge.gateway.tailnetOwnersEnvFile = config.secrets.tailnet-owner.path;
+  tern.accessFile = config.secrets.tern-access.path;
 
   services.hob = {
     photos = {
@@ -131,6 +134,8 @@ in
       group = "parasail";
       mode = "0440";
     };
+    tailnet-owner.file = ./secrets/tailnet-owner.env.age;
+    tern-access.file = ./secrets/tern-access.toml.age;
   };
 
   # This agenix pin has no restartUnits, so each encrypted source is an
@@ -147,7 +152,12 @@ in
     tuwunel.restartTriggers = singleton ./secrets/matrix-registration.env.age;
     frigate.restartTriggers = singleton ./secrets/frigate.env.age;
     go2rtc.restartTriggers = singleton ./secrets/frigate.env.age;
-    chute.restartTriggers = singleton ./secrets/chute-token.age;
+    chute.restartTriggers = [
+      ./secrets/chute-token.age
+      ./secrets/tailnet-owner.env.age
+    ];
+    libri-gateway.restartTriggers = singleton ./secrets/tailnet-owner.env.age;
+    tern-remote.restartTriggers = singleton ./secrets/tern-access.toml.age;
   };
   libri.assistants.bridge.addons.search.environment = searchSockets;
   nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
