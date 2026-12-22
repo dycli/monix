@@ -458,10 +458,17 @@ async fn api_send(State(d): State<Arc<Daemon>>, Json(req): Json<SendReq>) -> Res
     let turn_id = Uuid::new_v4().simple().to_string()[..12].to_string();
     let ts = Utc::now().to_rfc3339();
     if req.kind == "user" {
+        let display_text = if let Some(rest) = text.strip_prefix("[learn.su.is · ")
+            && let Some((_, body)) = rest.split_once("]\n")
+        {
+            body.trim().to_string()
+        } else {
+            text.clone()
+        };
         let msg = TutorMessage {
             id: Uuid::new_v4().simple().to_string()[..12].to_string(),
             role: "user".into(),
-            text: text.clone(),
+            text: display_text,
             engine: String::new(),
             event_type: String::new(),
             proactive: false,
@@ -695,7 +702,8 @@ async fn run_claude(
     if !sid.is_empty() {
         cmd.args(["--resume", &sid]);
     }
-    cmd.arg(prompt)
+    cmd.arg("--")
+        .arg(prompt)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 

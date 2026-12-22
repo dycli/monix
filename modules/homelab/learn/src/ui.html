@@ -58,7 +58,10 @@
   --code-soft: #776c60;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge-strong) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--edge-strong); border-radius: 99px; }
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--paper);
@@ -145,12 +148,12 @@ header.topbar {
 .presence-btn {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12.5px; padding: 4px 10px; border-radius: 99px;
-  background: var(--paper);
+  background: var(--paper); white-space: nowrap; flex-shrink: 0;
 }
-.presence-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sage); }
+.presence-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sage); flex: none; }
 .presence-btn.oncall .presence-dot { background: var(--soft); }
 .icon-btn {
-  width: 32px; height: 32px; padding: 0; border-radius: 99px;
+  width: 32px; height: 32px; padding: 0; border-radius: 99px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--paper); color: var(--mid); font-size: 14px;
 }
@@ -884,6 +887,18 @@ textarea.code-input {
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
   #orb-anchor { right: 12px; bottom: 12px; }
   #orb-card { width: calc(100vw - 24px); max-height: calc(100vh - 76px); }
+}
+@media (max-width: 640px) {
+  header.topbar { padding: 0 8px; gap: 4px; }
+  .top-left, .top-center, .top-right { gap: 4px; }
+  .brand { margin-right: 0; }
+  #picker-track { display: none; }
+  .picker-btn { padding: 4px 8px; font-size: 12px; }
+  .seg { padding: 2px; gap: 1px; }
+  .seg button { padding: 4px 8px; font-size: 11.5px; }
+  #presence-label { display: none; }
+  .presence-btn { width: 30px; height: 30px; padding: 0; justify-content: center; }
+  .icon-btn { width: 30px; height: 30px; }
 }
 </style>
 </head>
@@ -1870,8 +1885,14 @@ function setOrbVisualState(state, statusText) {
   } else {
     strip.hidden = true;
   }
+  syncSendButton();
+}
+
+function syncSendButton() {
   const sendBtn = $("#orb-send");
-  if (tutor.busy || (state && state !== "idle" && state !== "listening")) {
+  const isBusy = Boolean(tutor.busy || (tutor.orb_state && tutor.orb_state !== "idle" && tutor.orb_state !== "listening"));
+  const hasText = Boolean(orbInput.value.trim());
+  if (isBusy && !hasText) {
     sendBtn.textContent = "Stop";
     sendBtn.className = "accent send-btn";
   } else {
@@ -1931,6 +1952,7 @@ async function sendTutorMessage(text) {
   if (!clean) return;
   orbInput.value = "";
   orbInput.style.height = "auto";
+  syncSendButton();
   try {
     await api("/api/tutor/send", {
       body: { text: clean, view: activeView, engine: tutor.engine },
@@ -1941,20 +1963,23 @@ async function sendTutorMessage(text) {
 }
 
 $("#orb-send").onclick = async () => {
-  if ($("#orb-send").textContent === "Stop") {
-    await api("/api/tutor/interrupt", { method: "POST" });
+  if (orbInput.value.trim()) {
+    await sendTutorMessage(orbInput.value);
     return;
   }
-  await sendTutorMessage(orbInput.value);
+  if ($("#orb-send").textContent === "Stop") {
+    await api("/api/tutor/interrupt", { method: "POST" });
+  }
 };
 orbInput.addEventListener("input", () => {
   orbInput.style.height = "auto";
   orbInput.style.height = Math.min(116, orbInput.scrollHeight) + "px";
+  syncSendButton();
 });
 orbInput.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
-    $("#orb-send").click();
+    if (orbInput.value.trim()) sendTutorMessage(orbInput.value);
   }
 });
 
