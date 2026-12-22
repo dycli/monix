@@ -370,6 +370,46 @@ fn tools() -> Value {
                 }
             }
         }),
+        json!({
+            "name": "learn_append_block",
+            "description": "Append a new live block to the bottom of Dylan's infinite-scrolling learning stream (like a bespoke living zyBooks). Kinds: 'concept' (crisp explanation/example in body_md), 'interactive' (payload.html self-contained interactive visual/sim with auto-height + window.learn.emit), 'question' (inline Socratic check: payload.mode='choice'|'text', payload.choices=[{id,label,correct?}], payload.placeholder), 'code' (live runnable Java/Python/Bash terminal right in the scroll: either payload.item_slug to embed an existing lab like 'lab13', OR bespoke payload.{language,main_class,files:[{name,editable,content}],tests:[{name,input,expected}],annotations:[{file?,line,tone,text}],gate?:{question,hint}}), 'card' (embed an FSRS-6 card by payload.card_id), or 'divider' (chapter break).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                    "kind": { "type": "string", "enum": ["concept", "interactive", "question", "code", "card", "divider"] },
+                    "title": { "type": "string" },
+                    "body_md": { "type": "string" },
+                    "payload": { "type": "object" },
+                    "course": { "type": "string", "description": "Optional course code; defaults to active course." }
+                }
+            }
+        }),
+        json!({
+            "name": "learn_update_block",
+            "description": "Update an existing stream block in-place (e.g. add inline code annotations, mark status='done', patch interactive HTML, or add feedback).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "body_md": { "type": "string" },
+                    "payload": { "type": "object" },
+                    "status": { "type": "string", "enum": ["active", "done", "flagged"] }
+                }
+            }
+        }),
+        json!({
+            "name": "learn_clear_stream",
+            "description": "Clear all blocks in the current course's infinite scroll to start a fresh chapter.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "course": { "type": "string" }
+                }
+            }
+        }),
     ]);
     Value::Array(list)
 }
@@ -398,6 +438,9 @@ async fn call_tool(app: &Arc<App>, params: &Value) -> Value {
         "learn_annotate" => handle_annotate(app, &args).await,
         "learn_gate" => handle_gate(app, &args).await,
         "learn_misconception" => handle_misconception(app, &args).await,
+        "learn_append_block" => handle_append_block(app, &args).await,
+        "learn_update_block" => handle_update_block(app, &args).await,
+        "learn_clear_stream" => handle_clear_stream(app, &args).await,
         _ => Err(format!("unknown tool: {name}")),
     };
 
@@ -476,6 +519,32 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
             Value::Object(m)
         });
 
+        let blocks_raw = store.list_blocks(target_course.as_ref().map(|c| c.id))?;
+        let blocks_summary: Vec<Value> = blocks_raw
+            .iter()
+            .rev()
+            .take(16)
+            .rev()
+            .map(|b| {
+                let mut payload_compact = b.payload.clone();
+                if let Some(obj) = payload_compact.as_object_mut()
+                    && obj.contains_key("html")
+                {
+                    obj.insert("html".into(), json!("<omitted>"));
+                }
+                json!({
+                    "id": b.id,
+                    "seq": b.seq,
+                    "kind": b.kind,
+                    "title": b.title,
+                    "body_md": b.body_md,
+                    "status": b.status,
+                    "payload": payload_compact,
+                    "response": b.response,
+                })
+            })
+            .collect();
+
         Ok(json!({
             "active_track": snap["active_track"],
             "course": target_course,
@@ -488,6 +557,7 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
             "active_card": snap["active_card"],
             "active_card_draft": snap["active_card_draft"],
             "coach_note": snap["coach_note"],
+            "stream_blocks": blocks_summary,
             "stage": stage_view,
             "annotations": snap["annotations"],
             "gate": snap["gate"],
@@ -1087,5 +1157,132 @@ async fn handle_delete_card(app: &Arc<App>, args: &Value) -> Result<Value, Strin
     .await
     .map_err(|e| e.to_string())??;
     app.notify_workspace("cards");
+    Ok(res)
+}
+
+async fn handle_append_block(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let kind = args["kind"].as_str().unwrap_or("concept");
+        let mut title = args["title"].as_str().unwrap_or("").to_string();
+        let mut body_md = args["body_md"].as_str().unwrap_or("").to_string();
+        let mut payload = args.get("payload").cloned().unwrap_or_else(|| json!({}));
+
+        let course_id = if let Some(code) = args["course"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            store.get_course_by_code(code)?.map(|c| c.id)
+        } else {
+            let snap = store.snapshot()?;
+            snap["active_course"]["id"].as_i64()
+        };
+
+        // Convenience: hydrate a `code` block directly from an existing curriculum item_slug!
+        if kind == "code"
+            && let Some(slug) = payload["item_slug"].as_str().filter(|s| !s.is_empty())
+            && let Some(cid) = course_id
+            && let Some(item) = store.get_item_by_slug(cid, slug)?
+        {
+            let drafts = store.get_drafts(item.id)?;
+            if title.is_empty() {
+                title = item.title.clone();
+            }
+            if body_md.is_empty() {
+                body_md = item.prompt_md.clone();
+            }
+            let files_val: Vec<Value> = item
+                .files
+                .iter()
+                .map(|f| {
+                    let content = drafts
+                        .get(&f.name)
+                        .cloned()
+                        .unwrap_or_else(|| f.content.clone());
+                    json!({ "name": f.name, "editable": f.editable, "content": content })
+                })
+                .collect();
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("item_id".into(), json!(item.id));
+                obj.entry("language")
+                    .or_insert_with(|| json!(item.language));
+                obj.entry("main_class")
+                    .or_insert_with(|| json!(item.main_class));
+                obj.entry("files")
+                    .or_insert_with(|| Value::Array(files_val));
+                obj.entry("tests").or_insert_with(|| json!(item.tests));
+            }
+        }
+
+        // Convenience: hydrate a `card` block from an existing FSRS-6 card_id!
+        if kind == "card"
+            && let Some(card_id) = payload["card_id"].as_i64()
+            && let Some(card) = store.get_card(card_id)?
+        {
+            if title.is_empty() {
+                title = format!("Active Recall · {}", card.skill);
+            }
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("card".into(), json!(card));
+            }
+        }
+
+        let block = store.append_block(course_id, kind, &title, &body_md, payload)?;
+        Ok::<Value, String>(json!({ "ok": true, "block": block }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("blocks");
+    Ok(res)
+}
+
+async fn handle_update_block(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let id = args["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("id is required")?;
+        let block = store.update_block(
+            id,
+            args["title"].as_str(),
+            args["body_md"].as_str(),
+            args.get("payload").cloned(),
+            args["status"].as_str(),
+        )?;
+        Ok::<Value, String>(json!({ "ok": true, "block": block }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("blocks");
+    Ok(res)
+}
+
+async fn handle_clear_stream(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    let args = args.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let course_id = if let Some(code) = args["course"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            store.get_course_by_code(code)?.map(|c| c.id)
+        } else {
+            let snap = store.snapshot()?;
+            snap["active_course"]["id"].as_i64()
+        };
+        store.clear_blocks(course_id)?;
+        Ok::<Value, String>(json!({ "ok": true }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("blocks");
     Ok(res)
 }

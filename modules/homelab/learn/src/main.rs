@@ -111,6 +111,11 @@ async fn main() {
         .route("/api/stage/clear", post(api_stage_clear))
         .route("/api/annotations/clear", post(api_annotations_clear))
         .route("/api/gate/answer", post(api_gate_answer))
+        .route("/api/blocks/clear", post(api_blocks_clear))
+        .route("/api/blocks/from-item/{slug}", post(api_block_from_item))
+        .route("/api/blocks/{id}/answer", post(api_block_answer))
+        .route("/api/blocks/{id}/draft", put(api_block_draft))
+        .route("/api/blocks/{id}/run", post(api_block_run))
         .route(
             "/api/voice",
             post(api_voice).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
@@ -932,6 +937,363 @@ async fn api_gate_answer(State(app): State<Arc<App>>, Json(req): Json<GateAnswer
             Json(json!({ "ok": true })).into_response()
         }
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_blocks_clear(State(app): State<Arc<App>>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let snap = store.snapshot()?;
+        let cid = snap["active_course"]["id"].as_i64();
+        store.clear_blocks(cid)
+    })
+    .await;
+    match res {
+        Ok(Ok(())) => {
+            app.notify_workspace("blocks");
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_block_from_item(
+    State(app): State<Arc<App>>,
+    RoutePath(slug): RoutePath<String>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let snap = store.snapshot()?;
+        let cid = snap["active_course"]["id"]
+            .as_i64()
+            .ok_or("no active course")?;
+        let item = store
+            .get_item_by_slug(cid, &slug)?
+            .ok_or_else(|| format!("item not found: {slug}"))?;
+        let drafts = store.get_drafts(item.id)?;
+        let block = if item.kind == "code" {
+            let files_val: Vec<Value> = item
+                .files
+                .iter()
+                .map(|f| {
+                    let content = drafts
+                        .get(&f.name)
+                        .cloned()
+                        .unwrap_or_else(|| f.content.clone());
+                    json!({ "name": f.name, "editable": f.editable, "content": content })
+                })
+                .collect();
+            store.append_block(
+                Some(cid),
+                "code",
+                &item.title,
+                &item.prompt_md,
+                json!({
+                    "item_id": item.id,
+                    "item_slug": item.slug,
+                    "language": item.language,
+                    "main_class": item.main_class,
+                    "files": files_val,
+                    "tests": item.tests,
+                }),
+            )?
+        } else {
+            store.append_block(
+                Some(cid),
+                "concept",
+                &item.title,
+                &item.prompt_md,
+                json!({ "item_id": item.id, "item_slug": item.slug, "rubric": item.rubric }),
+            )?
+        };
+        Ok::<_, String>(block)
+    })
+    .await;
+    match res {
+        Ok(Ok(block)) => {
+            app.notify_workspace("blocks");
+            Json(json!({ "ok": true, "block": block })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct BlockAnswerReq {
+    answer: Value,
+    #[serde(default = "default_true")]
+    notify: bool,
+}
+
+async fn api_block_answer(
+    State(app): State<Arc<App>>,
+    RoutePath(block_id): RoutePath<String>,
+    Json(req): Json<BlockAnswerReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let bid = block_id.clone();
+    let ans = req.answer.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let block = store.save_block_response(
+            &bid,
+            json!({ "answer": ans, "answered_at": chrono::Utc::now().to_rfc3339() }),
+            Some("done"),
+        )?;
+        let summary = format!("Answered block '{}': {}", block.title, ans);
+        let _ = store.log_event(
+            "block_answer",
+            &summary,
+            &json!({ "block_id": block.id, "title": block.title, "answer": ans }),
+        );
+        Ok::<_, String>((block, store.get_presence()))
+    })
+    .await;
+
+    match res {
+        Ok(Ok((block, presence))) => {
+            app.notify_workspace("blocks");
+            if req.notify && app.tutor.is_connected() {
+                let tutor = app.tutor.clone();
+                let title = block.title.clone();
+                let ans_str = req.answer.to_string();
+                let proactive = presence == "copilot";
+                let prompt = format!(
+                    "[LIVE EVENT: block_answer on '{title}' (id={})] Dylan answered: {ans_str}. Evaluate his answer strictly (Socratic), then append the exact next block(s) directly to his infinite stream via learn_append_block (e.g., if right -> crisp confirmation + next concept/code/question block; if wrong -> targeted micro-visual or narrower Socratic question block). Keep your orb whisper to 1–2 crisp sentences.",
+                    block.id
+                );
+                tokio::spawn(async move {
+                    let _ = tutor
+                        .send(&prompt, "event", "block_answer", None, proactive)
+                        .await;
+                });
+            }
+            Json(json!({ "ok": true, "block": block })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct BlockDraftReq {
+    files: BTreeMap<String, String>,
+}
+
+async fn api_block_draft(
+    State(app): State<Arc<App>>,
+    RoutePath(block_id): RoutePath<String>,
+    Json(req): Json<BlockDraftReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let existing = store
+            .get_block(&block_id)?
+            .ok_or_else(|| format!("block not found: {block_id}"))?;
+        if let Some(item_id) = existing.payload["item_id"].as_i64() {
+            for (name, content) in &req.files {
+                let _ = store.save_draft(item_id, name, content);
+            }
+        }
+        store.save_block_response(&block_id, json!({ "drafts": req.files }), None)
+    })
+    .await;
+    match res {
+        Ok(Ok(block)) => Json(json!({ "ok": true, "block": block })).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_block_run(
+    State(app): State<Arc<App>>,
+    RoutePath(block_id): RoutePath<String>,
+    Json(req): Json<RunItemReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let mode = req.mode.unwrap_or_else(|| "test".into());
+    let stdin = req.stdin.unwrap_or_default();
+    let incoming = req.files.clone();
+    let bid = block_id.clone();
+
+    let loaded = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let block = store
+            .get_block(&bid)?
+            .ok_or_else(|| format!("block not found: {bid}"))?;
+        let language = block.payload["language"]
+            .as_str()
+            .unwrap_or("java")
+            .to_string();
+        let main_class = block.payload["main_class"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let tests: Vec<store::TestCaseSpec> = block
+            .payload
+            .get("tests")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
+        let mut files: BTreeMap<String, String> = BTreeMap::new();
+        if let Some(arr) = block.payload["files"].as_array() {
+            for f in arr {
+                if let (Some(n), Some(c)) = (f["name"].as_str(), f["content"].as_str()) {
+                    files.insert(n.to_string(), c.to_string());
+                }
+            }
+        }
+        if let Some(saved_drafts) = block.response["drafts"].as_object() {
+            for (k, v) in saved_drafts {
+                if let Some(s) = v.as_str() {
+                    files.insert(k.clone(), s.to_string());
+                }
+            }
+        }
+        if let Some(ref map) = incoming {
+            for (k, v) in map {
+                files.insert(k.clone(), v.clone());
+            }
+            if let Some(item_id) = block.payload["item_id"].as_i64() {
+                for (k, v) in map {
+                    let _ = store.save_draft(item_id, k, v);
+                }
+            }
+            let _ = store.save_block_response(&bid, json!({ "drafts": map }), None);
+        }
+        let run_mode = if tests.is_empty() && mode == "test" {
+            "custom".to_string()
+        } else {
+            mode
+        };
+        Ok::<_, String>((block, language, main_class, files, tests, run_mode))
+    })
+    .await;
+
+    let (block, language, main_class, files, tests, run_mode) = match loaded {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let outcome = runner::execute(&language, &main_class, &files, &run_mode, &stdin, &tests).await;
+    let state_dir2 = app.state_dir.clone();
+    let bid2 = block.id.clone();
+    let title = block.title.clone();
+    let title_for_log = title.clone();
+    let item_id_opt = block.payload["item_id"].as_i64();
+
+    let saved = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir2)?;
+        if let Some(item_id) = item_id_opt {
+            let _ = store.record_run(
+                item_id,
+                &outcome.mode,
+                outcome.ok,
+                outcome.duration_ms,
+                &outcome.summary,
+                &outcome.output,
+            );
+        }
+        let run_json = json!({
+            "mode": outcome.mode,
+            "ok": outcome.ok,
+            "duration_ms": outcome.duration_ms,
+            "summary": outcome.summary,
+            "output": outcome.output,
+            "created_at": chrono::Utc::now().to_rfc3339(),
+        });
+        let prev_fails = block.response["fail_streak"].as_u64().unwrap_or(0);
+        let fail_streak = if outcome.ok { 0 } else { prev_fails + 1 };
+        let new_status = if outcome.ok && outcome.mode == "test" {
+            Some("done")
+        } else {
+            None
+        };
+        let updated = store.save_block_response(
+            &bid2,
+            json!({ "latest_run": run_json, "fail_streak": fail_streak }),
+            new_status,
+        )?;
+        let ev_kind = if outcome.ok {
+            "block_run_passed"
+        } else {
+            "block_run_failed"
+        };
+        let _ = store.log_event(
+            ev_kind,
+            &format!("{title_for_log}: {}", outcome.summary),
+            &json!({ "block_id": bid2, "ok": outcome.ok, "summary": outcome.summary }),
+        );
+        Ok::<_, String>((updated, run_json, fail_streak, store.get_presence()))
+    })
+    .await;
+
+    match saved {
+        Ok(Ok((updated, run_json, fail_streak, presence))) => {
+            app.notify_workspace("blocks");
+            let passed = run_json["ok"].as_bool().unwrap_or(false);
+            if presence == "copilot"
+                && app.tutor.is_connected()
+                && ((passed && run_mode == "test") || (!passed && fail_streak >= 2))
+            {
+                let tutor = app.tutor.clone();
+                let summary = run_json["summary"].as_str().unwrap_or("").to_string();
+                let bid3 = updated.id.clone();
+                let prompt = if passed {
+                    format!(
+                        "[LIVE EVENT: block_run_passed on '{title}' (id={bid3})] Passed ({summary})! Call learn_state to inspect Dylan's code, then append the next step to his infinite stream via learn_append_block (e.g. a sharp edge-case Socratic question, a tougher follow-up coding terminal, or an interactive visual)."
+                    )
+                } else {
+                    format!(
+                        "[LIVE EVENT: block_run_failed x{fail_streak} on '{title}' (id={bid3})] {summary}. Call learn_state to inspect his exact code and error. Either pin an inline hint onto block {bid3} via learn_update_block (payload.annotations) or append a short targeted micro-visual / Socratic hint block below via learn_append_block."
+                    )
+                };
+                tokio::spawn(async move {
+                    let _ = tutor.send(&prompt, "event", "block_run", None, true).await;
+                });
+            }
+            Json(json!({ "ok": passed, "block": updated, "run": run_json })).into_response()
+        }
+        Ok(Err(e)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e })),
+        )
+            .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e.to_string() })),

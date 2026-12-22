@@ -105,6 +105,21 @@ pub struct RunRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StreamBlock {
+    pub id: String,
+    pub course_id: Option<i64>,
+    pub seq: i64,
+    pub kind: String,
+    pub title: String,
+    pub body_md: String,
+    pub payload: Value,
+    pub response: Value,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillEntry {
     pub id: i64,
     pub course_id: i64,
@@ -369,7 +384,22 @@ impl Store {
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_workspace_events_id
-                    ON workspace_events(id DESC);",
+                    ON workspace_events(id DESC);
+                CREATE TABLE IF NOT EXISTS stream_blocks (
+                    id TEXT PRIMARY KEY,
+                    course_id INTEGER,
+                    seq INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT '',
+                    body_md TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL DEFAULT '{}',
+                    response_json TEXT NOT NULL DEFAULT '{}',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_stream_blocks_course_seq
+                    ON stream_blocks(course_id, seq ASC);",
             )
             .map_err(|e| format!("migrate: {e}"))?;
 
@@ -1150,6 +1180,7 @@ impl Store {
         let presence = self.get_presence();
         let recent_events = self.recent_events(15)?;
         let misconceptions = self.list_misconceptions()?;
+        let blocks = self.list_blocks(active_course.as_ref().map(|c| c.id))?;
 
         Ok(json!({
             "tracks": tracks,
@@ -1173,7 +1204,229 @@ impl Store {
             "presence": presence,
             "recent_events": recent_events,
             "misconceptions": misconceptions,
+            "blocks": blocks,
         }))
+    }
+
+    /* ---------- Infinite Living Stream Blocks ---------- */
+
+    pub fn list_blocks(&self, course_id: Option<i64>) -> Result<Vec<StreamBlock>, String> {
+        let mut out = Vec::new();
+        let row_fn = |r: &rusqlite::Row<'_>| -> rusqlite::Result<StreamBlock> {
+            let payload_raw: String = r.get(6)?;
+            let response_raw: String = r.get(7)?;
+            Ok(StreamBlock {
+                id: r.get(0)?,
+                course_id: r.get(1)?,
+                seq: r.get(2)?,
+                kind: r.get(3)?,
+                title: r.get(4)?,
+                body_md: r.get(5)?,
+                payload: serde_json::from_str(&payload_raw).unwrap_or_else(|_| json!({})),
+                response: serde_json::from_str(&response_raw).unwrap_or_else(|_| json!({})),
+                status: r.get(8)?,
+                created_at: r.get(9)?,
+                updated_at: r.get(10)?,
+            })
+        };
+        if let Some(cid) = course_id {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT id, course_id, seq, kind, title, body_md, payload_json, response_json, status, created_at, updated_at
+                     FROM stream_blocks WHERE course_id = ?1 ORDER BY seq ASC LIMIT 120",
+                )
+                .map_err(|e| format!("prepare list_blocks: {e}"))?;
+            let rows = stmt
+                .query_map([cid], row_fn)
+                .map_err(|e| format!("query list_blocks: {e}"))?;
+            for row in rows {
+                out.push(row.map_err(|e| format!("row list_blocks: {e}"))?);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT id, course_id, seq, kind, title, body_md, payload_json, response_json, status, created_at, updated_at
+                     FROM stream_blocks WHERE course_id IS NULL ORDER BY seq ASC LIMIT 120",
+                )
+                .map_err(|e| format!("prepare list_blocks null: {e}"))?;
+            let rows = stmt
+                .query_map([], row_fn)
+                .map_err(|e| format!("query list_blocks null: {e}"))?;
+            for row in rows {
+                out.push(row.map_err(|e| format!("row list_blocks null: {e}"))?);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn get_block(&self, id: &str) -> Result<Option<StreamBlock>, String> {
+        self.conn
+            .query_row(
+                "SELECT id, course_id, seq, kind, title, body_md, payload_json, response_json, status, created_at, updated_at
+                 FROM stream_blocks WHERE id = ?1",
+                [id],
+                |r| {
+                    let payload_raw: String = r.get(6)?;
+                    let response_raw: String = r.get(7)?;
+                    Ok(StreamBlock {
+                        id: r.get(0)?,
+                        course_id: r.get(1)?,
+                        seq: r.get(2)?,
+                        kind: r.get(3)?,
+                        title: r.get(4)?,
+                        body_md: r.get(5)?,
+                        payload: serde_json::from_str(&payload_raw).unwrap_or_else(|_| json!({})),
+                        response: serde_json::from_str(&response_raw).unwrap_or_else(|_| json!({})),
+                        status: r.get(8)?,
+                        created_at: r.get(9)?,
+                        updated_at: r.get(10)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("get_block: {e}"))
+    }
+
+    pub fn append_block(
+        &self,
+        course_id: Option<i64>,
+        kind: &str,
+        title: &str,
+        body_md: &str,
+        payload: Value,
+    ) -> Result<StreamBlock, String> {
+        let clean_kind = match kind {
+            "concept" | "interactive" | "question" | "code" | "card" | "divider" => kind,
+            _ => "concept",
+        };
+        let next_seq: i64 = match course_id {
+            Some(cid) => self
+                .conn
+                .query_row(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM stream_blocks WHERE course_id = ?1",
+                    [cid],
+                    |r| r.get(0),
+                )
+                .unwrap_or(1),
+            None => self
+                .conn
+                .query_row(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM stream_blocks WHERE course_id IS NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(1),
+        };
+        let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+        let now = Utc::now().to_rfc3339();
+        let payload_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
+        self.conn
+            .execute(
+                "INSERT INTO stream_blocks(id, course_id, seq, kind, title, body_md, payload_json, response_json, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '{}', 'active', ?8, ?8)",
+                params![id, course_id, next_seq, clean_kind, title, body_md, payload_str, now],
+            )
+            .map_err(|e| format!("append_block: {e}"))?;
+        let _ = self.log_event(
+            "block_append",
+            &format!("Tutor appended {clean_kind} block: {title}"),
+            &json!({ "id": id, "kind": clean_kind, "title": title }),
+        );
+        self.get_block(&id)?
+            .ok_or_else(|| "append_block missing".into())
+    }
+
+    pub fn update_block(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        body_md: Option<&str>,
+        payload: Option<Value>,
+        status: Option<&str>,
+    ) -> Result<StreamBlock, String> {
+        let existing = self
+            .get_block(id)?
+            .ok_or_else(|| format!("block not found: {id}"))?;
+        let new_title = title.unwrap_or(&existing.title);
+        let new_body = body_md.unwrap_or(&existing.body_md);
+        let new_payload = if let Some(p) = payload {
+            if let (Some(dst), Some(src)) =
+                (existing.payload.clone().as_object_mut(), p.as_object())
+            {
+                let mut merged = dst.clone();
+                for (k, v) in src {
+                    merged.insert(k.clone(), v.clone());
+                }
+                Value::Object(merged)
+            } else {
+                p
+            }
+        } else {
+            existing.payload
+        };
+        let new_status = status.unwrap_or(&existing.status);
+        let now = Utc::now().to_rfc3339();
+        let payload_str = serde_json::to_string(&new_payload).unwrap_or_else(|_| "{}".into());
+        self.conn
+            .execute(
+                "UPDATE stream_blocks SET title = ?2, body_md = ?3, payload_json = ?4, status = ?5, updated_at = ?6 WHERE id = ?1",
+                params![id, new_title, new_body, payload_str, new_status, now],
+            )
+            .map_err(|e| format!("update_block: {e}"))?;
+        self.get_block(id)?
+            .ok_or_else(|| "update_block missing".into())
+    }
+
+    pub fn save_block_response(
+        &self,
+        id: &str,
+        response_patch: Value,
+        status: Option<&str>,
+    ) -> Result<StreamBlock, String> {
+        let existing = self
+            .get_block(id)?
+            .ok_or_else(|| format!("block not found: {id}"))?;
+        let merged = if let (Some(mut dst), Some(src)) = (
+            existing.response.as_object().cloned(),
+            response_patch.as_object(),
+        ) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+            Value::Object(dst)
+        } else {
+            response_patch
+        };
+        let new_status = status.unwrap_or(&existing.status);
+        let now = Utc::now().to_rfc3339();
+        let resp_str = serde_json::to_string(&merged).unwrap_or_else(|_| "{}".into());
+        self.conn
+            .execute(
+                "UPDATE stream_blocks SET response_json = ?2, status = ?3, updated_at = ?4 WHERE id = ?1",
+                params![id, resp_str, new_status, now],
+            )
+            .map_err(|e| format!("save_block_response: {e}"))?;
+        self.get_block(id)?
+            .ok_or_else(|| "save_block_response missing".into())
+    }
+
+    pub fn clear_blocks(&self, course_id: Option<i64>) -> Result<(), String> {
+        match course_id {
+            Some(cid) => {
+                self.conn
+                    .execute("DELETE FROM stream_blocks WHERE course_id = ?1", [cid])
+                    .map_err(|e| format!("clear_blocks: {e}"))?;
+            }
+            None => {
+                self.conn
+                    .execute("DELETE FROM stream_blocks WHERE course_id IS NULL", [])
+                    .map_err(|e| format!("clear_blocks null: {e}"))?;
+            }
+        }
+        let _ = self.log_event("stream_clear", "Cleared active stream", &json!({}));
+        Ok(())
     }
 
     /* ---------- Generative Stage, Annotations, Gate & Live Telemetry ---------- */
