@@ -22,9 +22,9 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as RoutePath, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{Html, IntoResponse, Json, Response};
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{delete, get, post, put};
 use futures_util::stream::Stream;
 use serde::Deserialize;
@@ -35,6 +35,7 @@ use crate::store::{RubricCriterion, Store, UpsertCardInput, UpsertItemInput};
 use crate::tutor_client::TutorClient;
 
 const UI_HTML: &str = include_str!("ui.html");
+const DEMO_HTML: &str = include_str!("demo.html");
 
 pub struct App {
     pub state_dir: PathBuf,
@@ -84,6 +85,7 @@ async fn main() {
 
     let web_router = Router::new()
         .route("/", get(serve_ui))
+        .route("/demo", get(serve_demo))
         .route("/manifest.webmanifest", get(serve_manifest))
         .route("/health", get(health))
         .route("/api/workspace", get(api_workspace))
@@ -145,8 +147,26 @@ async fn main() {
     tokio::try_join!(web_srv, mcp_srv).expect("serve learn");
 }
 
-async fn serve_ui() -> Html<&'static str> {
-    Html(UI_HTML)
+async fn serve_ui() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        UI_HTML,
+    )
+        .into_response()
+}
+
+async fn serve_demo() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        DEMO_HTML,
+    )
+        .into_response()
 }
 
 async fn serve_manifest() -> Response {

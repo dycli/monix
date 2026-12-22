@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en" data-theme="sandstone">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#f5ede3" />
+<title>Learn — Interactive Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/* Exact Tern Sandstone & Basalt palettes */
+:root, [data-theme="sandstone"] {
+  --paper: #f5ede3;
+  --lift: #f9f3eb;
+  --surface: #ede5d5;
+  --surface-alt: #f1e5d0;
+  --ink: #302820;
+  --mid: #544840;
+  --soft: #746454;
+  --edge: #d8cbb8;
+  --edge-strong: #b8a892;
+  --accent: #a44e2e;
+  --accent-hover: #8a3f23;
+  --accent-soft: #f0e4d7;
+  --sage: #485f39;
+  --sage-soft: #e1e9d9;
+  --amber: #935900;
+  --err: #903020;
+  --err-soft: #f9e1d9;
+  --code-bg: #ede5d5;
+  --code-chrome: #e6dccb;
+  --code-ink: #302820;
+  --code-muted: #746454;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+[data-theme="basalt"] {
+  --paper: #171613;
+  --lift: #1d1b18;
+  --surface: #26221e;
+  --surface-alt: #2a2520;
+  --ink: #e4e0d8;
+  --mid: #d7d2ca;
+  --soft: #9c948d;
+  --edge: #3a3530;
+  --edge-strong: #4a433d;
+  --accent: #ed784e;
+  --accent-hover: #f58c66;
+  --accent-soft: #2e2925;
+  --sage: #6dc17b;
+  --sage-soft: #1f2520;
+  --amber: #edc14d;
+  --err: #fc5668;
+  --err-soft: #2a1f1d;
+  --code-bg: #0f0d0b;
+  --code-chrome: #1a1815;
+  --code-ink: #e4e0d8;
+  --code-muted: #9c948d;
+}
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge-strong) transparent; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  background: var(--paper); color: var(--ink);
+  font: 17px/1.72 var(--font-serif);
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+button, input, textarea { font: inherit; color: inherit; }
+
+button {
+  font: 13px/1.2 var(--font-sans);
+  border: 1px solid var(--edge);
+  background: var(--lift);
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+button:hover:not(:disabled) { border-color: var(--edge-strong); background: var(--surface); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button.primary:hover:not(:disabled) { opacity: 0.88; background: var(--ink); }
+button.accent { background: var(--accent); color: #fdfaf5; border-color: var(--accent); }
+button.accent:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.link-btn {
+  border: 0; background: transparent; padding: 4px 4px;
+  font: 12.5px/1.2 var(--font-sans); color: var(--soft);
+}
+button.link-btn:hover { color: var(--ink); background: transparent; }
+
+header.topbar {
+  position: sticky; top: 0; z-index: 30; height: 46px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 24px; background: var(--paper); border-bottom: 1px solid var(--edge);
+}
+.top-left, .top-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.running-title {
+  display: inline-flex; align-items: baseline; gap: 8px;
+  font: 13px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.running-title b { font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--accent); }
+.running-title span { color: var(--mid); }
+.demo-pill {
+  font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 3px 6px; border: 1px solid var(--edge); color: var(--soft); border-radius: 2px;
+}
+
+main.page {
+  max-width: 680px; margin: 0 auto;
+  padding: 44px 24px 160px;
+}
+.stream { display: flex; flex-direction: column; gap: 40px; }
+.block { animation: page-in 240ms ease-out; }
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.eyebrow {
+  font: 500 11.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 8px;
+}
+h1, h2 {
+  margin: 0 0 14px; font: 500 26px/1.22 var(--font-serif); letter-spacing: -0.01em; color: var(--ink);
+}
+h3 { margin: 0 0 10px; font: 500 20px/1.3 var(--font-serif); color: var(--ink); }
+p { margin: 0 0 14px; }
+p:last-child { margin-bottom: 0; }
+code {
+  font: 13.5px/1 var(--font-mono); color: var(--accent);
+  background: var(--surface); padding: 1px 5px; border-radius: 2px;
+}
+pre {
+  background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--edge);
+  padding: 12px 14px; border-radius: 2px; overflow-x: auto;
+  font: 13px/1.55 var(--font-mono); margin: 14px 0;
+}
+pre code { background: none; padding: 0; color: inherit; }
+
+/* Figure */
+.fig {
+  margin: 0; border: 1px solid var(--edge); border-radius: 2px;
+  background: var(--lift); overflow: hidden;
+}
+.fig-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 9px 14px; border-bottom: 1px solid var(--edge); background: var(--surface);
+}
+.fig-label { font: 500 11.5px/1 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--soft); margin-right: 8px; }
+.fig-title { font: 500 14px/1.2 var(--font-sans); color: var(--ink); }
+.fig-body { padding: 16px 18px; }
+
+.pick-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.pbtn {
+  flex: 1; min-width: 130px; text-align: left; padding: 8px 10px;
+  border-radius: 2px; border: 1px solid var(--edge); background: var(--paper);
+}
+.pbtn b { display: block; font: 600 12.5px/1.25 var(--font-mono); color: var(--ink); }
+.pbtn span { font: 11.5px/1.2 var(--font-sans); color: var(--soft); }
+.pbtn.on { border-color: var(--accent); background: var(--accent-soft); }
+.pbtn.err { border-color: var(--err); background: var(--err-soft); }
+.togs { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.tog { display: inline-flex; align-items: center; gap: 7px; font: 13px/1.2 var(--font-sans); color: var(--mid); cursor: pointer; user-select: none; }
+.tog input { accent-color: var(--accent); margin: 0; }
+.viz { background: var(--paper); border: 1px solid var(--edge); border-radius: 2px; padding: 12px; margin-bottom: 10px; }
+.viz svg { width: 100%; height: auto; display: block; }
+.con { white-space: pre-wrap; border-radius: 2px; padding: 9px 12px; font: 12.5px/1.55 var(--font-mono); border: 1px solid var(--edge); }
+.con.ok { background: var(--sage-soft); border-color: var(--sage); color: var(--sage); }
+.con.fail { background: var(--err-soft); border-color: var(--err); color: var(--err); }
+
+/* Exercise */
+.ex {
+  border-top: 1.5px solid var(--edge-strong);
+  border-bottom: 1px solid var(--edge);
+  padding: 20px 0 22px;
+}
+.ex.done { border-top-color: var(--sage); }
+.ex-meta {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin-bottom: 8px; font: 500 11.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent);
+}
+.ex.done .ex-meta { color: var(--sage); }
+.ex-meta .hint { font: 400 12px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--soft); }
+.choices { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.choice {
+  display: flex; align-items: baseline; gap: 10px; text-align: left;
+  padding: 10px 13px; border-radius: 2px; background: var(--lift); border: 1px solid var(--edge);
+  font: 15.5px/1.5 var(--font-serif); color: var(--ink);
+}
+.choice .ltr { font: 500 12.5px/1 var(--font-mono); color: var(--soft); flex: none; }
+.choice:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+.choice.ok { border-color: var(--sage); background: var(--sage-soft); }
+.choice.bad { border-color: var(--err); background: var(--err-soft); }
+
+/* Code Listing */
+.listing { border: 1px solid var(--edge); border-radius: 2px; background: var(--code-bg); overflow: hidden; }
+.listing-head { background: var(--lift); padding: 15px 18px 13px; border-bottom: 1px solid var(--edge); }
+.listing-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.tag { font: 500 11px/1 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft); }
+.tag.ok { color: var(--sage); }
+.tag.gate { color: var(--amber); }
+.code-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 12px; background: var(--code-chrome); border-bottom: 1px solid var(--edge);
+}
+.code-tabs { display: flex; gap: 6px; overflow-x: auto; }
+.ctab {
+  border: 0; background: transparent; padding: 5px 7px; border-radius: 0;
+  font: 12px/1 var(--font-mono); color: var(--code-muted); white-space: nowrap;
+}
+.ctab.on { color: var(--code-ink); font-weight: 600; border-bottom: 1.5px solid var(--accent); }
+.annot-bar { padding: 8px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--edge); font: 13px/1.45 var(--font-sans); }
+.annot-bar b { font: 600 11px/1 var(--font-mono); color: var(--accent); margin-right: 8px; }
+.ed-wrap { display: flex; background: var(--code-bg); }
+.gutter {
+  width: 40px; padding: 13px 8px 13px 0; text-align: right; user-select: none;
+  font: 13px/1.62 var(--font-mono); color: var(--code-muted); border-right: 1px solid var(--edge);
+}
+.gutter .ln { display: block; height: 21.06px; }
+.gutter .ln.pin { color: var(--accent); font-weight: 600; }
+textarea.ed {
+  flex: 1; border: 0; outline: none; resize: none; background: transparent; color: var(--code-ink);
+  font: 13px/1.62 var(--font-mono); padding: 13px 16px; min-height: 140px; white-space: pre;
+}
+.code-out { background: var(--lift); border-top: 1px solid var(--edge); padding: 12px 16px; font: 12.5px/1.55 var(--font-mono); }
+
+/* Recall card */
+.rate-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.rate-row button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 6px; }
+.rate-row small { font: 11px/1 var(--font-mono); color: var(--soft); }
+
+/* Visibility matrix table */
+table.mat { width: 100%; border-collapse: collapse; font: 13px/1.4 var(--font-sans); }
+table.mat th, table.mat td { border: 1px solid var(--edge); padding: 8px 10px; text-align: left; }
+table.mat th { background: var(--surface); font: 500 11.5px/1.2 var(--font-mono); text-transform: uppercase; color: var(--soft); }
+table.mat td.ok { background: var(--sage-soft); color: var(--sage); font-family: var(--font-mono); font-size: 12px; }
+table.mat td.bad { background: var(--err-soft); color: var(--err); font-family: var(--font-mono); font-size: 12px; }
+
+/* Authoring & Footer */
+.writing {
+  margin-top: 28px; padding: 12px 0; border-top: 1px solid var(--edge);
+  display: flex; align-items: center; gap: 10px;
+  font: italic 15px/1.4 var(--font-serif); color: var(--soft);
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.foot {
+  margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--edge);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.foot-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.foot-in { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--edge-strong); padding: 4px 0; }
+.foot-in input { flex: 1; border: 0; background: transparent; outline: none; font: 15.5px/1.4 var(--font-serif); }
+
+/* Modal */
+#modal-bg {
+  position: fixed; inset: 0; z-index: 60; background: rgba(23,22,19,0.45);
+  display: none; align-items: center; justify-content: center; padding: 16px;
+}
+#modal-bg.open { display: flex; }
+.modal {
+  width: min(480px, 95vw); background: var(--paper); border: 1px solid var(--edge-strong);
+  border-radius: 3px; padding: 22px 24px;
+}
+.modal textarea {
+  width: 100%; min-height: 78px; margin: 12px 0; padding: 9px 11px;
+  border: 1px solid var(--edge-strong); background: var(--lift); border-radius: 2px;
+  font: 15px/1.5 var(--font-serif); outline: none;
+}
+
+/* Minimal Tutor Tab */
+.tutor-anchor {
+  position: fixed; right: 20px; bottom: 20px; z-index: 50;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+.note-pop {
+  max-width: 310px; background: var(--lift); border: 1px solid var(--edge-strong);
+  border-radius: 3px; padding: 10px 13px; font: 14px/1.45 var(--font-serif);
+}
+.note-pop b { display: block; font: 600 10.5px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-bottom: 4px; }
+.tutor-tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 3px;
+  background: var(--lift); border: 1px solid var(--edge-strong); font: 500 13px/1 var(--font-sans);
+}
+.tutor-tab .kbd { font: 11px/1 var(--font-mono); color: var(--soft); }
+
+@media (max-width: 640px) {
+  header.topbar { padding: 0 14px; }
+  .running-title span { display: none; }
+  main.page { padding: 28px 16px 130px; }
+  h1, h2 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="top-left">
+    <div class="running-title">
+      <b id="course-code">D286</b>
+      <span id="course-name">Java Fundamentals</span>
+    </div>
+    <span class="demo-pill">Interactive Demo</span>
+  </div>
+  <div class="top-right">
+    <button class="link-btn" id="switch-subject">Try Homer (CL04)</button>
+    <button class="link-btn" id="reset-demo">Restart</button>
+    <button class="link-btn" id="theme-btn">Basalt</button>
+    <a href="/" style="font:12.5px/1 var(--font-sans);color:var(--accent);text-decoration:none">Live App →</a>
+  </div>
+</header>
+
+<main class="page">
+  <div class="stream" id="stream"></div>
+  <div class="writing" id="writing" hidden>
+    <i class="dot"></i>
+    <span id="writing-text">Writing next section…</span>
+  </div>
+  <div class="foot" id="foot">
+    <div class="foot-btns">
+      <button class="primary" id="btn-next">Continue</button>
+      <button id="btn-fig">Add figure</button>
+      <button id="btn-code">Add code exercise</button>
+      <button id="btn-quiz">Add recall card</button>
+    </div>
+    <div class="foot-in">
+      <input id="steer-in" type="text" placeholder="Try typing anything (e.g. 'why can't I narrow visibility?' or 'give me a harder drill')…" />
+      <button class="link-btn" id="steer-go" style="color:var(--accent);font-weight:600">Enter</button>
+    </div>
+  </div>
+</main>
+
+<div id="modal-bg">
+  <div class="modal">
+    <div class="tag gate">Prediction Check</div>
+    <h3 style="margin-top:8px">Before compiling MallardDuck</h3>
+    <p style="font:14.5px/1.5 var(--font-sans);color:var(--mid);margin:0">
+      If you write <code>String getBehavior()</code> (forgetting <code>public</code>) inside <code>MallardDuck</code>, will Java compile or reject it?
+    </p>
+    <textarea id="gate-text" placeholder="Write your prediction…"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="gate-skip">Skip</button>
+      <button class="accent" id="gate-go">Predict &amp; Run</button>
+    </div>
+  </div>
+</div>
+
+<div class="tutor-anchor">
+  <div class="note-pop" id="note-pop" hidden>
+    <b>Tutor</b>
+    <div id="note-text"></div>
+  </div>
+  <button class="tutor-tab" id="tutor-btn">
+    <i class="dot"></i>
+    <span>Tutor</span>
+    <span class="kbd">Demo</span>
+  </button>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "className") n.className = v;
+    else if (k === "textContent") n.textContent = v;
+    else if (k === "innerHTML") n.innerHTML = v;
+    else if (k === "style" && typeof v === "string") n.setAttribute("style", v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) n.setAttribute(k, "");
+    else n.setAttribute(k, String(v));
+  }
+  for (const k of kids.flat()) {
+    if (k == null || k === false) continue;
+    n.append(typeof k === "string" ? document.createTextNode(k) : k);
+  }
+  return n;
+}
+
+// Theme toggle (exact Tern Sandstone & Basalt)
+function setTheme(t) {
+  const theme = t === "basalt" ? "basalt" : "sandstone";
+  document.documentElement.dataset.theme = theme;
+  $("#theme-btn").textContent = theme === "basalt" ? "Sandstone" : "Basalt";
+  document.querySelector('meta[name="theme-color"]').content = theme === "basalt" ? "#171613" : "#f5ede3";
+}
+$("#theme-btn").onclick = () => setTheme(document.documentElement.dataset.theme === "basalt" ? "sandstone" : "basalt");
+
+let noteTimer = null;
+function whisper(txt) {
+  $("#note-text").textContent = txt;
+  $("#note-pop").hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { $("#note-pop").hidden = true; }, 9000);
+}
+$("#tutor-btn").onclick = () => whisper("In the live app at learn.su.is, Gemini 4 Neon writes every section below dynamically using your real Java runner and FSRS-6 deck.");
+
+let subject = "java"; // "java" | "homer"
+let step = 0;
+let figCount = 0;
+let exCount = 0;
+
+function simulateAppend(statusText, buildFn) {
+  $("#writing-text").textContent = statusText;
+  $("#writing").hidden = false;
+  $("#writing").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  setTimeout(() => {
+    $("#writing").hidden = true;
+    const node = buildFn();
+    if (node) {
+      $("#stream").append(node);
+      node.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, 520);
+}
+
+// --- Blocks for Java Demo ---
+function buildIntroJava() {
+  return el("article", { className: "block" },
+    el("div", { className: "eyebrow", textContent: "D286 · Inheritance" }),
+    el("h1", { textContent: "Abstract Classes & Dynamic Dispatch" }),
+    el("p", { innerHTML: "An <code>abstract</code> class like <code>Duck</code> defines a <strong>contract</strong>: shared fields (<code>name</code>, <code>type</code>), shared methods (<code>getName()</code>), and at least one <code>abstract</code> method (<code>getBehavior()</code>) that has <strong>no body</strong>." }),
+    el("p", { innerHTML: "You can never run <code>new Duck()</code> directly — Java refuses to construct an incomplete object. Instead, every concrete subclass (<code>MallardDuck</code>, <code>RubberDuck</code>) fulfills the contract by overriding <code>getBehavior()</code>. At runtime, Java always dispatches to the <strong>actual object on the heap</strong>." }));
+}
+
+function buildHeapFig() {
+  figCount++;
+  const box = el("figure", { className: "block fig" },
+    el("div", { className: "fig-head" },
+      el("div", {}, el("span", { className: "fig-label", textContent: `Fig. ${figCount}` }), el("span", { className: "fig-title", textContent: "Heap & Method Dispatch Explorer" })),
+      el("button", { className: "link-btn", textContent: "Interactive", onclick: () => whisper("Click between new MallardDuck(), new RubberDuck(), and new Duck() or toggle @Override.") })));
+  const body = el("div", { className: "fig-body" });
+  let k = "mallard", ovM = true, ovR = false;
+
+  const pRow = el("div", { className: "pick-row" });
+  const btns = [
+    ["mallard", "new MallardDuck()", "extends Duck"],
+    ["rubber", "new RubberDuck()", "extends Duck"],
+    ["duck", "new Duck()", "abstract class"],
+  ].map(([id, title, sub]) => {
+    const b = el("button", { className: "pbtn", onclick: () => { k = id; draw(); } }, el("b", { textContent: title }), el("span", { textContent: sub }));
+    b.dataset.k = id;
+    pRow.append(b);
+    return b;
+  });
+
+  const cbM = el("input", { type: "checkbox", checked: true, onchange: (e) => { ovM = e.target.checked; draw(); } });
+  const cbR = el("input", { type: "checkbox", onchange: (e) => { ovR = e.target.checked; draw(); } });
+  const togs = el("div", { className: "togs" },
+    el("label", { className: "tog" }, cbM, " MallardDuck overrides ", el("code", { textContent: "getBehavior()" })),
+    el("label", { className: "tog" }, cbR, " RubberDuck overrides ", el("code", { textContent: "getBehavior()" })));
+
+  const viz = el("div", { className: "viz" });
+  const con = el("div", { className: "con" });
+
+  function draw() {
+    btns.forEach((b) => {
+      b.classList.toggle("on", b.dataset.k === k && k !== "duck");
+      b.classList.toggle("err", b.dataset.k === k && k === "duck");
+    });
+    const abs = k === "duck";
+    const ov = k === "mallard" ? ovM : (k === "rubber" ? ovR : false);
+    const name = k === "mallard" ? "MallardDuck" : (k === "rubber" ? "RubberDuck" : "Duck (abstract)");
+    const ret = k === "mallard" ? '"flies"' : '"squeaks"';
+    const col = abs || !ov ? "var(--err)" : "var(--sage)";
+    viz.innerHTML = `
+      <svg viewBox="0 0 580 144" xmlns="http://www.w3.org/2000/svg">
+        <defs><marker id="arw-${figCount}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9z" fill="${col}"/></marker></defs>
+        <rect x="6" y="24" width="136" height="88" rx="2" fill="var(--lift)" stroke="var(--edge-strong)"/>
+        <text x="16" y="44" font-size="10" font-weight="600" fill="var(--soft)" font-family="var(--font-mono)">STACK</text>
+        <text x="16" y="69" font-size="13" font-weight="600" fill="var(--ink)" font-family="var(--font-mono)">Duck d</text>
+        <text x="16" y="89" font-size="11" fill="var(--mid)" font-family="var(--font-mono)">d.getBehavior()</text>
+        <line x1="142" y1="68" x2="190" y2="68" stroke="${col}" stroke-width="1.8" stroke-dasharray="${abs ? '5,4' : ''}" marker-end="url(#arw-${figCount})"/>
+        <rect x="196" y="12" width="174" height="118" rx="2" fill="var(--lift)" stroke="${col}" stroke-width="1.4"/>
+        <text x="206" y="31" font-size="10" font-weight="600" fill="${col}" font-family="var(--font-mono)">${abs ? 'CANNOT INSTANTIATE' : 'HEAP OBJECT'}</text>
+        <text x="206" y="52" font-size="13.5" font-weight="600" fill="var(--ink)" font-family="var(--font-mono)">${name}</text>
+        <text x="206" y="73" font-size="11.5" fill="var(--mid)" font-family="var(--font-mono)">name: "Donald"</text>
+        <text x="206" y="90" font-size="11.5" fill="var(--mid)" font-family="var(--font-mono)">type: "${k === 'mallard' ? 'Mallard' : k === 'rubber' ? 'Rubber' : '?'}"</text>
+        <rect x="206" y="100" width="152" height="22" rx="2" fill="${ov && !abs ? 'var(--sage-soft)' : 'var(--err-soft)'}"/>
+        <text x="213" y="115" font-size="11" font-weight="600" fill="${col}" font-family="var(--font-mono)">${abs ? 'abstract — blocked' : (ov ? '@Override -> ' + ret : 'MISSING getBehavior()')}</text>
+        <line x1="370" y1="68" x2="412" y2="68" stroke="var(--edge-strong)" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="416" y="20" width="156" height="100" rx="2" fill="var(--surface)" stroke="var(--edge)"/>
+        <text x="426" y="40" font-size="10" font-weight="600" fill="var(--soft)" font-family="var(--font-mono)">SUPERCLASS</text>
+        <text x="426" y="60" font-size="12.5" font-weight="600" fill="var(--ink)" font-family="var(--font-mono)">abstract Duck</text>
+        <text x="426" y="82" font-size="10.5" fill="var(--mid)" font-family="var(--font-mono)">getName()</text>
+        <text x="426" y="98" font-size="10.5" fill="var(--mid)" font-family="var(--font-mono)">getType()</text>
+        <text x="426" y="113" font-size="10" fill="var(--accent)" font-family="var(--font-mono)">abstract getBehavior()</text>
+      </svg>`;
+    if (abs) { con.className = "con fail"; con.textContent = "error: Duck is abstract; cannot be instantiated\n  Duck d = new Duck();"; }
+    else if (!ov) { con.className = "con fail"; con.textContent = `error: ${name} is not abstract and does not override abstract method getBehavior() in Duck`; }
+    else { con.className = "con ok"; con.textContent = `$ java DuckInfo\nDonald the ${k === "mallard" ? "Mallard" : "Rubber"} duck ${ret.replace(/"/g, "")}!`; }
+  }
+  draw();
+  body.append(pRow, togs, viz, con);
+  box.append(body);
+  return box;
+}
+
+function buildEx1() {
+  exCount++;
+  const sec = el("section", { className: "block ex" },
+    el("div", { className: "ex-meta" },
+      el("span", { textContent: `Exercise ${exCount}` }),
+      el("span", { className: "hint", textContent: "Click an option — watch the next section appear below" })),
+    el("h3", { textContent: "Declared Type vs. Runtime Object" }),
+    el("p", { innerHTML: "Suppose <code>DuckInfo</code> writes:" }),
+    el("pre", {}, el("code", { textContent: "Duck d = new RubberDuck();\nSystem.out.println(d.getBehavior());" })),
+    el("p", { innerHTML: "Assuming <code>RubberDuck</code> overrides <code>getBehavior()</code>, what happens?" }));
+
+  const opts = [
+    { l: "a", ok: false, html: "Compile error — <code>Duck</code> is abstract, so you cannot declare a variable of type <code>Duck</code>." },
+    { l: "b", ok: true, html: "Prints <code>\"squeaks\"</code> — Java checks <code>Duck</code> at compile time and dispatches to <code>RubberDuck</code> at runtime." },
+    { l: "c", ok: false, html: "Prints <code>null</code> — <code>d</code> calls <code>Duck.getBehavior()</code>, which has no body." },
+  ];
+  const chBox = el("div", { className: "choices" });
+  const btns = opts.map((o) => {
+    const b = el("button", {
+      className: "choice",
+      onclick: () => {
+        btns.forEach((x) => { x.disabled = true; });
+        b.classList.add(o.ok ? "ok" : "bad");
+        sec.classList.add("done");
+        sec.querySelector(".ex-meta span").textContent = `Exercise ${exCount} · Answered`;
+        if (o.ok) {
+          whisper("Correct. Now let's put it into practice in Lab 13 below.");
+          simulateAppend("Preparing Practice Lab 13…", () => {
+            step = Math.max(step, 1);
+            return buildLab13();
+          });
+        } else {
+          whisper("Not quite — look at the difference between declaring a reference and calling new.");
+          simulateAppend("Writing a targeted hint below…", () => el("article", { className: "block" },
+            el("div", { className: "eyebrow", textContent: "Check your mental model" }),
+            el("p", { innerHTML: o.l === "a"
+              ? "Declaring <code>Duck d</code> does <strong>not</strong> construct a <code>Duck</code> — it only creates a reference variable that can point to any concrete subclass of <code>Duck</code>. Only <code>new Duck()</code> is illegal."
+              : "An <code>abstract</code> method cannot even be invoked directly — every concrete subclass is forced by the compiler to supply a real implementation, and Java dispatches to the heap object (<code>RubberDuck</code>)." }),
+            el("button", { className: "primary", textContent: "Got it — open Lab 13 below", onclick: (ev) => { ev.target.disabled = true; step = Math.max(step, 1); simulateAppend("Preparing Practice Lab 13…", buildLab13); } })));
+        }
+      },
+    }, el("span", { className: "ltr", textContent: `(${o.l})` }), el("span", { innerHTML: o.html }));
+    chBox.append(b);
+    return b;
+  });
+  sec.append(chBox);
+  return sec;
+}
+
+function buildLab13() {
+  const files = {
+    "MallardDuck.java": { ro: false, code: 'public class MallardDuck extends Duck {\n   // Override getBehavior() to return "flies"\n   @Override\n   public String getBehavior() {\n      return "flies";\n   }\n}' },
+    "RubberDuck.java": { ro: false, code: 'public class RubberDuck extends Duck {\n   // Override getBehavior() to return "squeaks"\n   @Override\n   public String getBehavior() {\n      return "squeaks";\n   }\n}' },
+    "Duck.java": { ro: true, code: 'public abstract class Duck {\n   private String type, name;\n   public abstract String getBehavior();\n}' },
+  };
+  let cur = "MallardDuck.java";
+  let gateDone = false;
+
+  const sec = el("section", { className: "block listing" });
+  const head = el("div", { className: "listing-head" },
+    el("div", { className: "listing-top" },
+      el("h3", { style: "margin:0", textContent: "20.13 Practice Lab 13 — Duck Inheritance" }),
+      el("div", { style: "display:flex;gap:10px" },
+        el("span", { className: "tag gate", textContent: "Predict gate" }),
+        el("span", { className: "tag", textContent: "Java 21" }))),
+    el("p", { style: "font:15.5px/1.55 var(--font-serif);color:var(--mid);margin:0", innerHTML: "Complete <code>getBehavior()</code> in both subclasses, then hit <strong>Run</strong> (try deleting <code>public</code> to watch the compiler catch it)." }));
+
+  const tabsBox = el("div", { className: "code-tabs" });
+  const runBtn = el("button", { className: "accent", style: "padding:5px 11px;font-size:12px", textContent: "Run", onclick: triggerRun });
+  const bar = el("div", { className: "code-bar" }, tabsBox, runBtn);
+  const annot = el("div", { className: "annot-bar" }, el("b", { textContent: "L4" }), el("span", { innerHTML: "Match <code>Duck.java:3</code> (<code>public abstract String getBehavior()</code>) — visibility cannot be narrowed." }));
+
+  const gutter = el("div", { className: "gutter" });
+  const ed = el("textarea", { className: "ed", spellcheck: "false" });
+  const out = el("div", { className: "code-out", hidden: true });
+
+  function renderFile() {
+    tabsBox.replaceChildren(...Object.keys(files).map((name) =>
+      el("button", {
+        className: "ctab" + (name === cur ? " on" : ""),
+        textContent: name,
+        onclick: () => { cur = name; renderFile(); },
+      })));
+    ed.value = files[cur].code;
+    ed.readOnly = files[cur].ro;
+    const lines = Math.max(7, ed.value.split("\n").length);
+    gutter.replaceChildren(...Array.from({ length: lines }, (_, i) =>
+      el("span", { className: "ln" + (cur === "MallardDuck.java" && i === 3 ? " pin" : ""), textContent: String(i + 1) })));
+    ed.style.height = (lines * 21.06 + 26) + "px";
+  }
+  ed.addEventListener("input", () => { files[cur].code = ed.value; });
+  renderFile();
+
+  function runCheck() {
+    const m = files["MallardDuck.java"].code;
+    const r = files["RubberDuck.java"].code;
+    out.hidden = false;
+    if (!/public\s+String\s+getBehavior\s*\(\s*\)/.test(m)) {
+      out.innerHTML = `<div style="color:var(--err);font-weight:600;margin-bottom:4px">FAIL · Compile error</div><pre style="margin:0">MallardDuck.java:4: error: getBehavior() in MallardDuck cannot override getBehavior() in Duck\n  attempting to assign weaker access privileges; was public</pre>`;
+      whisper("Notice Java rejected weaker visibility. Add the visibility table below to lock that rule in.");
+      return;
+    }
+    const okM = m.includes('"flies"');
+    const okR = r.includes('"squeaks"');
+    if (okM && okR) {
+      out.innerHTML = `<div style="color:var(--sage);font-weight:600;margin-bottom:4px">PASS · 2/2 tests passed (184 ms)</div><pre style="margin:0">Duck Information:\nDonald the Mallard duck flies!\nSqueaky the Rubber duck squeaks!</pre>`;
+      whisper("Clean pass. Appending a spaced-repetition check below to cement the rule.");
+      if (step < 2) {
+        step = 2;
+        simulateAppend("Adding visibility reference & recall check…", buildRecallCard);
+      }
+    } else {
+      out.innerHTML = `<div style="color:var(--err);font-weight:600">FAIL · Output mismatch</div><pre style="margin:0">Expected "flies" from MallardDuck and "squeaks" from RubberDuck.</pre>`;
+    }
+  }
+
+  function triggerRun() {
+    if (!gateDone) {
+      $("#modal-bg").classList.add("open");
+      $("#gate-text").value = "";
+      $("#gate-text").focus();
+      $("#gate-go").onclick = () => {
+        gateDone = true; $("#modal-bg").classList.remove("open");
+        runCheck();
+      };
+      $("#gate-skip").onclick = () => {
+        gateDone = true; $("#modal-bg").classList.remove("open");
+        runCheck();
+      };
+      return;
+    }
+    runCheck();
+  }
+
+  sec.append(head, bar, annot, el("div", { className: "ed-wrap" }, gutter, ed), out);
+  return sec;
+}
+
+function buildVisibilityFig() {
+  figCount++;
+  return el("figure", { className: "block fig" },
+    el("div", { className: "fig-head" },
+      el("div", {}, el("span", { className: "fig-label", textContent: `Fig. ${figCount}` }), el("span", { className: "fig-title", textContent: "Method Override Visibility Rules" })),
+      el("span", { className: "tag", textContent: "Java" })),
+    el("div", { className: "fig-body" },
+      el("p", { style: "font:14.5px/1.55 var(--font-serif);color:var(--mid);margin:0 0 12px", textContent: "A subclass override may keep or widen visibility, never narrow it:" }),
+      el("table", { className: "mat" },
+        el("thead", {}, el("tr", {}, el("th", { textContent: "Superclass" }), el("th", { textContent: "public" }), el("th", { textContent: "protected" }), el("th", { textContent: "package" }))),
+        el("tbody", {},
+          el("tr", {}, el("td", { innerHTML: "<code>public</code>" }), el("td", { className: "ok", textContent: "valid" }), el("td", { className: "bad", textContent: "compile error" }), el("td", { className: "bad", textContent: "compile error" })),
+          el("tr", {}, el("td", { innerHTML: "<code>protected</code>" }), el("td", { className: "ok", textContent: "valid (widened)" }), el("td", { className: "ok", textContent: "valid" }), el("td", { className: "bad", textContent: "compile error" })),
+          el("tr", {}, el("td", { innerHTML: "<code>package</code>" }), el("td", { className: "ok", textContent: "valid (widened)" }), el("td", { className: "ok", textContent: "valid (widened)" }), el("td", { className: "ok", textContent: "valid" }))))));
+}
+
+function buildRecallCard() {
+  const sec = el("section", { className: "block ex" },
+    el("div", { className: "ex-meta" }, el("span", { textContent: "Recall · FSRS-6" }), el("span", { className: "hint", textContent: "Spaced repetition card" })),
+    el("p", { innerHTML: "Spot the bug — what does <code>new Pet().setName(\"Rex\")</code> followed by <code>getName()</code> return?" }),
+    el("pre", {}, el("code", { textContent: "public class Pet {\n   private String name;\n   public void setName(String name) {\n      name = name;\n   }\n   public String getName() { return name; }\n}" })));
+  const back = el("div", { hidden: true, style: "margin-top:14px;padding-top:14px;border-top:1px solid var(--edge)" },
+    el("p", { innerHTML: "<code>null</code>. The parameter <code>name</code> shadows the field <code>name</code>, so <code>name = name;</code> assigns the parameter to itself. Fix: <code>this.name = name;</code>." }),
+    el("div", { className: "rate-row" }, ...[["Again", "10m"], ["Hard", "12h"], ["Good", "2d"], ["Easy", "8d"]].map(([l, iv]) =>
+      el("button", { onclick: () => { sec.classList.add("done"); back.replaceChildren(el("p", { style: "color:var(--sage);font:13.5px/1.4 var(--font-sans);margin:0", textContent: `Logged (${l} · next review in ${iv}).` })); } }, l, el("small", { textContent: iv })))));
+  const btn = el("button", { className: "primary", style: "margin-top:8px", textContent: "Show answer", onclick: () => { btn.hidden = true; back.hidden = false; } });
+  sec.append(btn, back);
+  return sec;
+}
+
+// --- Homer Demo ---
+function renderHomer() {
+  $("#course-code").textContent = "CL04";
+  $("#course-name").textContent = "Homer: The Iliad & The Odyssey";
+  $("#switch-subject").textContent = "Try Java (D286)";
+  figCount = 0; exCount = 1;
+  $("#stream").replaceChildren(
+    el("article", { className: "block" },
+      el("div", { className: "eyebrow", textContent: "CL04 · Homeric Epic" }),
+      el("h1", { textContent: "Kleos vs. Nostos — The Homeric Bargain" }),
+      el("p", { innerHTML: "In <em>Iliad</em> 9, Achilles tells the embassy that his mother Thetis revealed two mutually exclusive fates: stay at Troy and die young for <strong>imperishable glory</strong> (<em>kleos aphthiton</em>), or sail home for a long, forgotten <strong>return</strong> (<em>nostos</em>)." }),
+      el("p", { innerHTML: "Yet in <em>Odyssey</em> 11, when Odysseus meets Achilles' shade in the underworld, the dead hero declares he would rather work as a landless serf on earth than rule over all the dead." })),
+    (() => {
+      const s = el("section", { className: "block ex" },
+        el("div", { className: "ex-meta" }, el("span", { textContent: "Exercise 1" }), el("span", { className: "hint", textContent: "Choose a reading" })),
+        el("h3", { textContent: "Does the Odyssey Undo the Iliad's Bargain?" }));
+      const box = el("div", { className: "choices" });
+      [
+        ["a", "Yes — the Odyssey rejects heroic glory altogether in favor of survival and cunning (metis)."],
+        ["b", "No — Achilles' regret only proves how costly kleos really is; Odysseus himself still weeps for his own glory."],
+      ].forEach(([l, txt]) => {
+        const b = el("button", {
+          className: "choice",
+          onclick: () => {
+            s.classList.add("done");
+            b.classList.add("ok");
+            box.querySelectorAll("button").forEach((x) => x.disabled = true);
+            simulateAppend("Writing counter-question…", () => el("article", { className: "block" },
+              el("div", { className: "eyebrow", textContent: "Follow-up" }),
+              el("p", { innerHTML: l === "a"
+                ? "Push on that claim: if the <em>Odyssey</em> rejects <em>kleos</em>, why does Odysseus shout his own name back to Polyphemus in Book 9 at the cost of his entire crew's homecoming?"
+                : "Sharp reading. Now test it against Book 5: when Calypso offers Odysseus literal ageless immortality, why does he turn down the one thing Achilles' ghost seems to miss?" })));
+          },
+        }, el("span", { className: "ltr", textContent: `(${l})` }), el("span", { textContent: txt }));
+        box.append(b);
+      });
+      s.append(box);
+      return s;
+    })());
+}
+
+function renderJava() {
+  $("#course-code").textContent = "D286";
+  $("#course-name").textContent = "Java Fundamentals";
+  $("#switch-subject").textContent = "Try Homer (CL04)";
+  step = 0; figCount = 0; exCount = 0;
+  $("#stream").replaceChildren(buildIntroJava(), buildHeapFig(), buildEx1());
+}
+
+$("#switch-subject").onclick = () => {
+  subject = subject === "java" ? "homer" : "java";
+  subject === "java" ? renderJava() : renderHomer();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+$("#reset-demo").onclick = () => {
+  subject === "java" ? renderJava() : renderHomer();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+$("#btn-next").onclick = () => {
+  if (subject !== "java") { simulateAppend("Adding passage…", buildVisibilityFig); return; }
+  if (step === 0) { step = 1; simulateAppend("Adding Practice Lab 13…", buildLab13); }
+  else if (step === 1) { step = 2; simulateAppend("Adding visibility reference…", buildVisibilityFig); }
+  else { simulateAppend("Adding FSRS-6 recall check…", buildRecallCard); }
+};
+$("#btn-fig").onclick = () => simulateAppend("Adding interactive figure…", buildVisibilityFig);
+$("#btn-code").onclick = () => simulateAppend("Adding runnable code listing…", buildLab13);
+$("#btn-quiz").onclick = () => simulateAppend("Adding spaced-repetition card…", buildRecallCard);
+
+function handleSteer() {
+  const q = $("#steer-in").value.trim();
+  if (!q) return;
+  $("#steer-in").value = "";
+  simulateAppend(`Responding to "${q.slice(0, 42)}"…`, () => el("article", { className: "block" },
+    el("div", { className: "eyebrow", textContent: `Section · ${q}` }),
+    el("p", { innerHTML: `In the live studio at <a href="/" style="color:var(--accent)">learn.su.is</a>, Gemini 4 Neon reads your question, inspects your code &amp; mastery map, and writes a bespoke explanation, interactive figure, or runnable lab right here in the page.` })));
+}
+$("#steer-go").onclick = handleSteer;
+$("#steer-in").addEventListener("keydown", (e) => { if (e.key === "Enter") handleSteer(); });
+
+renderJava();
+</script>
+</body>
+</html>
