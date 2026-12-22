@@ -90,7 +90,8 @@ end
 
 -- Places a floating window at a predictable centered size inside the monitor's
 -- usable area (respecting bar reservations) so floating windows never start
--- off-screen. When force_size is true (tiled -> floating), resets to 55% x 60%;
+-- off-screen. When force_size is true (tiled -> floating), resets to a square
+-- sized to 60% of the usable height (clamped to usable width on portrait);
 -- when false (opened floating), keeps smaller dialogs compact and caps huge ones.
 local function default_float(window, force_size)
   if not window or not window.monitor or window.hidden or window.pinned or is_popup(window) then return end
@@ -99,7 +100,8 @@ local function default_float(window, force_size)
   local mw, mh = monitor_logical_size(m)
   local x0, y0 = p.x + r.left + gap, p.y + r.top + gap
   local uw, uh = mw - r.left - r.right - 2 * gap, mh - r.top - r.bottom - 2 * gap
-  local dw, dh = math.floor(uw * 0.55), math.floor(uh * 0.60)
+  local side = math.min(math.floor(uh * 0.60), uw)
+  local dw, dh = side, side
   local w, h = dw, dh
   if not force_size and window.size.x > 0 and window.size.y > 0 then
     w = math.min(window.size.x, dw)
