@@ -14,8 +14,9 @@
       ...
     }:
     let
-      inherit (lib.attrsets) concatMapAttrs mapAttrs;
+      inherit (lib.attrsets) concatMapAttrs genAttrs mapAttrs;
       inherit (lib.lists) singleton;
+      inherit (lib.modules) mkAfter;
       inherit (lib.options) mkOption;
       inherit (lib.strings) concatStringsSep;
 
@@ -247,9 +248,48 @@
           MemoryHigh = "1536M";
         };
 
+        # Work around nixpkgs' Frigate 0.18 nginx module: its
+        # $frigate_forward_upgrade map checks upstream names (mqtt_ws|jsmpeg|go2rtc)
+        # without NixOS's `frigate-` prefix, stripping Upgrade/Connection headers on
+        # WebSocket routes. Emit the headers only while upstream's map is empty so
+        # a future nixpkgs fix won't produce duplicate headers.
+        services.nginx.appendHttpConfig = ''
+          map "$frigate_forward_upgrade:$http_upgrade" $frigate_upgrade_fallback {
+            volatile;
+            default "";
+            "~*^:websocket$" "websocket";
+          }
+          map "$frigate_forward_connection:$frigate_upgrade_fallback" $frigate_connection_fallback {
+            volatile;
+            default "";
+            ":websocket" "Upgrade";
+          }
+        '';
+
         services.nginx.virtualHosts.${config.services.frigate.hostname} = {
           useACMEHost = config.shipProxy.domain;
           forceSSL = true;
+          # Upstream nixpkgs also dropped proxyWebsockets (and thus HTTP/1.1) on
+          # Frigate's WebSocket routes; setting it at server scope restores upgrades
+          # without conflicting if nixpkgs later adds it per-location.
+          extraConfig = mkAfter ''
+            proxy_http_version 1.1;
+          '';
+          locations =
+            genAttrs
+              [
+                "/ws"
+                "/live/jsmpeg"
+                "/live/mse/api/ws"
+                "/live/webrtc/api/ws"
+                "/api/go2rtc/webrtc"
+              ]
+              (_: {
+                extraConfig = mkAfter ''
+                  proxy_set_header Upgrade $frigate_upgrade_fallback;
+                  proxy_set_header Connection $frigate_connection_fallback;
+                '';
+              });
         };
 
         # Carries Frigate events to Home Assistant.
