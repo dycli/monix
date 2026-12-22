@@ -30,7 +30,7 @@
       # omp has a /memory of its own, so it gets none; Pi has no hippo2.
       memoryCommand = ''
         ---
-        description: Switch this session's memory (main, tutor, jobs, ...)
+        description: Switch this session's memory (main, researcher)
         argument-hint: "[memory]"
         ---
         Memory command. If a memory is named here: "$ARGUMENTS", call the
@@ -95,11 +95,6 @@
         enable = true;
         inherit (seat) user;
         dataDir = seat.hippo2;
-        # Evaluation runs and probes keep out of the main memory.
-        directoryMemories = {
-          "${seat.home}/ark/hippo-climb" = "trial";
-          "/tmp" = "trial";
-        };
       };
 
       systemd.services.hippo2.unitConfig.RequiresMountsFor = [

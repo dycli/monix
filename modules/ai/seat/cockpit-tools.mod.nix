@@ -1,7 +1,7 @@
 # Lightweight cross-harness MCP (Code Mode via `libri-mcp-exec`), shared
 # skills (`~/.agents/skills/` + `~/.claude/skills/`), and mid-session memory
-# profiles (`/profile <name>`, `/mem <name>`) for standalone CLIs in Tern
-# (`omp`, `claude`, `codex`, `agy`, `opencode`) running alongside Libri Core.
+# switching (`/mem <name>`) for standalone CLIs in Tern (`omp`, `claude`,
+# `codex`, `agy`, `opencode`) running alongside Libri Core.
 {
   inputs,
   self,
@@ -106,116 +106,15 @@
         toolbox = toolboxEntry;
       };
 
-      profiles = {
-        chat = ''
-          # Profile: Chat
-          - hippo2 memory: `main`
-          - Focus: General daily assistant, quick questions, personal ops, and cross-domain coordination.
-        '';
-        build = ''
-          # Profile: Build
-          - hippo2 memory: `main`
-          - Focus: Software & systems engineering across `~/ark/monix`, `~/ark/chute`, `~/ark/libri`, and `su.is` apps.
-          - Verify real behavior end to end before claiming done; never revert uncommitted changes from concurrent sessions.
-        '';
-        admin = ''
-          # Profile: Admin
-          - hippo2 memory: `main`
-          - Focus: Host operations (Water, Earth, Air, Metal), NixOS deploys (`switcharoo`), fleet updates, and wiki maintenance.
-        '';
-        search = ''
-          # Profile: Search
-          - hippo2 memory: `researcher`
-          - Skill: read `~/.agents/skills/genealogy-researcher/SKILL.md` when working on family tree / archival research.
-          - Focus: Archival genealogy research and primary-source verification.
-        '';
-        learn = ''
-          # Profile: Learn
-          - hippo2 memory: `tutor`
-          - Skill: read `~/.agents/skills/socratic-tutor/SKILL.md`.
-          - Focus: Socratic tutoring, WGU CS mastery, and `learn.su.is` FSRS spaced review — guide rather than handing out answers.
-        '';
-        post = ''
-          # Profile: Post
-          - hippo2 memory: `socials`
-          - Focus: Social media strategy, X drafts, and publishing ideas. Never post externally without explicit confirmation.
-        '';
-        shop = ''
-          # Profile: Shop
-          - hippo2 memory: `shop`
-          - Focus: Shopping watchlist, hardware/deal research, and domain renewals/drop monitoring (`dy.is`, etc.).
-        '';
-        scratch = ''
-          # Profile: Scratch
-          - hippo2 memory: `scratch`
-          - Focus: Throwaway experiments, quick probes, and isolated tests kept out of `main` memory.
-        '';
-        jobs = ''
-          # Profile: Jobs
-          - hippo2 memory: `main`
-          - Focus: Job search, applications, and career prep. Never submit or send external messages without explicit approval.
-        '';
-        director = ''
-          # Profile: Director
-          - hippo2 memory: `main`
-          - Skill: read `~/.agents/skills/director/SKILL.md`.
-          - Focus: Surreal AI short films, character bibles, shot lists, and visual continuity under `Director/` in the wiki.
-        '';
-      };
-
-      profileCommand = ''
-        ---
-        description: Switch this session's memory and profile mid-chat (chat, build, admin, search, learn, post, shop, scratch, jobs, director)
-        argument-hint: "[profile]"
-        ---
-        Profile switcher. Target: "$ARGUMENTS".
-
-        - If no target is given, list the files in `~/.config/profiles/` and say in one line which `hippo2` memory this session is currently on (`hippo2 memories` lists all memories).
-        - If a target is given:
-          1. If `~/.config/profiles/<target>.md` exists, read it. Extract its `hippo2 memory` name (default to `<target>` if no profile file exists).
-          2. Call `hippo2`'s `memory_use` tool with that memory name now so future recall and filing switch immediately.
-          3. If the profile references a skill `SKILL.md`, read it and adopt the profile's focus and rules for the rest of this session.
-          4. Reply in one concise line confirming the active profile and `hippo2` memory. Do nothing else.
-      '';
-
       memCommand = ''
         ---
-        description: Switch this session's hippo2 memory (main, tutor, researcher, shop, socials, scratch)
+        description: Switch this session's hippo2 memory (main, researcher)
         argument-hint: "[memory]"
         ---
         Memory switcher. Target: "$ARGUMENTS".
 
         - If a memory name is given, call the `hippo2` tool `memory_use` with that name now, then reply in one concise line confirming the active memory.
         - If none is given, state the current memory and list available memories (`hippo2 memories`). Do nothing else.
-      '';
-
-      profileSkill = ''
-        ---
-        name: profile
-        description: Switch the active session's hippo2 memory and working profile mid-chat (chat, build, admin, search, learn, post, shop, scratch, jobs, director). Use when asked to switch profiles or memories.
-        ---
-        # Profile & Memory Switcher
-
-        Profiles (also in `~/.config/profiles/<name>.md`):
-
-        | Profile | `hippo2` memory | Skill | Focus |
-        | --- | --- | --- | --- |
-        | `chat` | `main` | — | General daily assistant, personal ops, cross-domain coordination |
-        | `build` | `main` | — | Engineering across `~/ark/monix`, `~/ark/chute`, `~/ark/libri`, `su.is`; verify end to end |
-        | `admin` | `main` | — | Host ops (Water, Earth, Air, Metal), `switcharoo`, fleet updates, wiki maintenance |
-        | `search` | `researcher` | `~/.agents/skills/genealogy-researcher/SKILL.md` | Archival genealogy research and primary-source verification |
-        | `learn` | `tutor` | `~/.agents/skills/socratic-tutor/SKILL.md` | Socratic tutoring, WGU CS mastery, `learn.su.is` FSRS spaced review |
-        | `post` | `socials` | — | Social media drafts and publishing ideas; never post externally without approval |
-        | `shop` | `shop` | — | Shopping watchlist, hardware/deal research, domain drop monitoring |
-        | `scratch` | `scratch` | — | Throwaway experiments and isolated tests kept out of `main` |
-        | `jobs` | `main` | — | Job search and career prep; never submit externally without approval |
-        | `director` | `main` | `~/.agents/skills/director/SKILL.md` | Surreal AI short films, character bibles, shot lists under `Director/` |
-
-        When asked to switch to a profile or `hippo2` memory:
-        1. Look up the profile above (or read `~/.config/profiles/<name>.md` if it is a custom profile; default to using `<name>` as the memory name).
-        2. Call `hippo2`'s `memory_use` tool with that memory name immediately so recall and transcript filing switch now.
-        3. If the profile lists a skill `SKILL.md`, read and follow it for the rest of the session.
-        4. Confirm in one concise line which profile and memory are now active.
       '';
 
       # Out-of-store symlinks for user-owned skills that already live inside
@@ -225,14 +124,6 @@
         genealogy-researcher = "${seat.home}/.config/libri-core/skills/genealogy-researcher";
         socratic-tutor = "${seat.home}/.config/libri-core/skills/socratic-tutor";
       };
-
-      profileSkillFile = pkgs.writeText "profile-SKILL.md" profileSkill;
-      profileDir = pkgs.linkFarm "seat-profiles" (
-        lib.attrsets.mapAttrsToList (name: text: {
-          name = "${name}.md";
-          path = pkgs.writeText "profile-${name}.md" text;
-        }) profiles
-      );
 
       agentSkillLinks =
         userSkills
@@ -269,21 +160,17 @@
             text = toJSON { mcpServers = agyMcp; };
           };
 
-          # Mid-session /profile and /mem slash commands across every CLI.
-          ".omp/agent/commands/profile.md".text = profileCommand;
+          # Mid-session /mem slash command across every CLI.
           ".omp/agent/commands/mem.md".text = memCommand;
-          ".claude/commands/profile.md".text = profileCommand;
           ".claude/commands/mem.md".text = memCommand;
-          ".codex/prompts/profile.md".text = profileCommand;
           ".codex/prompts/mem.md".text = memCommand;
-          ".config/opencode/commands/profile.md".text = profileCommand;
           ".config/opencode/commands/mem.md".text = memCommand;
         };
 
-      # Materialize Nix-generated skills and profile specs as regular files
-      # under `$HOME` instead of `/nix/store` symlinks so harnesses with
-      # workspace/home read guards (e.g. Antigravity in Tern) never prompt
-      # about reading `../../nix/store/...`.
+      # Materialize Nix-generated skills as regular files under `$HOME`
+      # instead of `/nix/store` symlinks so harnesses with workspace/home read
+      # guards (e.g. Antigravity in Tern) never prompt about reading
+      # `../../nix/store/...`.
       home.activation.cockpitFiles = lib.hm.dag.entryAfter (singleton "writeBoundary") ''
         if [[ ! -v DRY_RUN ]]; then
           copy_file() {
@@ -294,15 +181,12 @@
           }
           for base in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
             if [ -L "$base/canvi" ]; then rm -f "$base/canvi"; fi
-            copy_file ${escapeShellArg "${profileSkillFile}"} "$base/profile/SKILL.md"
+            rm -rf "$base/profile"
             if [ -r /etc/libri-core/skills/canvi/SKILL.md ]; then
               copy_file /etc/libri-core/skills/canvi/SKILL.md "$base/canvi/SKILL.md"
             fi
           done
-          mkdir -p "$HOME/.config/profiles"
-          for src in ${escapeShellArg "${profileDir}"}/*.md; do
-            copy_file "$src" "$HOME/.config/profiles/$(basename "$src")"
-          done
+          rm -rf "$HOME/.config/profiles"
         fi
       '';
 
