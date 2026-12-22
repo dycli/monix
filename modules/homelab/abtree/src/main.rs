@@ -940,6 +940,34 @@ fn etag_matches(req_headers: &HeaderMap, etag: &str) -> bool {
     })
 }
 
+fn accepts_gzip(req_headers: &HeaderMap) -> bool {
+    req_headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|enc| {
+            enc.split(',').any(|part| {
+                let mut segs = part.split(';');
+                let coding = segs.next().unwrap_or("").trim();
+                if !coding.eq_ignore_ascii_case("gzip") {
+                    return false;
+                }
+                !segs.any(|p| p.trim().eq_ignore_ascii_case("q=0"))
+            })
+        })
+}
+
+fn cache_policy_for(rel: &str, has_version_query: bool) -> &'static str {
+    if has_version_query {
+        "private, max-age=31536000, immutable"
+    } else if rel.starts_with("docs/") || rel.starts_with("vendor/") {
+        "private, max-age=604800, stale-while-revalidate=2592000"
+    } else if rel.starts_with("data/") {
+        "private, max-age=300, stale-while-revalidate=86400"
+    } else {
+        "private, no-cache"
+    }
+}
+
 fn serve_static_file(
     site_dir: &Path,
     rel: &str,
@@ -971,33 +999,59 @@ fn serve_static_file(
     if !resolved.starts_with(&base) || !resolved.is_file() {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     }
-    let cache = if has_version_query {
-        "private, max-age=31536000, immutable"
-    } else {
-        "private, no-cache"
-    };
-    let etag = fs::metadata(&resolved).ok().and_then(|m| file_etag(&m));
+    let cache = cache_policy_for(clean_rel, has_version_query);
+    let mime = static_mime(&resolved);
+
+    // Zero-CPU precompressed .gz sidecar serving when client accepts gzip and .gz is fresh.
+    let mut serve_path = resolved.clone();
+    let mut use_gzip = false;
+    if accepts_gzip(req_headers) {
+        let mut gz_os = resolved.as_os_str().to_os_string();
+        gz_os.push(".gz");
+        let gz_path = PathBuf::from(gz_os);
+        if let (Ok(raw_meta), Ok(gz_meta)) = (fs::metadata(&resolved), fs::metadata(&gz_path))
+            && gz_meta.is_file()
+            && gz_meta.modified().ok() >= raw_meta.modified().ok()
+        {
+            serve_path = gz_path;
+            use_gzip = true;
+        }
+    }
+
+    let etag = fs::metadata(&serve_path).ok().and_then(|m| {
+        let base_tag = file_etag(&m)?;
+        if use_gzip {
+            Some(format!("{}-gz\"", base_tag.trim_end_matches('"')))
+        } else {
+            Some(base_tag)
+        }
+    });
     if let Some(ref tag) = etag
         && etag_matches(req_headers, tag)
     {
-        return Response::builder()
+        let mut builder = Response::builder()
             .status(StatusCode::NOT_MODIFIED)
             .header(header::ETAG, tag)
             .header(header::CACHE_CONTROL, cache)
-            .header(header::VARY, "Cookie, Accept-Encoding")
-            .body(Body::empty())
-            .unwrap_or_else(|_| {
-                (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response()
-            });
+            .header(header::VARY, "Cookie, Accept-Encoding");
+        if use_gzip {
+            builder = builder.header(header::CONTENT_ENCODING, "gzip");
+        }
+        return builder.body(Body::empty()).unwrap_or_else(|_| {
+            (StatusCode::INTERNAL_SERVER_ERROR, "response error").into_response()
+        });
     }
-    let Ok(bytes) = fs::read(&resolved) else {
+    let Ok(bytes) = fs::read(&serve_path) else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "read error").into_response();
     };
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, static_mime(&resolved))
+        .header(header::CONTENT_TYPE, mime)
         .header(header::CACHE_CONTROL, cache)
         .header(header::VARY, "Cookie, Accept-Encoding");
+    if use_gzip {
+        builder = builder.header(header::CONTENT_ENCODING, "gzip");
+    }
     if let Some(ref tag) = etag {
         builder = builder.header(header::ETAG, tag);
     }
@@ -1157,15 +1211,31 @@ mod upload_security_tests {
         let dir = std::env::temp_dir().join(format!("abtree-etag-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::create_dir_all(dir.join("docs/thumbs")).unwrap();
+        std::fs::write(dir.join("index.html"), b"<!doctype html>").unwrap();
         std::fs::write(dir.join("data/tree-core.json"), b"{\"ok\":true}").unwrap();
+        std::fs::write(dir.join("data/tree-core.json.gz"), b"fake-gz-bytes").unwrap();
+        std::fs::write(dir.join("docs/thumbs/sample.jpg"), b"jpg").unwrap();
 
         let empty = HeaderMap::new();
+        let idx_resp = serve_static_file(&dir, "index.html", false, &empty);
+        assert_eq!(
+            idx_resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, no-cache"
+        );
+        let thumb_resp = serve_static_file(&dir, "docs/thumbs/sample.jpg", false, &empty);
+        assert_eq!(
+            thumb_resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            "private, max-age=604800, stale-while-revalidate=2592000"
+        );
+
         let resp = serve_static_file(&dir, "data/tree-core.json", false, &empty);
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(
             resp.headers().get(header::CACHE_CONTROL).unwrap(),
-            "private, no-cache"
+            "private, max-age=300, stale-while-revalidate=86400"
         );
+        assert!(resp.headers().get(header::CONTENT_ENCODING).is_none());
         let etag = resp
             .headers()
             .get(header::ETAG)
@@ -1173,6 +1243,39 @@ mod upload_security_tests {
             .to_str()
             .unwrap()
             .to_string();
+
+        // Precompressed .gz sidecar served when client sends Accept-Encoding: gzip
+        let mut gz_hdrs = HeaderMap::new();
+        gz_hdrs.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("br, gzip"),
+        );
+        let gz_resp = serve_static_file(&dir, "data/tree-core.json", false, &gz_hdrs);
+        assert_eq!(gz_resp.status(), StatusCode::OK);
+        assert_eq!(
+            gz_resp.headers().get(header::CONTENT_ENCODING).unwrap(),
+            "gzip"
+        );
+        assert_eq!(
+            gz_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json; charset=utf-8"
+        );
+        let gz_etag = gz_resp
+            .headers()
+            .get(header::ETAG)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(gz_etag.ends_with("-gz\""));
+        gz_hdrs.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_str(&gz_etag).unwrap(),
+        );
+        assert_eq!(
+            serve_static_file(&dir, "data/tree-core.json", false, &gz_hdrs).status(),
+            StatusCode::NOT_MODIFIED
+        );
 
         // Matching strong ETag -> 304 Not Modified
         let mut cond = HeaderMap::new();
