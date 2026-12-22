@@ -20,9 +20,11 @@
       inherit (lib.lists) singleton;
       inherit (lib.meta) getExe;
       inherit (lib.modules) mkIf;
+      inherit (lib.ship.topology) seat;
 
       hasBridgeCore =
         config ? libri && config.libri.assistants ? bridge && config.libri.assistants.bridge.enable;
+      hasSearch = hasBridgeCore && (config.libri.assistants.bridge.addons.search.enable or false);
       mcpExec = inputs.libri.packages.${pkgs.stdenv.hostPlatform.system}.mcp-exec;
       seatMcpToml = pkgs.runCommand "seat-mcp.toml" { } ''
         # Reuse Libri Core's rendered MCP table without duplicating definitions.
@@ -38,18 +40,30 @@
           "--config"
           "/etc/seat-mcp.toml"
           "--exclude"
-          "hippo2,ui"
+          (if hasSearch then "hippo2,search,ui" else "hippo2,ui")
         ];
+      };
+      searchServer = {
+        command = "/etc/profiles/per-user/${seat.user}/bin/libri-search";
+        args = [ ];
       };
     in
     mkIf hasBridgeCore {
       environment.etc."seat-mcp.toml".source = seatMcpToml;
       environment.systemPackages = singleton mcpExec;
 
-      # Register the Code Mode router in Codex and OpenCode only (not `libri`,
-      # which already mounts its own MCP table and must never recurse).
+      # Register the Code Mode router and direct search MCP in Codex and
+      # OpenCode only (not `libri`, which already mounts its own MCP table and
+      # must never recurse).
       seat.extraMcpServers.toolbox = {
         server = toolboxServer;
+        agents = [
+          "codex"
+          "opencode"
+        ];
+      };
+      seat.extraMcpServers.search = mkIf hasSearch {
+        server = searchServer;
         agents = [
           "codex"
           "opencode"
@@ -66,7 +80,7 @@
       ...
     }:
     let
-      inherit (lib.attrsets) mapAttrs';
+      inherit (lib.attrsets) mapAttrs' optionalAttrs;
       inherit (lib.lists) singleton;
       inherit (lib.meta) getExe;
       inherit (lib.strings) escapeShellArg toJSON;
@@ -76,6 +90,7 @@
       hippoServer = osConfig.seat.mcpServers.hippo2;
       hasToolbox =
         osConfig ? libri && osConfig.libri.assistants ? bridge && osConfig.libri.assistants.bridge.enable;
+      hasSearch = hasToolbox && (osConfig.libri.assistants.bridge.addons.search.enable or false);
       mcpExec = inputs.libri.packages.${pkgs.stdenv.hostPlatform.system}.mcp-exec;
 
       toolboxEntry = {
@@ -84,14 +99,24 @@
           "--config"
           "/etc/seat-mcp.toml"
           "--exclude"
-          "hippo2,ui"
+          (if hasSearch then "hippo2,search,ui" else "hippo2,ui")
         ];
+      };
+
+      searchEntry = {
+        command = "/etc/profiles/per-user/${seat.user}/bin/libri-search";
+        args = [ ];
       };
 
       standaloneMcp = {
         hippo2 = hippoServer;
       }
-      // lib.attrsets.optionalAttrs hasToolbox {
+      // optionalAttrs hasSearch {
+        search = searchEntry // {
+          type = "stdio";
+        };
+      }
+      // optionalAttrs hasToolbox {
         toolbox = toolboxEntry // {
           type = "stdio";
         };
@@ -102,9 +127,28 @@
           inherit (hippoServer) command args;
         };
       }
-      // lib.attrsets.optionalAttrs hasToolbox {
+      // optionalAttrs hasSearch {
+        search = searchEntry;
+      }
+      // optionalAttrs hasToolbox {
         toolbox = toolboxEntry;
       };
+
+      webSearchRuleBody = ''
+        # Web search
+
+        Prefer the `search` MCP server (`web_search`, `web_fetch`, and `x_search`) over built-in harness web search. Pick the engine that fits the query:
+        - `parallel` (default): dense excerpts aimed at the objective.
+        - `exa`: search by meaning (papers, companies, people, niche pages).
+        - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
+      '';
+      webSearchRuleFile = pkgs.writeText "web-search.md" webSearchRuleBody;
+      agyWebSearchRuleFile = pkgs.writeText "agy-web-search.md" ''
+        ---
+        trigger: always_on
+        ---
+        ${webSearchRuleBody}
+      '';
 
       memCommand = ''
         ---
@@ -148,7 +192,7 @@
         agentSkillLinks
         // claudeSkillLinks
         // {
-          # Standalone omp MCP config: hippo2 direct + Code Mode toolbox router.
+          # Standalone omp MCP config: hippo2 + search direct + Code Mode toolbox router.
           ".omp/agent/mcp.json" = {
             force = true;
             text = toJSON { mcpServers = standaloneMcp; };
@@ -167,10 +211,10 @@
           ".config/opencode/commands/mem.md".text = memCommand;
         };
 
-      # Materialize Nix-generated skills as regular files under `$HOME`
-      # instead of `/nix/store` symlinks so harnesses with workspace/home read
-      # guards (e.g. Antigravity in Tern) never prompt about reading
-      # `../../nix/store/...`.
+      # Materialize Nix-generated skills and standalone rules as regular files
+      # under `$HOME` instead of `/nix/store` symlinks so harnesses with
+      # workspace/home read guards (e.g. Antigravity in Tern) never prompt about
+      # reading `../../nix/store/...`.
       home.activation.cockpitFiles = lib.hm.dag.entryAfter (singleton "writeBoundary") ''
         if [[ ! -v DRY_RUN ]]; then
           copy_file() {
@@ -187,18 +231,40 @@
             fi
           done
           rm -rf "$HOME/.config/profiles"
+          ${lib.strings.optionalString hasSearch ''
+            copy_file ${agyWebSearchRuleFile} "$HOME/.agents/rules/web-search.md"
+            copy_file ${webSearchRuleFile} "$HOME/.claude/rules/web-search.md"
+            copy_file ${webSearchRuleFile} "$HOME/.codex/AGENTS.md"
+            copy_file ${webSearchRuleFile} "$HOME/.omp/agent/AGENTS.md"
+          ''}
         fi
       '';
 
-      # Merge the Code Mode `toolbox` server into Claude Code's ~/.claude.json
-      # alongside `hippo2` (ignored by Libri Core, which uses --strict-mcp-config).
+      # Merge the Code Mode `toolbox` (and direct `search`) servers into Claude
+      # Code's ~/.claude.json alongside `hippo2` (ignored by Libri Core, which
+      # uses --strict-mcp-config).
       home.activation.cockpitToolboxClaude = lib.hm.dag.entryAfter (singleton "hippo2Servers") (
         lib.strings.optionalString hasToolbox ''
           file="$HOME/.claude.json"
-          entry=${escapeShellArg (toJSON (toolboxEntry // { type = "stdio"; }))}
+          entries=${
+            escapeShellArg (
+              toJSON (
+                {
+                  toolbox = toolboxEntry // {
+                    type = "stdio";
+                  };
+                }
+                // optionalAttrs hasSearch {
+                  search = searchEntry // {
+                    type = "stdio";
+                  };
+                }
+              )
+            )
+          }
           current=$(cat "$file" 2>/dev/null || printf '{}')
-          if ! printf '%s' "$current" | ${jq} -e --argjson s "$entry" '.mcpServers.toolbox == $s' >/dev/null; then
-            next=$(printf '%s' "$current" | ${jq} --argjson s "$entry" '.mcpServers.toolbox = $s') || exit 1
+          if ! printf '%s' "$current" | ${jq} -e --argjson s "$entries" '(.mcpServers // {}) as $m | ($s | to_entries | all($m[.key] == .value))' >/dev/null; then
+            next=$(printf '%s' "$current" | ${jq} --argjson s "$entries" '.mcpServers = ((.mcpServers // {}) + $s)') || exit 1
             if [[ ! -v DRY_RUN ]]; then
               mkdir -p "$(dirname "$file")"
               (umask 077 && printf '%s\n' "$next" > "$file.toolbox")
