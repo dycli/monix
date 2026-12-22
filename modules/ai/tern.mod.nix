@@ -138,7 +138,13 @@ in
           ];
           wants = singleton "network-online.target";
           serviceConfig = {
-            ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8376 --state-dir /var/lib/tern --access ${accessPath}";
+            # Stage the access policy via LoadCredential instead of passing
+            # `/run/agenix/tern-access` directly: `tern remote serve`
+            # canonicalizes `--access` at startup (`/run/agenix.d/<N>/...`),
+            # so agenix rotating generations on `switcharoo` otherwise deletes
+            # the cached path and locks out all remote logins until restart.
+            LoadCredential = singleton "access.toml:${accessPath}";
+            ExecStart = "${getExe' tern "tern"} remote serve --listen 0.0.0.0:8376 --state-dir /var/lib/tern --access %d/access.toml";
             StateDirectory = "tern";
             StateDirectoryMode = "0700";
             Restart = "on-failure";
