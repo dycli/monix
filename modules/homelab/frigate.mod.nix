@@ -21,6 +21,7 @@
       inherit (lib.strings) concatStringsSep;
 
       inherit (lib.ship) fences;
+      inherit (lib.ship.topology) hostTailnetAddr;
       cfg = config.shipCameras;
 
       lanFence = {
@@ -135,15 +136,29 @@
               origin = "*";
             };
             rtsp.listen = "127.0.0.1:8554";
-            # WebRTC negotiates browser-to-go2rtc and cannot ride nginx.
-            webrtc.listen = ":8555";
+            # WebRTC negotiates browser-to-go2rtc over tailscale0; binding the
+            # tailnet IP directly enables UDP (pion skips TUN interfaces on
+            # wildcard binds) and stops advertising unreachable LAN/link-local IPs.
+            webrtc = {
+              listen = "${hostTailnetAddr}:8555";
+              candidates = singleton "${hostTailnetAddr}:8555";
+            };
             streams = streamsWith "\${FRIGATE_RTSP_PASSWORD}";
           };
         };
-        systemd.services.go2rtc.serviceConfig = lanFence // {
-          EnvironmentFile = cfg.envFile;
-          # Plus the tailnet, for the direct WebRTC negotiation.
-          IPAddressAllow = lanFence.IPAddressAllow ++ singleton fences.tailnet;
+        systemd.services.go2rtc = {
+          after = [
+            "tailscaled.service"
+            "network-online.target"
+          ];
+          wants = singleton "tailscaled.service";
+          serviceConfig = lanFence // {
+            EnvironmentFile = cfg.envFile;
+            # Plus the tailnet, for the direct WebRTC negotiation.
+            IPAddressAllow = lanFence.IPAddressAllow ++ singleton fences.tailnet;
+            Restart = "on-failure";
+            RestartSec = "2s";
+          };
         };
 
         services.frigate = {

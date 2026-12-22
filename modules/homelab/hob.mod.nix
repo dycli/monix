@@ -17,6 +17,7 @@
     let
       inherit (lib.attrsets) mapAttrsToList;
       inherit (lib.lists) singleton;
+      inherit (lib.modules) mkForce;
       inherit (lib.options) mkOption;
       inherit (lib) types;
       inherit (lib.ship) fences;
@@ -72,22 +73,46 @@
           };
         };
 
+        services.nginx.upstreams.hob = {
+          servers."127.0.0.1:${toString port}" = { };
+          extraConfig = "keepalive 32;";
+        };
+
         shipProxy.routes.frame = {
           inherit port;
-          proxyExtra = "proxy_buffering off;";
+          upstream = "http://hob";
+          proxyExtra = ''
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+          '';
         };
         shipProxy.routes.hob = {
           inherit port;
-          # Disable nginx buffering so live fMP4 camera streams start immediately.
-          proxyExtra = "proxy_buffering off;";
+          upstream = "http://hob";
+          # Disable nginx buffering so live fMP4 camera streams start immediately,
+          # and keep HTTP/1.1 upstream connections pooled.
+          proxyExtra = ''
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+          '';
         };
-        services.nginx.virtualHosts."frame.${config.shipProxy.domain}".locations."/live/ws" = {
-          proxyPass = "http://127.0.0.1:1984/api/ws";
-          proxyWebsockets = true;
+        services.nginx.virtualHosts."frame.${config.shipProxy.domain}".locations = {
+          "/".proxyWebsockets = mkForce false;
+          "/live/ws" = {
+            proxyPass = "http://127.0.0.1:1984/api/ws";
+            proxyWebsockets = true;
+          };
         };
         services.nginx.virtualHosts."hob.${config.shipProxy.domain}".locations = {
+          "/".proxyWebsockets = mkForce false;
           "= /" = {
-            proxyPass = "http://127.0.0.1:${toString port}/home";
+            proxyPass = "http://hob/home";
+            extraConfig = ''
+              proxy_http_version 1.1;
+              proxy_set_header Connection "";
+            '';
           };
           # Low-latency WebRTC / MSE signaling straight to go2rtc on loopback.
           "/live/ws" = {
