@@ -1,734 +1,704 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="sandstone">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-<meta name="theme-color" content="#f7f4ee" />
+<meta name="theme-color" content="#f5ede3" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <title>Learn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
-:root {
-  --paper: #f7f4ee;
-  --lift: #fffdf9;
-  --surface: #efebe2;
-  --ink: #1c1917;
-  --mid: #57534e;
-  --soft: #8a837b;
-  --edge: rgba(28, 25, 23, 0.09);
-  --edge-strong: rgba(28, 25, 23, 0.16);
-  --accent: #c85227;
-  --accent-hover: #ad411a;
-  --accent-soft: rgba(200, 82, 39, 0.10);
-  --sage: #2b7556;
-  --sage-soft: rgba(43, 117, 86, 0.11);
-  --amber: #b4690e;
-  --amber-soft: rgba(180, 105, 14, 0.12);
-  --code-bg: #181614;
-  --code-chrome: #211e1b;
-  --code-ink: #efeae0;
-  --code-muted: #938a7e;
-  --glass: rgba(255, 253, 249, 0.88);
-  --topbar-bg: rgba(247, 244, 238, 0.82);
-  --shadow-sm: 0 2px 10px rgba(28, 25, 23, 0.05);
-  --shadow-md: 0 14px 40px rgba(28, 25, 23, 0.13), 0 2px 10px rgba(28, 25, 23, 0.05);
-  --shadow-orb: 0 10px 28px rgba(200, 82, 39, 0.34), inset 0 1px 2px rgba(255, 255, 255, 0.45);
-  --font-serif: "Newsreader", Georgia, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+/* Exact Tern Sandstone (light) & Basalt (dark) palettes */
+:root, [data-theme="sandstone"] {
+  --paper: #f5ede3;          /* sand */
+  --lift: #f9f3eb;           /* slightly brighter paper */
+  --surface: #ede5d5;        /* toolPendingBg */
+  --surface-alt: #f1e5d0;    /* selectedBg */
+  --ink: #302820;            /* shadow */
+  --mid: #544840;            /* darkGray */
+  --soft: #746454;           /* mediumGray */
+  --edge: #d8cbb8;           /* erosion */
+  --edge-strong: #b8a892;
+  --accent: #a44e2e;         /* rust */
+  --accent-hover: #8a3f23;
+  --accent-soft: #f0e4d7;    /* customMsgBg */
+  --sage: #485f39;           /* sage */
+  --sage-soft: #e1e9d9;      /* toolSuccessBg */
+  --amber: #935900;          /* amber */
+  --amber-soft: #f1e5d0;
+  --err: #903020;            /* error */
+  --err-soft: #f9e1d9;       /* toolErrorBg */
+  --code-bg: #ede5d5;        /* printed inset paper */
+  --code-chrome: #e6dccb;
+  --code-ink: #302820;
+  --code-muted: #746454;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-[data-theme="dark"] {
-  --paper: #121110;
-  --lift: #1a1816;
-  --surface: #23201d;
-  --ink: #f0ebe3;
-  --mid: #aea59a;
-  --soft: #7e766d;
-  --edge: rgba(240, 235, 227, 0.09);
-  --edge-strong: rgba(240, 235, 227, 0.18);
-  --accent: #e56d44;
-  --accent-hover: #f27e56;
-  --accent-soft: rgba(229, 109, 68, 0.16);
-  --sage: #58b88d;
-  --sage-soft: rgba(88, 184, 141, 0.15);
-  --amber: #e2a23b;
-  --amber-soft: rgba(226, 162, 59, 0.16);
-  --code-bg: #0e0d0c;
-  --code-chrome: #181614;
-  --code-ink: #f0ebe3;
-  --code-muted: #847b70;
-  --glass: rgba(26, 24, 22, 0.90);
-  --topbar-bg: rgba(18, 17, 16, 0.82);
-  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 18px 48px rgba(0, 0, 0, 0.55);
-  --shadow-orb: 0 10px 30px rgba(229, 109, 68, 0.42), inset 0 1px 2px rgba(255, 255, 255, 0.32);
+[data-theme="basalt"] {
+  --paper: #171613;          /* charcoal */
+  --lift: #1d1b18;
+  --surface: #26221e;        /* warm dark inset */
+  --surface-alt: #2a2520;    /* selectedBg */
+  --ink: #e4e0d8;            /* pumice */
+  --mid: #d7d2ca;            /* dustyWhite */
+  --soft: #9c948d;           /* dim */
+  --edge: #3a3530;           /* coolingLava */
+  --edge-strong: #4a433d;    /* warmGray */
+  --accent: #ed784e;         /* ironOxide */
+  --accent-hover: #f58c66;
+  --accent-soft: #2e2925;    /* customMessageBg */
+  --sage: #6dc17b;           /* mineralGreen */
+  --sage-soft: #1f2520;      /* toolSuccessBg */
+  --amber: #edc14d;          /* warning */
+  --amber-soft: #2a251d;
+  --err: #fc5668;            /* emberRed */
+  --err-soft: #2a1f1d;       /* toolErrorBg */
+  --code-bg: #0f0d0b;        /* obsidian */
+  --code-chrome: #1a1815;
+  --code-ink: #e4e0d8;
+  --code-muted: #9c948d;
 }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge-strong) transparent; }
 *::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: var(--edge-strong); border-radius: 99px; }
+*::-webkit-scrollbar-thumb { background: var(--edge-strong); }
 
-html, body { margin: 0; padding: 0; min-height: 100%; background: var(--paper); color: var(--ink); font: 15.5px/1.65 var(--font-sans); -webkit-font-smoothing: antialiased; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.72 var(--font-serif);
+  -webkit-font-smoothing: antialiased;
+}
 [hidden] { display: none !important; }
 button, input, textarea, select { font: inherit; color: inherit; }
+
 button {
+  font: 13px/1.2 var(--font-sans);
   border: 1px solid var(--edge);
   background: var(--lift);
-  border-radius: 10px;
+  color: var(--ink);
+  border-radius: 3px;
   padding: 6px 12px;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms var(--spring), opacity 140ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-button:hover { border-color: var(--edge-strong); }
-button:active { transform: scale(0.97); }
-button:disabled { opacity: 0.42; cursor: default; transform: none; }
-button.primary { background: var(--ink); color: var(--lift); border-color: var(--ink); }
-button.accent { background: var(--accent); color: #fffaf4; border-color: var(--accent); }
-button.accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-button.ghost { background: transparent; border-color: transparent; color: var(--mid); }
-button.ghost:hover { background: var(--surface); color: var(--ink); }
+button:hover:not(:disabled) { border-color: var(--edge-strong); background: var(--surface); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button.primary:hover:not(:disabled) { opacity: 0.88; background: var(--ink); }
+button.accent { background: var(--accent); color: #fdfaf5; border-color: var(--accent); }
+button.accent:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.link-btn {
+  border: 0; background: transparent; padding: 4px 6px; color: var(--soft);
+  font: 12.5px/1.2 var(--font-sans);
+}
+button.link-btn:hover { color: var(--ink); background: transparent; }
 
-/* --- Whisper-Quiet Sticky Top Bar --- */
+/* --- Printed Book Running Header --- */
 header.topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: 50px;
+  height: 46px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 0 20px;
-  background: var(--topbar-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  gap: 12px;
+  padding: 0 24px;
+  background: var(--paper);
   border-bottom: 1px solid var(--edge);
 }
-.top-left, .top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.brand-dot {
-  width: 9px; height: 9px; border-radius: 50%; flex: none;
-  background: radial-gradient(circle at 30% 30%, #f59c6c, var(--accent));
-}
+.top-left, .top-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .course-trigger {
-  display: inline-flex; align-items: center; gap: 7px;
-  background: transparent; border-color: transparent;
-  padding: 5px 10px; border-radius: 99px; font-size: 13.5px;
+  border: 0; background: transparent; padding: 4px 0;
+  display: inline-flex; align-items: baseline; gap: 8px;
+  font: 13px/1.2 var(--font-sans);
   max-width: min(440px, 56vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.course-trigger:hover { background: var(--surface); border-color: var(--edge); }
-.course-trigger b { font-weight: 600; color: var(--ink); }
+.course-trigger:hover { background: transparent; color: var(--accent); }
+.course-trigger b {
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent);
+}
 .course-trigger span { color: var(--mid); overflow: hidden; text-overflow: ellipsis; }
-.course-trigger .chev { color: var(--soft); font-size: 11px; flex: none; }
+.course-trigger .chev { color: var(--soft); font-size: 10px; flex: none; }
 
-.top-pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12.5px; padding: 4px 10px; border-radius: 99px;
-  background: transparent; border-color: transparent; color: var(--mid);
+.top-nav-btn {
+  border: 0; background: transparent; padding: 4px 2px;
+  font: 12.5px/1 var(--font-sans); color: var(--soft);
+  display: inline-flex; align-items: center; gap: 5px;
   white-space: nowrap; flex: none;
 }
-.top-pill:hover { background: var(--surface); color: var(--ink); border-color: var(--edge); }
-.due-dot {
-  font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 99px;
-  background: var(--accent-soft); color: var(--accent);
+.top-nav-btn:hover { color: var(--ink); background: transparent; }
+.top-nav-btn .count {
+  font: 500 11px/1 var(--font-mono); color: var(--accent);
 }
-.presence-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sage); flex: none; }
-.top-pill.oncall .presence-dot { background: var(--soft); }
-.icon-btn {
-  width: 32px; height: 32px; padding: 0; border-radius: 99px; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border-color: transparent; color: var(--mid); font-size: 14px;
+.status-mark {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--sage);
 }
-.icon-btn:hover { background: var(--surface); color: var(--ink); border-color: var(--edge); }
+.top-nav-btn.oncall .status-mark { background: var(--edge-strong); }
 
-/* --- Infinite Living Stream --- */
+/* --- Single-Column Paper Textbook Stream --- */
 main.stream-shell {
-  max-width: 760px;
+  max-width: 680px;
   margin: 0 auto;
-  padding: 36px 22px 150px;
-  min-height: calc(100vh - 50px);
+  padding: 44px 24px 160px;
+  min-height: calc(100vh - 46px);
 }
 .stream-list {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 40px;
 }
 
-/* Empty Welcome Canvas */
+/* Empty Welcome Page (like a chapter title page) */
 .empty-canvas {
-  max-width: 600px;
-  margin: 10vh auto 0;
-  text-align: left;
-  animation: block-in 380ms var(--spring);
+  max-width: 580px;
+  margin: 9vh auto 0;
 }
 .empty-eyebrow {
-  font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--accent); margin-bottom: 8px;
+  font: 500 11.5px/1 var(--font-mono);
+  letter-spacing: 0.09em; text-transform: uppercase;
+  color: var(--soft); margin-bottom: 10px;
 }
 .empty-canvas h1 {
-  margin: 0 0 10px;
-  font: 500 34px/1.15 var(--font-serif);
-  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+  font: 500 34px/1.18 var(--font-serif);
+  letter-spacing: -0.015em;
+  color: var(--ink);
 }
 .empty-canvas p {
-  margin: 0 0 24px;
-  color: var(--mid); font-size: 15.5px; line-height: 1.6;
+  margin: 0 0 26px;
+  color: var(--mid); font-size: 16.5px; line-height: 1.65;
 }
 .start-box {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--lift); border: 1px solid var(--edge-strong);
-  border-radius: 16px; padding: 8px 10px 8px 16px;
-  box-shadow: var(--shadow-sm);
+  display: flex; align-items: center; gap: 10px;
+  border-bottom: 1.5px solid var(--edge-strong);
+  padding: 6px 0;
 }
-.start-box:focus-within { border-color: var(--accent); }
+.start-box:focus-within { border-bottom-color: var(--accent); }
 .start-box input {
-  flex: 1; border: 0; background: transparent; outline: none; font-size: 15px;
+  flex: 1; border: 0; background: transparent; outline: none;
+  font: 16px/1.4 var(--font-serif); color: var(--ink);
 }
-.starter-pills {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
+.starter-links {
+  display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 20px;
 }
-.starter-pills button {
-  border-radius: 99px; font-size: 13px; padding: 7px 14px;
-  background: var(--lift); color: var(--mid); border: 1px solid var(--edge);
+.starter-links button {
+  border: 0; background: transparent; padding: 2px 0;
+  font: 13.5px/1.3 var(--font-sans); color: var(--mid);
+  border-bottom: 1px solid var(--edge); border-radius: 0;
 }
-.starter-pills button:hover { color: var(--ink); border-color: var(--accent); }
+.starter-links button:hover { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
 
-/* Individual Stream Blocks */
-.block {
-  animation: block-in 340ms var(--spring);
-}
-@keyframes block-in {
-  from { opacity: 0; transform: translateY(10px); }
+/* Subtle entrance */
+.block { animation: page-in 220ms ease-out; }
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Divider Block */
+/* Section Divider */
 .block-divider {
   display: flex; align-items: center; gap: 14px;
   margin: 12px 0 0; color: var(--soft);
-  font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  font: 500 11px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase;
 }
-.block-divider::before, .block-divider::after {
-  content: ""; flex: 1; height: 1px; background: var(--edge);
-}
+.block-divider::before, .block-divider::after { content: ""; flex: 1; height: 1px; background: var(--edge); }
 
-/* Concept Block (pure editorial flow — zero unnecessary box!) */
+/* Concept Block (pure book typography) */
 .block-concept .b-eyebrow {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--accent); margin-bottom: 6px;
+  font: 500 11.5px/1 var(--font-mono);
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 8px;
 }
 .block-concept h2 {
-  margin: 0 0 10px;
-  font: 500 25px/1.22 var(--font-serif);
-  letter-spacing: -0.015em;
+  margin: 0 0 14px;
+  font: 500 26px/1.22 var(--font-serif);
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
-.prose { font-size: 15.5px; line-height: 1.7; color: var(--ink); }
-.prose p { margin: 0 0 12px; }
+.prose { font: 17px/1.74 var(--font-serif); color: var(--ink); }
+.prose p { margin: 0 0 14px; }
 .prose p:last-child { margin-bottom: 0; }
+.prose strong { font-weight: 600; color: var(--ink); }
 .prose code {
-  font-family: var(--font-mono); font-size: 0.86em;
-  background: var(--surface); padding: 2px 6px; border-radius: 6px;
+  font: 13.5px/1 var(--font-mono);
+  color: var(--accent);
+  background: var(--surface);
+  padding: 1px 5px;
+  border-radius: 2px;
 }
 .prose pre {
-  background: var(--code-bg); color: var(--code-ink);
-  padding: 13px 15px; border-radius: 12px; overflow-x: auto;
-  font: 13px/1.55 var(--font-mono); margin: 12px 0;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  border: 1px solid var(--edge);
+  padding: 12px 14px;
+  border-radius: 3px;
+  overflow-x: auto;
+  font: 13px/1.55 var(--font-mono);
+  margin: 14px 0;
 }
 .prose pre code { background: none; padding: 0; color: inherit; }
 
-/* Interactive Stage Block (auto-height seamless iframe!) */
+/* Figure / Interactive Diagram Block */
 .block-interactive {
-  background: var(--lift);
   border: 1px solid var(--edge);
-  border-radius: 18px;
+  border-radius: 3px;
+  background: var(--lift);
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
 }
-.block-interactive .b-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 11px 16px;
+.block-interactive .fig-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--edge);
+  background: var(--surface);
 }
-.block-interactive .b-head-title {
-  font: 500 16px/1.2 var(--font-serif);
-  display: inline-flex; align-items: center; gap: 7px;
+.block-interactive .fig-label {
+  font: 500 12px/1.2 var(--font-mono);
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft);
+  margin-right: 8px;
+}
+.block-interactive .fig-title {
+  font: 500 14px/1.2 var(--font-sans); color: var(--ink);
 }
 .block-interactive iframe.inline-stage {
   width: 100%; border: 0; display: block; background: var(--lift);
-  min-height: 160px; transition: height 160ms ease;
+  min-height: 150px;
 }
 
-/* Socratic Question Block */
+/* Exercise / Socratic Question Block (classic top & bottom rules) */
 .block-question {
-  background: var(--lift);
-  border: 1px solid var(--edge);
-  border-left: 3px solid var(--accent);
-  border-radius: 16px;
-  padding: 18px 20px;
-  box-shadow: var(--shadow-sm);
+  border-top: 1.5px solid var(--edge-strong);
+  border-bottom: 1px solid var(--edge);
+  padding: 20px 0 22px;
 }
-.block-question.done { border-left-color: var(--sage); }
-.q-tag {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--accent); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+.block-question.done { border-top-color: var(--sage); }
+.q-meta {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin-bottom: 8px;
+  font: 500 11.5px/1 var(--font-mono);
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent);
 }
-.block-question.done .q-tag { color: var(--sage); }
+.block-question.done .q-meta { color: var(--sage); }
+.q-meta .hint {
+  font: 400 12px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--soft);
+}
 .block-question h3 {
-  margin: 0 0 8px; font: 500 19px/1.3 var(--font-serif);
+  margin: 0 0 10px;
+  font: 500 20px/1.3 var(--font-serif);
+  color: var(--ink);
 }
-.q-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.q-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .q-choice {
-  text-align: left; padding: 11px 14px; border-radius: 12px;
-  background: var(--paper); border: 1px solid var(--edge);
-  font-size: 14.5px; line-height: 1.45; color: var(--ink);
+  display: flex; align-items: baseline; gap: 10px;
+  text-align: left; padding: 10px 13px; border-radius: 3px;
+  background: var(--lift); border: 1px solid var(--edge);
+  font: 15.5px/1.5 var(--font-serif); color: var(--ink);
 }
-.q-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--lift); }
-.q-choice.picked { border-color: var(--ink); background: var(--surface); font-weight: 500; }
-.q-choice.picked.correct { border-color: var(--sage); background: var(--sage-soft); color: var(--ink); }
-.q-choice.picked.wrong { border-color: var(--accent); background: var(--accent-soft); }
-.q-text-row {
-  display: flex; gap: 8px; align-items: flex-end; margin-top: 14px;
+.q-choice .opt-letter {
+  font: 500 12.5px/1 var(--font-mono); color: var(--soft); flex: none;
 }
+.q-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+.q-choice.picked { border-color: var(--ink); background: var(--surface); }
+.q-choice.picked.correct { border-color: var(--sage); background: var(--sage-soft); }
+.q-choice.picked.wrong { border-color: var(--err); background: var(--err-soft); }
+
+.q-text-row { display: flex; gap: 8px; align-items: flex-end; margin-top: 14px; }
 .q-text-row textarea {
   flex: 1; min-height: 44px; max-height: 160px; resize: vertical;
-  border: 1px solid var(--edge-strong); background: var(--paper);
-  border-radius: 12px; padding: 10px 13px; font-size: 14.5px; outline: none;
+  border: 1px solid var(--edge-strong); background: var(--lift);
+  border-radius: 3px; padding: 9px 12px;
+  font: 15.5px/1.5 var(--font-serif); outline: none;
 }
 .q-text-row textarea:focus { border-color: var(--accent); }
-.q-answered-pill {
-  margin-top: 12px; padding: 9px 13px; border-radius: 10px;
-  background: var(--surface); font-size: 13.5px; color: var(--mid);
+.q-answered {
+  margin-top: 12px; padding: 8px 12px; border-left: 2px solid var(--sage);
+  background: var(--surface); font: 14px/1.5 var(--font-sans); color: var(--mid);
 }
-.q-answered-pill b { color: var(--ink); }
+.q-answered b { color: var(--ink); font-weight: 600; }
 
-/* Inline Runnable Code Block */
+/* Code Listing Block (warm printed inset paper in Sandstone, obsidian in Basalt) */
 .block-code {
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1px solid var(--edge-strong);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
   background: var(--code-bg);
-  color: var(--code-ink);
-  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 .code-intro {
   background: var(--lift);
-  color: var(--ink);
-  padding: 15px 18px;
+  padding: 15px 18px 13px;
   border-bottom: 1px solid var(--edge);
 }
 .code-intro-top {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin-bottom: 5px;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin-bottom: 6px;
 }
-.code-intro h3 { margin: 0; font: 500 18.5px/1.25 var(--font-serif); }
-.code-pill {
-  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
-  background: var(--surface); color: var(--mid); white-space: nowrap;
+.code-intro h3 { margin: 0; font: 500 19px/1.25 var(--font-serif); color: var(--ink); }
+.code-tag {
+  font: 500 11px/1 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--soft); white-space: nowrap;
 }
-.code-pill.ok { background: var(--sage-soft); color: var(--sage); }
-.code-pill.gate { background: var(--amber-soft); color: var(--amber); }
+.code-tag.ok { color: var(--sage); }
+.code-tag.gate { color: var(--amber); }
 
 .code-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   background: var(--code-chrome);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--edge);
   flex-wrap: wrap;
 }
 .code-tabs { display: flex; gap: 4px; overflow-x: auto; }
 .code-tab {
   border: 0; background: transparent; color: var(--code-muted);
-  font: 12.5px/1 var(--font-mono); padding: 6px 10px; border-radius: 8px;
+  font: 12.5px/1 var(--font-mono); padding: 5px 8px; border-radius: 2px;
 }
-.code-tab.on { background: rgba(255, 255, 255, 0.11); color: var(--code-ink); }
-.code-actions { display: flex; align-items: center; gap: 6px; }
+.code-tab:hover { color: var(--code-ink); background: transparent; }
+.code-tab.on {
+  color: var(--code-ink); font-weight: 600;
+  border-bottom: 1.5px solid var(--accent); border-radius: 0;
+}
+.code-actions { display: flex; align-items: center; gap: 8px; }
 .code-actions button {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: var(--code-ink); font-size: 12px; padding: 5px 10px; border-radius: 8px;
+  font: 12px/1 var(--font-sans); padding: 5px 10px; border-radius: 2px;
 }
 .code-actions button.run-btn {
-  background: var(--accent); border-color: var(--accent); color: #fffaf4; font-weight: 600;
+  background: var(--accent); border-color: var(--accent); color: #fdfaf5; font-weight: 500;
 }
+.code-actions button.run-btn:hover:not(:disabled) { background: var(--accent-hover); }
 
 .code-annots {
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--edge);
+  display: flex; flex-direction: column; gap: 5px;
 }
-.annot-chip {
+.annot-row {
   display: flex; align-items: baseline; gap: 8px;
-  font-size: 12.5px; line-height: 1.45;
-  padding: 6px 10px; border-radius: 8px;
-  background: rgba(229, 109, 68, 0.12); border: 1px solid rgba(229, 109, 68, 0.25);
-  color: #f6e7df;
+  font: 13px/1.45 var(--font-sans); color: var(--ink);
 }
-.annot-chip.warn { background: rgba(226, 162, 59, 0.13); border-color: rgba(226, 162, 59, 0.30); }
-.annot-chip.praise { background: rgba(88, 184, 141, 0.13); border-color: rgba(88, 184, 141, 0.30); }
 .annot-ln {
-  font: 600 11px/1 var(--font-mono); padding: 2px 6px; border-radius: 5px;
-  background: var(--accent); color: #fffaf4; flex: none;
+  font: 600 11px/1 var(--font-mono); color: var(--accent); flex: none;
 }
+.annot-row.praise .annot-ln { color: var(--sage); }
+.annot-row.warn .annot-ln { color: var(--amber); }
 
 .code-body {
   display: flex; position: relative;
   min-height: 150px; max-height: 440px; overflow: auto;
+  background: var(--code-bg);
 }
 .code-gutter {
-  flex: none; width: 44px; padding: 14px 8px 14px 0;
+  flex: none; width: 42px; padding: 13px 8px 13px 0;
   text-align: right; user-select: none;
-  font: 13px/1.62 var(--font-mono); color: #676058;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  font: 13px/1.62 var(--font-mono); color: var(--code-muted);
+  border-right: 1px solid var(--edge);
 }
 .code-gutter .ln { display: block; height: 21.06px; position: relative; }
-.code-gutter .ln.has-annot::before {
-  content: ""; position: absolute; left: 8px; top: 8px;
-  width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
-}
+.code-gutter .ln.has-annot { color: var(--accent); font-weight: 600; }
 textarea.code-ed {
   flex: 1; border: 0; outline: none; resize: none;
   background: transparent; color: var(--code-ink);
   font: 13px/1.62 var(--font-mono); tab-size: 3;
-  padding: 14px 16px; white-space: pre; overflow: hidden;
+  padding: 13px 16px; white-space: pre; overflow: hidden;
   min-height: 150px;
 }
 
 .code-stdin {
-  padding: 8px 12px;
-  background: var(--code-chrome);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px 12px; background: var(--code-chrome); border-top: 1px solid var(--edge);
 }
 .code-stdin textarea {
   width: 100%; height: 48px; resize: vertical;
   background: var(--code-bg); color: var(--code-ink);
-  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px;
+  border: 1px solid var(--edge); border-radius: 2px;
   padding: 6px 10px; font: 12.5px/1.4 var(--font-mono); outline: none;
 }
 
 .code-output {
-  background: #131110;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  padding: 11px 14px;
-  font: 12.5px/1.5 var(--font-mono);
+  background: var(--lift);
+  border-top: 1px solid var(--edge);
+  padding: 12px 16px;
+  font: 12.5px/1.55 var(--font-mono);
 }
 .out-head {
   display: flex; justify-content: space-between; align-items: center;
   margin-bottom: 6px; font-weight: 600;
 }
 .out-head.ok { color: var(--sage); }
-.out-head.fail { color: var(--accent); }
-.out-pre { margin: 0; white-space: pre-wrap; color: #dcd4c8; max-height: 220px; overflow: auto; }
+.out-head.fail { color: var(--err); }
+.out-pre { margin: 0; white-space: pre-wrap; color: var(--ink); max-height: 220px; overflow: auto; }
 .t-case {
-  margin-top: 6px; padding: 7px 10px; border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-top: 6px; padding: 7px 10px; border-radius: 2px;
+  border: 1px solid var(--edge); background: var(--paper);
 }
-.t-case.ok { border-color: rgba(88, 184, 141, 0.35); }
-.t-case.fail { border-color: rgba(229, 109, 68, 0.40); }
+.t-case.ok { border-color: var(--sage); background: var(--sage-soft); }
+.t-case.fail { border-color: var(--err); background: var(--err-soft); }
 
-/* Inline FSRS-6 Card Ambush Block */
+/* Inline Recall Card Block */
 .block-card {
-  background: var(--lift);
-  border: 1px solid var(--edge);
-  border-radius: 16px;
-  padding: 18px 20px;
-  box-shadow: var(--shadow-sm);
+  border-top: 1.5px solid var(--edge-strong);
+  border-bottom: 1px solid var(--edge);
+  padding: 18px 0 20px;
 }
 .rate-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
 .rate-row button {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 8px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+  padding: 7px 6px; font: 500 12.5px/1.2 var(--font-sans);
 }
-.rate-row button small { font-weight: 400; font-size: 11px; color: var(--soft); }
+.rate-row button small { font: 400 11px/1 var(--font-mono); color: var(--soft); }
 
-/* Living Footer / Growing Edge */
+/* Quiet Authoring Indicator at Bottom of Page */
 .stream-authoring {
-  margin-top: 28px;
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: var(--lift);
-  border: 1px dashed var(--accent);
-  display: flex; align-items: center; gap: 12px;
-  color: var(--mid); font-size: 14px;
-  animation: block-in 260ms var(--spring);
-}
-.author-pulse {
-  width: 10px; height: 10px; border-radius: 50%; flex: none;
-  background: var(--accent);
-  box-shadow: 0 0 0 0 rgba(200, 82, 39, 0.5);
-  animation: ripple 1.4s ease-out infinite;
-}
-@keyframes ripple {
-  0% { box-shadow: 0 0 0 0 rgba(200, 82, 39, 0.5); }
-  100% { box-shadow: 0 0 0 11px rgba(200, 82, 39, 0); }
-}
-
-.stream-foot {
-  margin-top: 34px;
-  padding-top: 22px;
+  margin-top: 32px;
+  padding: 12px 0;
   border-top: 1px solid var(--edge);
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; align-items: center; gap: 10px;
+  font: italic 15px/1.4 var(--font-serif); color: var(--soft);
 }
-.flow-chips { display: flex; flex-wrap: wrap; gap: 7px; }
-.flow-chips button {
-  border-radius: 99px; font-size: 13px; padding: 6px 13px;
-  background: var(--lift); color: var(--mid); border: 1px solid var(--edge);
+.author-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none;
 }
-.flow-chips button:hover { color: var(--ink); border-color: var(--accent); }
-.flow-chips button.accent { background: var(--accent); color: #fffaf4; border-color: var(--accent); }
 
+/* Quiet Page Footer Controls */
+.stream-foot {
+  margin-top: 42px;
+  padding-top: 18px;
+  border-top: 1px solid var(--edge);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.flow-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.flow-links button { font: 12.5px/1 var(--font-sans); padding: 6px 11px; }
 .foot-steer {
   display: flex; align-items: center; gap: 8px;
-  background: var(--lift); border: 1px solid var(--edge);
-  border-radius: 14px; padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--edge-strong);
+  padding: 4px 0;
 }
-.foot-steer:focus-within { border-color: var(--accent); }
-.foot-steer input { flex: 1; border: 0; background: transparent; outline: none; font-size: 14.5px; }
+.foot-steer:focus-within { border-bottom-color: var(--accent); }
+.foot-steer input {
+  flex: 1; border: 0; background: transparent; outline: none;
+  font: 15.5px/1.4 var(--font-serif); color: var(--ink);
+}
+.foot-steer input::placeholder { color: var(--soft); font-style: italic; }
 
-/* --- Slide-Over Library Drawer (Courses / Labs / Cards / Roadmap) --- */
+/* --- Slide-Over Index / Library Drawer --- */
 #drawer-backdrop {
   position: fixed; inset: 0; z-index: 50;
-  background: rgba(15, 13, 12, 0.36); backdrop-filter: blur(4px);
+  background: rgba(23, 22, 19, 0.35);
   display: none;
 }
 #drawer-backdrop.open { display: flex; }
 .drawer-panel {
-  width: min(460px, 94vw);
-  height: 100%;
-  background: var(--lift);
-  border-right: 1px solid var(--edge-strong);
-  box-shadow: var(--shadow-md);
+  width: min(440px, 94vw); height: 100%;
+  background: var(--paper); border-right: 1px solid var(--edge-strong);
   display: flex; flex-direction: column;
-  animation: drawer-in 240ms var(--spring);
-}
-@keyframes drawer-in {
-  from { transform: translateX(-24px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
 }
 .drawer-head {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--edge);
+  padding: 12px 16px; border-bottom: 1px solid var(--edge);
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
-.drawer-tabs {
-  display: inline-flex; gap: 2px; background: var(--paper);
-  border: 1px solid var(--edge); border-radius: 99px; padding: 3px;
-}
+.drawer-tabs { display: flex; gap: 12px; }
 .drawer-tabs button {
-  border: 0; background: transparent; color: var(--mid);
-  font-size: 12.5px; font-weight: 500; padding: 4px 10px; border-radius: 99px;
+  border: 0; background: transparent; padding: 4px 0; border-radius: 0;
+  font: 13px/1 var(--font-sans); color: var(--soft);
+  border-bottom: 1.5px solid transparent;
 }
-.drawer-tabs button.on { background: var(--ink); color: var(--lift); }
-.drawer-body {
-  flex: 1; overflow-y: auto; padding: 16px;
-}
+.drawer-tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.drawer-body { flex: 1; overflow-y: auto; padding: 16px 18px; }
 .d-section {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--soft); margin: 14px 0 8px;
+  font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--soft); margin: 18px 0 8px;
 }
 .d-section:first-child { margin-top: 0; }
 .d-row {
-  width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 9px 12px; border-radius: 10px; border: 1px solid transparent;
-  background: transparent; margin-bottom: 3px;
+  width: 100%; text-align: left; display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0;
+  background: transparent; font: 14px/1.35 var(--font-sans);
 }
-.d-row:hover { background: var(--surface); border-color: var(--edge); }
-.d-row.active { background: var(--accent-soft); border-color: rgba(200, 82, 39, 0.28); }
-.d-row .meta { font-size: 12px; color: var(--soft); flex: none; }
+.d-row:hover { background: var(--surface); }
+.d-row.active { background: var(--surface-alt); }
+.d-row .meta { font: 11.5px/1 var(--font-mono); color: var(--soft); flex: none; }
 
 /* --- Predict-Before-Run Gate Modal --- */
 #gate-backdrop {
   position: fixed; inset: 0; z-index: 65;
-  background: rgba(15, 13, 12, 0.45); backdrop-filter: blur(6px);
+  background: rgba(23, 22, 19, 0.45);
   display: none; align-items: center; justify-content: center; padding: 16px;
 }
 #gate-backdrop.open { display: flex; }
 .gate-card {
-  width: min(500px, 95vw);
-  background: var(--lift); border: 1px solid var(--edge-strong);
-  border-radius: 20px; box-shadow: var(--shadow-md); padding: 22px 24px;
+  width: min(490px, 95vw);
+  background: var(--paper); border: 1px solid var(--edge-strong);
+  border-radius: 3px; padding: 22px 24px;
 }
-.gate-card h3 { margin: 8px 0; font: 500 20px/1.25 var(--font-serif); }
+.gate-card h3 { margin: 8px 0; font: 500 20px/1.3 var(--font-serif); }
 .gate-card textarea {
   width: 100%; min-height: 82px; margin: 12px 0;
-  border: 1px solid var(--edge-strong); background: var(--paper);
-  border-radius: 12px; padding: 10px 12px; outline: none; resize: vertical;
+  border: 1px solid var(--edge-strong); background: var(--lift);
+  border-radius: 2px; padding: 9px 11px; font: 15px/1.5 var(--font-serif); outline: none; resize: vertical;
 }
 
-/* --- Highlight-to-Ask Floating Pill --- */
+/* --- Highlight-to-Ask Selection Bar --- */
 #ask-selection-pill {
   position: fixed; z-index: 60; display: none;
-  background: var(--ink); color: var(--lift); border-color: var(--ink);
-  border-radius: 99px; padding: 5px 12px; font-size: 12.5px; font-weight: 500;
-  box-shadow: var(--shadow-md);
+  background: var(--ink); color: var(--paper); border-color: var(--ink);
+  border-radius: 2px; padding: 5px 10px; font: 12px/1 var(--font-sans);
 }
 
-/* --- Floating Morphing Socratic Orb --- */
+/* --- Minimal Paper/Ink Floating Tutor Tab (Zero Glow / Zero Slop) --- */
 #orb-layer { position: fixed; inset: 0; pointer-events: none; z-index: 55; }
 #orb-anchor {
-  position: fixed; right: 22px; bottom: 22px;
-  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  position: fixed; right: 20px; bottom: 20px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
 }
 .orb-whisper {
   pointer-events: auto; max-width: 320px;
-  background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--edge-strong); border-radius: 16px 16px 4px 16px;
-  padding: 10px 14px; font-size: 13.5px; line-height: 1.45;
-  box-shadow: var(--shadow-md); cursor: pointer;
-  animation: block-in 240ms var(--spring);
+  background: var(--lift); border: 1px solid var(--edge-strong); border-radius: 3px;
+  padding: 10px 13px; font: 14px/1.45 var(--font-serif); color: var(--ink);
+  cursor: pointer;
 }
 .orb-whisper .w-label {
-  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
-  color: var(--accent); margin-bottom: 2px;
+  font: 600 10.5px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--accent); margin-bottom: 4px;
 }
-.orb-sphere {
+.tutor-tab {
   pointer-events: auto;
-  width: 56px; height: 56px; border-radius: 50%; padding: 0; border: 0;
-  position: relative; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle at 32% 28%, #f8b182 0%, var(--accent) 56%, #8c2c10 100%);
-  box-shadow: var(--shadow-orb); color: #fffaf4; cursor: grab; user-select: none; touch-action: none;
-  transition: transform 220ms var(--spring), box-shadow 220ms ease;
-  animation: orb-breathe 4.2s ease-in-out infinite;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 13px; border-radius: 3px;
+  background: var(--lift); border: 1px solid var(--edge-strong);
+  color: var(--ink); font: 500 13px/1 var(--font-sans);
+  cursor: grab; user-select: none; touch-action: none;
 }
-.orb-sphere:hover { transform: scale(1.07); }
-.orb-sphere.dragging { cursor: grabbing; animation: none; transform: scale(1.05); }
-.orb-sphere::before {
-  content: ""; position: absolute; inset: -6px; border-radius: 50%;
-  border: 2px solid transparent; opacity: 0; transition: opacity 220ms ease;
+.tutor-tab:hover { border-color: var(--accent); background: var(--surface); }
+.tutor-tab.dragging { cursor: grabbing; }
+.tutor-tab .dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none;
 }
-.orb-sphere.state-thinking::before, .orb-sphere.state-tool::before {
-  opacity: 1; border-top-color: var(--accent); border-right-color: rgba(200, 82, 39, 0.35);
-  animation: orb-spin 1.1s linear infinite;
-}
-.orb-sphere.state-speaking { animation: orb-speak 1.1s ease-in-out infinite; }
-.orb-sphere.state-listening { animation: orb-listen 0.7s ease-in-out infinite; }
-@keyframes orb-breathe { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.03); } }
-@keyframes orb-spin { to { transform: rotate(360deg); } }
-@keyframes orb-speak { 0%,100% { transform: scale(1); } 50% { transform: scale(1.09); } }
-@keyframes orb-listen { 0%,100% { transform: scale(1.04); } 50% { transform: scale(1.13); } }
+.tutor-tab.state-thinking .dot, .tutor-tab.state-tool .dot { background: var(--amber); }
+.tutor-tab.state-speaking .dot { background: var(--sage); }
+.tutor-tab.state-listening .dot { background: var(--err); }
+.tutor-tab .kbd { font: 11px/1 var(--font-mono); color: var(--soft); }
 
 #orb-card {
   pointer-events: auto;
-  width: 410px; max-width: calc(100vw - 24px); max-height: min(600px, calc(100vh - 82px));
+  width: 390px; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 80px));
   display: flex; flex-direction: column;
-  background: var(--glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--edge-strong); border-radius: 22px; box-shadow: var(--shadow-md);
-  overflow: hidden; transform-origin: bottom right;
-  opacity: 0; transform: scale(0.35) translateY(28px);
-  transition: opacity 220ms var(--spring), transform 300ms var(--spring);
+  background: var(--paper); border: 1px solid var(--edge-strong); border-radius: 3px;
+  overflow: hidden;
+  opacity: 0; transform: translateY(8px);
+  transition: opacity 160ms ease, transform 160ms ease;
 }
-#orb-card.open { opacity: 1; transform: scale(1) translateY(0); }
+#orb-card.open { opacity: 1; transform: translateY(0); }
 .orb-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 11px 14px; border-bottom: 1px solid var(--edge);
+  padding: 9px 12px; border-bottom: 1px solid var(--edge); background: var(--surface);
 }
-.orb-head-left { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
-.orb-head-right { display: flex; align-items: center; gap: 4px; }
+.orb-head-left {
+  display: inline-flex; align-items: center; gap: 7px;
+  font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink);
+}
+.orb-head-right { display: flex; align-items: center; gap: 6px; }
 .orb-head-right select {
-  background: var(--paper); border: 1px solid var(--edge); border-radius: 99px;
-  font-size: 11.5px; padding: 2px 8px; color: var(--mid); outline: none;
+  background: var(--paper); border: 1px solid var(--edge); border-radius: 2px;
+  font: 11.5px/1 var(--font-mono); padding: 3px 6px; color: var(--mid); outline: none;
 }
-.orb-head-right button {
-  padding: 3px 8px; font-size: 12px; border-radius: 99px;
-  background: transparent; border-color: transparent; color: var(--mid);
-}
-.orb-head-right button:hover { background: var(--surface); color: var(--ink); }
 .orb-status {
-  padding: 6px 14px; font-size: 12px; color: var(--accent);
+  padding: 6px 12px; font: 12px/1.3 var(--font-mono); color: var(--accent);
   background: var(--accent-soft); border-bottom: 1px solid var(--edge);
-  display: flex; align-items: center; gap: 7px;
 }
 .orb-body {
-  flex: 1; min-height: 110px; overflow-y: auto; padding: 14px;
+  flex: 1; min-height: 110px; overflow-y: auto; padding: 12px 14px;
   display: flex; flex-direction: column; gap: 10px;
 }
-.msg { font-size: 14px; line-height: 1.55; padding: 9px 13px; border-radius: 14px; max-width: 95%; word-wrap: break-word; }
+.msg { font: 14.5px/1.55 var(--font-serif); padding: 8px 11px; border-radius: 2px; max-width: 96%; word-wrap: break-word; }
 .msg.assistant { background: var(--lift); border: 1px solid var(--edge); align-self: flex-start; }
-.msg.user { background: var(--ink); color: var(--lift); align-self: flex-end; border-bottom-right-radius: 4px; }
-.msg .tools-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 5px; }
-.msg .tool-tag { font-size: 11px; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 99px; }
+.msg.user { background: var(--surface-alt); border: 1px solid var(--edge); align-self: flex-end; }
+.msg .tools-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.msg .tool-tag { font: 11px/1 var(--font-mono); color: var(--soft); }
 .msg p { margin: 0 0 6px; }
 .msg p:last-child { margin-bottom: 0; }
-.msg code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surface); padding: 1px 5px; border-radius: 5px; }
-.msg.user code { background: rgba(255,255,255,0.16); }
+.msg code { font: 12.5px/1 var(--font-mono); color: var(--accent); background: var(--surface); padding: 1px 4px; }
 
 .orb-composer {
-  display: flex; align-items: flex-end; gap: 6px; padding: 10px 12px;
+  display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px;
   border-top: 1px solid var(--edge); background: var(--lift);
 }
 .orb-composer textarea {
-  flex: 1; min-height: 36px; max-height: 110px; resize: none;
-  border: 1px solid var(--edge); background: var(--paper); border-radius: 12px;
-  padding: 8px 11px; font-size: 13.5px; line-height: 1.4; outline: none;
+  flex: 1; min-height: 34px; max-height: 110px; resize: none;
+  border: 1px solid var(--edge); background: var(--paper); border-radius: 2px;
+  padding: 7px 9px; font: 14px/1.4 var(--font-sans); outline: none;
 }
 .orb-composer textarea:focus { border-color: var(--accent); }
-.mic-btn {
-  width: 36px; height: 36px; padding: 0; border-radius: 12px; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--paper); color: var(--mid); font-size: 15px;
-}
-.mic-btn.recording { background: var(--accent); border-color: var(--accent); color: #fffaf4; }
-.send-btn { height: 36px; padding: 0 13px; border-radius: 12px; flex: none; font-size: 13px; font-weight: 600; }
+.mic-btn { padding: 6px 9px; font: 12px/1 var(--font-mono); color: var(--soft); }
+.mic-btn.recording { background: var(--err); border-color: var(--err); color: #fdfaf5; }
+.send-btn { padding: 7px 12px; font: 500 12.5px/1 var(--font-sans); }
 
 @media (max-width: 640px) {
-  header.topbar { padding: 0 12px; }
+  header.topbar { padding: 0 14px; }
+  .top-right { gap: 10px; }
   .course-trigger span { display: none; }
-  main.stream-shell { padding: 24px 14px 130px; }
+  main.stream-shell { padding: 28px 16px 130px; }
   .empty-canvas h1 { font-size: 27px; }
-  .block-concept h2 { font-size: 22px; }
-  #orb-anchor { right: 14px; bottom: 14px; }
-  #orb-card { width: calc(100vw - 24px); max-height: calc(100vh - 76px); }
+  .block-concept h2 { font-size: 23px; }
+  #orb-anchor { right: 12px; bottom: 12px; }
+  #orb-card { width: calc(100vw - 24px); max-height: calc(100vh - 74px); }
 }
 </style>
 </head>
 <body>
 <header class="topbar">
   <div class="top-left">
-    <i class="brand-dot"></i>
-    <button class="course-trigger" id="library-btn" title="Switch course, pick a lab, or open Roadmap">
-      <b id="top-course-code">Learn</b>
+    <button class="course-trigger" id="library-btn" title="Open Index (Courses, Syllabus, Cards, Roadmap)">
+      <b id="top-course-code">LEARN</b>
       <span id="top-course-title"></span>
       <i class="chev">▾</i>
     </button>
   </div>
   <div class="top-right">
-    <button class="top-pill" id="cards-btn" title="FSRS-6 Active Recall Deck">
-      Cards <span class="due-dot" id="due-badge" hidden>0</span>
+    <button class="top-nav-btn" id="cards-btn" title="Active Recall Deck">
+      Cards <span class="count" id="due-badge" hidden>0</span>
     </button>
-    <button class="icon-btn" id="clear-stream-btn" title="Start a fresh chapter (clear current scroll)">↺</button>
-    <button class="top-pill" id="presence-btn" title="Co-pilot automatically grows your stream; On-call waits for you">
-      <i class="presence-dot"></i><span id="presence-label">Co-pilot</span>
+    <button class="top-nav-btn" id="clear-stream-btn" title="Start a fresh page">Clear</button>
+    <button class="top-nav-btn" id="presence-btn" title="Auto appends next blocks automatically; Manual waits for you">
+      <i class="status-mark"></i><span id="presence-label">Auto</span>
     </button>
-    <button class="icon-btn" id="theme-btn" title="Toggle warm light / obsidian dark">◐</button>
+    <button class="top-nav-btn" id="theme-btn" title="Switch Sandstone / Basalt">Basalt</button>
   </div>
 </header>
 
 <main class="stream-shell">
   <div id="stream-root"></div>
   <div class="stream-authoring" id="stream-authoring" hidden>
-    <i class="author-pulse"></i>
-    <span id="stream-authoring-text">Neon is crafting the next block…</span>
+    <i class="author-dot"></i>
+    <span id="stream-authoring-text">Writing next section…</span>
   </div>
   <div class="stream-foot" id="stream-foot" hidden>
-    <div class="flow-chips">
-      <button class="accent" id="chip-next">Next step →</button>
-      <button id="chip-visual">✦ Build visual</button>
-      <button id="chip-code">⌘ Code drill</button>
-      <button id="chip-quiz">? Quiz me</button>
+    <div class="flow-links">
+      <button class="primary" id="chip-next">Continue</button>
+      <button id="chip-visual">Add figure</button>
+      <button id="chip-code">Add code exercise</button>
+      <button id="chip-quiz">Add question</button>
     </div>
     <div class="foot-steer">
-      <input id="foot-input" type="text" placeholder="Steer what Neon builds next… (or press Alt+Space to talk)" />
-      <button class="mic-btn" id="foot-mic" title="Hold to speak" style="width:32px;height:32px;border-radius:10px">🎙</button>
-      <button class="primary" id="foot-send" style="padding:5px 12px;border-radius:10px;font-size:13px">Build</button>
+      <input id="foot-input" type="text" placeholder="Ask a question or steer the next section…" />
+      <button class="mic-btn" id="foot-mic" title="Hold to dictate (Alt+Space)">Mic</button>
+      <button class="link-btn" id="foot-send" style="color:var(--accent);font-weight:600">Enter</button>
     </div>
   </div>
 </main>
 
-<!-- Slide-Over Library Drawer -->
+<!-- Slide-Over Index Drawer -->
 <div id="drawer-backdrop">
   <div class="drawer-panel">
     <div class="drawer-head">
@@ -736,9 +706,9 @@ textarea.code-ed {
         <button id="dtab-courses" class="on">Courses</button>
         <button id="dtab-labs">Syllabus</button>
         <button id="dtab-cards">Cards</button>
-        <button id="dtab-roadmap">Roadmap</button>
+        <button id="dtab-roadmap">Progress</button>
       </div>
-      <button class="icon-btn" id="drawer-close" title="Close">✕</button>
+      <button class="link-btn" id="drawer-close">Close</button>
     </div>
     <div class="drawer-body" id="drawer-body"></div>
   </div>
@@ -747,56 +717,52 @@ textarea.code-ed {
 <!-- Predict-Before-Run Gate Modal -->
 <div id="gate-backdrop">
   <div class="gate-card">
-    <span class="code-pill gate">Predict Before Running</span>
+    <div class="code-tag gate">Prediction Check</div>
     <h3 id="gate-question"></h3>
-    <div id="gate-hint" style="font-size:13px;color:var(--mid)"></div>
-    <textarea id="gate-input" placeholder="Commit to your prediction first…"></textarea>
+    <div id="gate-hint" style="font:13.5px/1.45 var(--font-sans);color:var(--soft)"></div>
+    <textarea id="gate-input" placeholder="Write your prediction before running…"></textarea>
     <div style="display:flex;gap:8px;justify-content:flex-end">
-      <button id="gate-skip">Skip &amp; Run</button>
+      <button id="gate-skip">Skip</button>
       <button class="accent" id="gate-submit">Predict &amp; Run</button>
     </div>
   </div>
 </div>
 
-<!-- Highlight-to-Ask Pill -->
-<button id="ask-selection-pill">Ask Neon ✦</button>
+<button id="ask-selection-pill">Ask Tutor</button>
 
-<!-- Floating Morphing Socratic Orb -->
+<!-- Minimal Flat Paper/Ink Tutor Tab -->
 <div id="orb-layer">
   <div id="orb-anchor">
     <div id="orb-card" hidden>
       <div class="orb-head">
         <div class="orb-head-left">
-          <i class="brand-dot"></i>
-          <span>Neon Tutor</span>
+          <i class="status-mark" style="background:var(--accent)"></i>
+          <span>Tutor</span>
         </div>
         <div class="orb-head-right">
-          <select id="engine-select" title="Switch Google AI Ultra engine"></select>
-          <button id="orb-reset" title="Fresh Tutor thread">↺</button>
-          <button id="orb-close" title="Minimize (Esc)">✕</button>
+          <select id="engine-select" title="Model"></select>
+          <button class="link-btn" id="orb-reset" title="Reset thread">Reset</button>
+          <button class="link-btn" id="orb-close" title="Close (Esc)">Close</button>
         </div>
       </div>
-      <div class="orb-status" id="orb-status" hidden>
-        <i class="author-pulse" style="width:7px;height:7px"></i>
-        <span id="orb-status-text">Thinking…</span>
-      </div>
+      <div class="orb-status" id="orb-status" hidden><span id="orb-status-text">Thinking…</span></div>
       <div class="orb-body" id="orb-body"></div>
       <div class="orb-composer">
-        <button class="mic-btn" id="orb-mic" title="Hold to speak (or Alt+Space)">🎙</button>
-        <textarea id="orb-input" rows="1" placeholder="Ask or steer the stream…"></textarea>
+        <button class="mic-btn" id="orb-mic" title="Hold to dictate (Alt+Space)">Mic</button>
+        <textarea id="orb-input" rows="1" placeholder="Ask or steer the page…"></textarea>
         <button class="primary send-btn" id="orb-send">Send</button>
       </div>
     </div>
 
     <div class="orb-whisper" id="orb-whisper" hidden>
-      <div class="w-label">Neon</div>
+      <div class="w-label">Tutor note</div>
       <div id="orb-whisper-text"></div>
     </div>
 
-    <button class="orb-sphere" id="orb-sphere" title="Open Neon Tutor (⌘K) · Drag to move · Alt+Space for voice">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-        <path d="M12 3.2L14.3 9.7L20.8 12L14.3 14.3L12 20.8L9.7 14.3L3.2 12L9.7 9.7L12 3.2Z" fill="currentColor" opacity="0.96"/>
-      </svg>
+    <button class="tutor-tab" id="orb-sphere" title="Open Tutor (⌘K) · Drag to move · Alt+Space to speak">
+      <i class="dot"></i>
+      <span>Tutor</span>
+      <span class="kbd">⌘K</span>
     </button>
   </div>
 </div>
@@ -859,7 +825,6 @@ function renderMd(md) {
   }).join("").replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
 }
 
-// --- App State ---
 let ws = null;
 let tutor = { connected: false, voice_available: false, engine: "agy-neon", engines: [], orb_state: "idle", status_text: "", whisper: "", busy: false, messages: [] };
 let orbOpen = false;
@@ -870,28 +835,30 @@ let drawerTab = "courses";
 let pendingSelectionPrompt = "";
 let prevBlockCount = 0;
 
-// Per-block ephemeral UI state (active file tab, local code drafts, stdin visibility)
-const blockUi = {}; // blockId -> { activeFile, drafts: {}, showStdin: false, stdin: "", timers: {} }
-const renderedBlockKeys = new Map(); // blockId -> render signature
-
-// Drawer FSRS-6 state
+const blockUi = {};
+const renderedBlockKeys = new Map();
 let drawerCards = [];
 let drawerCardIdx = 0;
 let drawerCardFlipped = false;
 
-// --- Theme ---
-const savedTheme = localStorage.getItem("learn.theme") || "light";
-document.documentElement.dataset.theme = savedTheme;
-$("#theme-btn").onclick = () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem("learn.theme", next);
+// --- Sandstone / Basalt Theme ---
+function applyTheme(t) {
+  const theme = t === "basalt" || t === "dark" ? "basalt" : "sandstone";
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("learn.theme", theme);
+  $("#theme-btn").textContent = theme === "basalt" ? "Sandstone" : "Basalt";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = theme === "basalt" ? "#171613" : "#f5ede3";
   syncAllInlineThemes();
+}
+applyTheme(localStorage.getItem("learn.theme") || "sandstone");
+$("#theme-btn").onclick = () => {
+  applyTheme(document.documentElement.dataset.theme === "basalt" ? "sandstone" : "basalt");
 };
 
 function currentThemeVarsCss() {
   const cs = getComputedStyle(document.documentElement);
-  const keys = ["--paper","--lift","--surface","--ink","--mid","--soft","--edge","--edge-strong","--accent","--accent-soft","--sage","--sage-soft","--amber","--amber-soft","--font-serif","--font-sans","--font-mono"];
+  const keys = ["--paper","--lift","--surface","--surface-alt","--ink","--mid","--soft","--edge","--edge-strong","--accent","--accent-soft","--sage","--sage-soft","--amber","--amber-soft","--err","--err-soft","--code-bg","--code-ink","--font-serif","--font-sans","--font-mono"];
   return ":root{" + keys.map((k) => `${k}:${cs.getPropertyValue(k).trim()};`).join("") + "}";
 }
 
@@ -902,18 +869,16 @@ function buildInlineStageSrcdoc(block) {
   const bridge = `<style id="__learn_tokens">${currentThemeVarsCss()}</style>
 <style>
   * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge-strong) transparent; }
-  html, body { margin: 0; background: var(--lift); color: var(--ink); font: 14.5px/1.55 var(--font-sans); overflow: hidden; }
-  body { padding: 18px 20px 22px; }
-  button { font: inherit; border: 1px solid var(--edge-strong); background: var(--paper); color: var(--ink); border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+  html, body { margin: 0; background: var(--lift); color: var(--ink); font: 15px/1.55 var(--font-sans); overflow: hidden; }
+  body { padding: 16px 18px 18px; }
+  button { font: 13px/1.2 var(--font-sans); border: 1px solid var(--edge); background: var(--paper); color: var(--ink); border-radius: 2px; padding: 6px 10px; cursor: pointer; }
   button:hover { border-color: var(--accent); }
-  button.primary { background: var(--ink); color: var(--lift); border-color: var(--ink); }
-  button.accent { background: var(--accent); color: #fffaf4; border-color: var(--accent); }
   code, pre { font-family: var(--font-mono); }
 </style>
 <script>
   const __BID = ${bid};
   function __reportHeight() {
-    const h = Math.max(120, Math.ceil(document.body.scrollHeight));
+    const h = Math.max(110, Math.ceil(document.body.scrollHeight));
     parent.postMessage({ __learn: "resize", id: __BID, height: h }, "*");
   }
   window.learn = {
@@ -956,7 +921,7 @@ window.addEventListener("message", async (ev) => {
   if (!d || !d.__learn) return;
   if (d.__learn === "resize" && d.id && d.height) {
     const f = document.querySelector(`iframe.inline-stage[data-block-id="${CSS.escape(d.id)}"]`);
-    if (f) f.style.height = Math.min(1100, Math.max(120, Number(d.height) + 4)) + "px";
+    if (f) f.style.height = Math.min(1100, Math.max(110, Number(d.height) + 4)) + "px";
   } else if (d.__learn === "emit") {
     try {
       await api("/api/stage/event", {
@@ -974,18 +939,18 @@ window.addEventListener("message", async (ev) => {
   }
 });
 
-// --- Top Bar & Rendering ---
+// --- Running Header ---
 function renderTopBar() {
   if (!ws) return;
   const c = ws.active_course;
-  $("#top-course-code").textContent = c ? c.code : "Learn";
-  $("#top-course-title").textContent = c ? `· ${c.title}` : "";
+  $("#top-course-code").textContent = c ? c.code : "LEARN";
+  $("#top-course-title").textContent = c ? c.title : "";
   const due = ws.all_due_count || ws.review_summary?.due_now || 0;
-  $("#due-badge").textContent = String(due);
+  $("#due-badge").textContent = `(${due})`;
   $("#due-badge").hidden = due <= 0;
   const isOnCall = ws.presence === "oncall";
   $("#presence-btn").classList.toggle("oncall", isOnCall);
-  $("#presence-label").textContent = isOnCall ? "On-call" : "Co-pilot";
+  $("#presence-label").textContent = isOnCall ? "Manual" : "Auto";
 }
 
 $("#presence-btn").onclick = async () => {
@@ -1002,7 +967,7 @@ $("#clear-stream-btn").onclick = async () => {
   await refreshWorkspace();
 };
 
-// --- Infinite Living Stream Renderer ---
+// --- Infinite Paper Stream ---
 function renderStream() {
   if (!ws) return;
   renderTopBar();
@@ -1036,28 +1001,28 @@ function renderStream() {
 
   const appended = blocks.length > prevBlockCount && prevBlockCount > 0;
   let lastNewEl = null;
+  let figNum = 0, exNum = 0, listNum = 0;
 
   for (const b of blocks) {
-    // Don't blow away an interactive iframe or active code textarea while the user is typing inside it!
+    if (b.kind === "interactive") figNum++;
+    if (b.kind === "question") exNum++;
+    if (b.kind === "code") listNum++;
+    const counts = { figNum, exNum, listNum };
+
     const key = b.kind === "code"
       ? `${b.id}:${b.updated_at}:${JSON.stringify(b.payload?.annotations || [])}:${b.response?.latest_run?.created_at || ""}:${b.status}`
-      : `${b.id}:${b.updated_at}:${b.status}`;
+      : `${b.id}:${b.updated_at}:${b.status}:${figNum}:${exNum}`;
     const existing = list.querySelector(`[data-block-id="${CSS.escape(b.id)}"]`);
     if (existing && renderedBlockKeys.get(b.id) === key) continue;
-    // If user is actively typing in this code block's textarea, only update outputs/annotations instead of remounting
     if (existing && b.kind === "code" && existing.contains(document.activeElement)) {
       patchCodeBlockMeta(existing, b);
       renderedBlockKeys.set(b.id, key);
       continue;
     }
-    const node = buildBlockElement(b);
+    const node = buildBlockElement(b, counts);
     node.dataset.blockId = b.id;
-    if (existing) {
-      existing.replaceWith(node);
-    } else {
-      list.append(node);
-      lastNewEl = node;
-    }
+    if (existing) existing.replaceWith(node);
+    else { list.append(node); lastNewEl = node; }
     renderedBlockKeys.set(b.id, key);
   }
 
@@ -1072,63 +1037,59 @@ function renderEmptyCanvas(root) {
   const nextItem = (ws.items || []).find((i) => !i.passed) || (ws.items || [])[0];
   const inp = el("input", {
     type: "text",
-    placeholder: "What do you want to learn or practice right now?",
+    placeholder: "Enter a topic, concept, or question to begin…",
     onkeydown: (ev) => {
-      if (ev.key === "Enter" && inp.value.trim()) startSession(inp.value.trim());
+      if (ev.key === "Enter" && inp.value.trim()) sendTutorMessage(inp.value.trim());
     },
   });
   const starters = [];
   if (nextItem) {
     starters.push(el("button", {
-      textContent: `Continue ${nextItem.short_label || nextItem.title}`,
+      textContent: `Continue ${nextItem.title}`,
       onclick: async () => {
         await api(`/api/blocks/from-item/${encodeURIComponent(nextItem.slug)}`, { method: "POST" });
         await refreshWorkspace();
-        sendTutorMessage(`I just dropped ${nextItem.title} into my stream. Inspect it with learn_state and append one concise Socratic warm-up question or tiny visual right below (or pin a helpful line hint).`);
+        sendTutorMessage(`I added ${nextItem.title} to my page. Inspect it with learn_state and append one concise Socratic question or figure below if helpful.`);
       },
     }));
   }
   starters.push(
     el("button", {
-      textContent: "✦ Build an interactive visual lesson",
-      onclick: () => startSession(`Start a fresh interactive visual lesson for ${c ? c.code + " (" + c.title + ")" : "my current topic"}. Append a crisp concept block, an interactive visual block, and one Socratic check below it.`),
+      textContent: "Begin a visual lesson",
+      onclick: () => sendTutorMessage(`Start a clean paper-textbook lesson for ${c ? c.code + " (" + c.title + ")" : "my active topic"}. Append a short concept section, an interactive figure, and one exercise below.`),
     }),
     el("button", {
-      textContent: "⌘ Give me a quick coding drill",
-      onclick: () => startSession(`Give me a focused, runnable coding drill for ${c ? c.code : "Java"} directly in my stream via learn_append_block (kind='code'), plus one prediction question.`),
+      textContent: "New coding exercise",
+      onclick: () => sendTutorMessage(`Append a focused runnable coding exercise for ${c ? c.code : "Java"} via learn_append_block (kind='code'), plus one quick prediction question.`),
     }),
     el("button", {
-      textContent: "? Diagnose what I'm rusty on",
-      onclick: () => startSession(`Check my skills and misconceptions via learn_state, then start a fast Socratic diagnostic stream with one sharp question block.`),
+      textContent: "Diagnostic check",
+      onclick: () => sendTutorMessage(`Check my skills via learn_state and append one sharp Socratic exercise to test where I am rusty.`),
     }),
   );
 
   root.replaceChildren(el("div", { className: "empty-canvas" },
-    el("div", { className: "empty-eyebrow", textContent: ws.active_track?.title || "Living Socratic Studio" }),
-    el("h1", { textContent: c ? `${c.code} — ${c.title}` : "What shall we build your lesson around?" }),
-    el("p", { textContent: "Ask a question, pick a topic, or continue your next lab. Neon builds each concept, visual, quiz, and code terminal right below as you go — showing only what you need next." }),
+    el("div", { className: "empty-eyebrow", textContent: ws.active_track?.title || "Study Notebook" }),
+    el("h1", { textContent: c ? `${c.code} — ${c.title}` : "New Chapter" }),
+    el("p", { textContent: "Type a topic or continue your syllabus. Each explanation, figure, exercise, and runnable code listing will unfold below as you work." }),
     el("div", { className: "start-box" },
       inp,
-      el("button", { className: "accent", textContent: "Start →", onclick: () => { if (inp.value.trim()) startSession(inp.value.trim()); } })),
-    el("div", { className: "starter-pills" }, ...starters)));
+      el("button", { className: "link-btn", style: "color:var(--accent);font-weight:600", textContent: "Begin", onclick: () => { if (inp.value.trim()) sendTutorMessage(inp.value.trim()); } })),
+    el("div", { className: "starter-links" }, ...starters)));
 }
 
-function startSession(prompt) {
-  sendTutorMessage(prompt);
-}
-
-function buildBlockElement(b) {
+function buildBlockElement(b, counts) {
   switch (b.kind) {
     case "divider":
-      return el("div", { className: "block block-divider", textContent: b.title || "Next Section" });
+      return el("div", { className: "block block-divider", textContent: b.title || "Section" });
     case "concept":
       return buildConceptBlock(b);
     case "interactive":
-      return buildInteractiveBlock(b);
+      return buildInteractiveBlock(b, counts.figNum);
     case "question":
-      return buildQuestionBlock(b);
+      return buildQuestionBlock(b, counts.exNum);
     case "code":
-      return buildCodeBlock(b);
+      return buildCodeBlock(b, counts.listNum);
     case "card":
       return buildCardBlock(b);
     default:
@@ -1144,55 +1105,59 @@ function buildConceptBlock(b) {
     el("div", { className: "prose", innerHTML: renderMd(b.body_md) }));
 }
 
-function buildInteractiveBlock(b) {
+function buildInteractiveBlock(b, figNum) {
   const iframe = el("iframe", {
     className: "inline-stage",
     sandbox: "allow-scripts",
     "data-block-id": b.id,
     srcdoc: buildInlineStageSrcdoc(b),
   });
-  return el("section", { className: "block block-interactive" },
-    b.title ? el("div", { className: "b-head" },
-      el("span", { className: "b-head-title" }, el("span", { style: "color:var(--accent)", textContent: "✦" }), b.title),
-      el("button", { className: "ghost", style: "font-size:12px;padding:3px 9px", textContent: "Ask about this", onclick: () => { openOrb(); $("#orb-input").focus(); } })) : null,
+  return el("figure", { className: "block block-interactive", style: "margin:0" },
+    el("div", { className: "fig-head" },
+      el("div", {},
+        el("span", { className: "fig-label", textContent: `Fig. ${figNum}` }),
+        el("span", { className: "fig-title", textContent: b.title || "Interactive Diagram" })),
+      el("button", { className: "link-btn", textContent: "Ask", onclick: () => { openOrb(); $("#orb-input").focus(); } })),
     iframe);
 }
 
-function buildQuestionBlock(b) {
+function buildQuestionBlock(b, exNum) {
   const p = b.payload || {};
   const ans = b.response?.answer;
   const answered = ans !== undefined && ans !== null && ans !== "";
   const isChoice = p.mode === "choice" || (Array.isArray(p.choices) && p.choices.length > 0);
+  const letters = ["a", "b", "c", "d", "e", "f"];
 
   const card = el("section", { className: "block block-question" + (answered ? " done" : "") },
-    el("div", { className: "q-tag" },
-      el("span", { textContent: answered ? "✓ Answered" : "✦ Socratic Check" }),
-      p.hint ? el("span", { style: "font-weight:400;text-transform:none;letter-spacing:0;color:var(--soft)", textContent: p.hint }) : null),
+    el("div", { className: "q-meta" },
+      el("span", { textContent: answered ? `Exercise ${exNum} · Answered` : `Exercise ${exNum}` }),
+      p.hint ? el("span", { className: "hint", textContent: p.hint }) : null),
     b.title ? el("h3", { textContent: b.title }) : null,
     b.body_md ? el("div", { className: "prose", innerHTML: renderMd(b.body_md) }) : null);
 
   if (isChoice) {
     const choicesBox = el("div", { className: "q-choices" });
-    for (const ch of (p.choices || [])) {
+    (p.choices || []).forEach((ch, idx) => {
       const chId = ch.id ?? ch.label;
       const picked = answered && (ans === chId || ans?.id === chId);
       const cls = "q-choice" + (picked ? (" picked" + (ch.correct === true ? " correct" : ch.correct === false ? " wrong" : "")) : "");
       choicesBox.append(el("button", {
         className: cls,
         disabled: answered,
-        innerHTML: renderMd(ch.label || String(chId)),
         onclick: async () => {
           await api(`/api/blocks/${encodeURIComponent(b.id)}/answer`, {
             body: { answer: { id: chId, label: ch.label, correct: ch.correct ?? null }, notify: true },
           });
           await refreshWorkspace();
         },
-      }));
-    }
+      },
+        el("span", { className: "opt-letter", textContent: `(${letters[idx] || idx + 1})` }),
+        el("span", { innerHTML: renderMd(ch.label || String(chId)).replace(/^<p>|<\/p>$/g, "") })));
+    });
     card.append(choicesBox);
   } else if (!answered) {
     const ta = el("textarea", {
-      placeholder: p.placeholder || "Commit to your reasoning… (Enter to submit)",
+      placeholder: p.placeholder || "Write your reasoning…",
       onkeydown: async (ev) => {
         if (ev.key === "Enter" && !ev.shiftKey && ta.value.trim()) {
           ev.preventDefault();
@@ -1203,7 +1168,7 @@ function buildQuestionBlock(b) {
     const submitBtn = el("button", {
       className: "accent",
       style: "height:44px;padding:0 16px;flex:none",
-      textContent: "Check →",
+      textContent: "Submit",
       onclick: async () => {
         const val = ta.value.trim();
         if (!val) return;
@@ -1217,7 +1182,7 @@ function buildQuestionBlock(b) {
     card.append(el("div", { className: "q-text-row" }, ta, submitBtn));
   } else {
     const shown = typeof ans === "string" ? ans : (ans.label || JSON.stringify(ans));
-    card.append(el("div", { className: "q-answered-pill" }, el("b", { textContent: "Your answer: " }), shown));
+    card.append(el("div", { className: "q-answered" }, el("b", { textContent: "Answer: " }), shown));
   }
   return card;
 }
@@ -1237,7 +1202,7 @@ function getBlockUi(b) {
   return blockUi[b.id];
 }
 
-function buildCodeBlock(b) {
+function buildCodeBlock(b, listNum) {
   const ui = getBlockUi(b);
   const files = b.payload?.files || [];
   if (!files.some((f) => f.name === ui.activeFile) && files.length) {
@@ -1255,12 +1220,12 @@ function buildCodeBlock(b) {
   const langLabel = b.payload?.language === "python" ? "Python" : b.payload?.language === "bash" ? "Bash" : "Java 21";
   const intro = (b.title || b.body_md) ? el("div", { className: "code-intro" },
     el("div", { className: "code-intro-top" },
-      el("h3", { textContent: b.title || "Code Sandbox" }),
-      el("div", { style: "display:flex;gap:6px;align-items:center" },
-        el("span", { className: "code-pill", textContent: langLabel }),
-        passed ? el("span", { className: "code-pill ok", textContent: "✓ Passed" }) : null,
-        gate && gate.question ? el("span", { className: "code-pill gate", textContent: "⚡ Predict gate" }) : null)),
-    b.body_md ? el("div", { className: "prose", style: "font-size:14px;color:var(--mid)", innerHTML: renderMd(b.body_md) }) : null) : null;
+      el("h3", { textContent: b.title || `Listing ${listNum}` }),
+      el("div", { style: "display:flex;gap:10px;align-items:baseline" },
+        passed ? el("span", { className: "code-tag ok", textContent: "Passed" }) : null,
+        gate && gate.question ? el("span", { className: "code-tag gate", textContent: "Predict gate" }) : null,
+        el("span", { className: "code-tag", textContent: langLabel }))),
+    b.body_md ? el("div", { className: "prose", style: "font-size:15.5px;color:var(--mid)", innerHTML: renderMd(b.body_md) }) : null) : null;
 
   const gutter = el("div", { className: "code-gutter" });
   const renderGutter = (txt) => {
@@ -1279,7 +1244,7 @@ function buildCodeBlock(b) {
   ed.value = code;
   const autoHeight = () => {
     const lines = Math.max(7, ed.value.split("\n").length + 1);
-    ed.style.height = (lines * 21.06 + 28) + "px";
+    ed.style.height = (lines * 21.06 + 26) + "px";
   };
   renderGutter(code);
   autoHeight();
@@ -1321,7 +1286,7 @@ function buildCodeBlock(b) {
   const tabs = el("div", { className: "code-tabs" }, ...files.map((f) =>
     el("button", {
       className: "code-tab" + (f.name === curFile.name ? " on" : ""),
-      textContent: f.name + (f.editable ? "" : " (ro)"),
+      textContent: f.name + (f.editable ? "" : " (read-only)"),
       onclick: () => {
         ui.activeFile = f.name;
         renderedBlockKeys.delete(b.id);
@@ -1331,7 +1296,7 @@ function buildCodeBlock(b) {
 
   const stdinBox = el("div", { className: "code-stdin", hidden: !ui.showStdin });
   const stdinTa = el("textarea", {
-    placeholder: "Custom program stdin…",
+    placeholder: "Program stdin…",
     oninput: (ev) => { ui.stdin = ev.target.value; },
   });
   stdinTa.value = ui.stdin;
@@ -1339,17 +1304,19 @@ function buildCodeBlock(b) {
 
   const actions = el("div", { className: "code-actions" },
     el("button", {
-      textContent: ui.showStdin ? "Hide stdin" : "+ Stdin",
+      className: "link-btn",
+      textContent: ui.showStdin ? "Hide stdin" : "Stdin",
       onclick: () => { ui.showStdin = !ui.showStdin; stdinBox.hidden = !ui.showStdin; },
     }),
     el("button", {
       className: "run-btn",
-      textContent: "Run ⌘↵",
+      textContent: "Run",
+      title: "Run tests (Ctrl+Enter)",
       onclick: () => runBlock(b, ui.showStdin && ui.stdin ? "custom" : "test"),
     }));
 
   const annotBox = annots.length ? el("div", { className: "code-annots" }, ...annots.map((a) =>
-    el("div", { className: `annot-chip ${a.tone || "socratic"}` },
+    el("div", { className: `annot-row ${a.tone || "socratic"}` },
       el("span", { className: "annot-ln", textContent: `L${a.line}` }),
       el("span", { textContent: a.text })))) : null;
 
@@ -1376,15 +1343,15 @@ function patchCodeBlockMeta(node, b) {
 function fillCodeOutput(box, run) {
   const kids = [
     el("div", { className: "out-head " + (run.ok ? "ok" : "fail") },
-      el("span", { textContent: (run.ok ? "✓ " : "✕ ") + (run.summary || (run.ok ? "Passed" : "Failed")) }),
-      el("span", { style: "color:var(--code-muted);font-weight:400", textContent: `${run.duration_ms || 0}ms` })),
+      el("span", { textContent: (run.ok ? "PASS · " : "FAIL · ") + (run.summary || (run.ok ? "All checks passed" : "Failed")) }),
+      el("span", { style: "color:var(--soft);font-weight:400", textContent: `${run.duration_ms || 0} ms` })),
   ];
   const out = run.output || {};
   if (out.compile_error) kids.push(el("pre", { className: "out-pre", textContent: out.compile_error }));
   if (Array.isArray(out.cases) && out.cases.length) {
     for (const c of out.cases) {
       kids.push(el("div", { className: "t-case " + (c.ok ? "ok" : "fail") },
-        el("div", { style: "font-weight:600;margin-bottom:3px", textContent: `${c.ok ? "✓" : "✕"} ${c.name}` }),
+        el("div", { style: "font-weight:600;margin-bottom:3px", textContent: `${c.ok ? "PASS" : "FAIL"} — ${c.name}` }),
         !c.ok ? el("pre", { className: "out-pre", textContent: `Expected:\n${c.expected}\n\nActual:\n${c.actual}${c.stderr ? "\n\nStderr:\n" + c.stderr : ""}` }) : null));
     }
   } else if (out.stdout || out.stderr) {
@@ -1425,7 +1392,7 @@ async function executeBlockRun(b, mode) {
   } catch (e) {
     showWhisper(`Run error: ${e.message}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Run ⌘↵"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Run"; }
   }
 }
 
@@ -1456,13 +1423,13 @@ function buildCardBlock(b) {
   if (!card) return buildConceptBlock(b);
   const done = b.status === "done";
   const wrap = el("section", { className: "block block-card" },
-    el("div", { className: "q-tag" },
-      el("span", { textContent: done ? "✓ Reviewed" : `✦ Active Recall · ${card.skill || card.course_code}` }),
-      el("span", { style: "color:var(--soft);font-weight:400", textContent: card.card_kind || "recall" })),
+    el("div", { className: "q-meta" },
+      el("span", { textContent: done ? "Recall · Logged" : `Recall · ${card.skill || card.course_code}` }),
+      el("span", { className: "hint", textContent: card.card_kind || "recall" })),
     el("div", { className: "prose", innerHTML: renderMd(card.front_md) }));
 
   if (done) {
-    wrap.append(el("div", { className: "q-answered-pill", textContent: "Logged to FSRS-6 spaced repetition." }));
+    wrap.append(el("div", { className: "q-answered", textContent: "Review recorded in spaced repetition schedule." }));
     return wrap;
   }
   const backBox = el("div", { hidden: true, style: "margin-top:14px;padding-top:14px;border-top:1px solid var(--edge)" },
@@ -1478,18 +1445,18 @@ function buildCardBlock(b) {
     }, opt.label, el("small", { textContent: card.previews?.[idx]?.interval_label || "" })))));
 
   const revealBtn = el("button", {
-    className: "primary", style: "margin-top:14px", textContent: "Reveal answer",
+    className: "primary", style: "margin-top:14px", textContent: "Show answer",
     onclick: () => { revealBtn.hidden = true; backBox.hidden = false; },
   });
   wrap.append(revealBtn, backBox);
   return wrap;
 }
 
-// --- Footer Steering Bar ---
-$("#chip-next").onclick = () => sendTutorMessage("Build the logical next block in my stream (concept, interactive visual, question, or coding drill) based on where I am right now.");
-$("#chip-visual").onclick = () => sendTutorMessage("Append an interactive visual block (`kind: 'interactive'`) right below that makes this concept click intuitively.");
-$("#chip-code").onclick = () => sendTutorMessage("Append a focused, runnable coding drill (`kind: 'code'`) right below to test my mastery.");
-$("#chip-quiz").onclick = () => sendTutorMessage("Append one razor-sharp Socratic check (`kind: 'question'`) right below to test whether I truly understand this.");
+// --- Footer Steering ---
+$("#chip-next").onclick = () => sendTutorMessage("Append the logical next section in my page (concept, figure, exercise, or code listing) based on where I am.");
+$("#chip-visual").onclick = () => sendTutorMessage("Append a clean textbook-style interactive figure (`kind: 'interactive'`) right below using the studio CSS tokens.");
+$("#chip-code").onclick = () => sendTutorMessage("Append a focused runnable coding exercise (`kind: 'code'`) right below to test this concept.");
+$("#chip-quiz").onclick = () => sendTutorMessage("Append one sharp Socratic exercise (`kind: 'question'`) right below.");
 
 $("#foot-send").onclick = () => {
   const t = $("#foot-input").value.trim();
@@ -1504,7 +1471,7 @@ $("#foot-input").addEventListener("keydown", (ev) => {
   }
 });
 
-// --- Slide-Over Library Drawer ---
+// --- Slide-Over Index Drawer ---
 function openDrawer(tab = "courses") {
   drawerTab = tab;
   $("#drawer-backdrop").classList.add("open");
@@ -1532,10 +1499,8 @@ async function renderDrawer() {
         className: "d-row" + (on ? " active" : ""),
         onclick: async () => {
           await api("/api/focus", { body: { track: tr.slug } });
-          renderedBlockKeys.clear();
-          prevBlockCount = 0;
-          await refreshWorkspace();
-          renderDrawer();
+          renderedBlockKeys.clear(); prevBlockCount = 0;
+          await refreshWorkspace(); renderDrawer();
         },
       }, el("b", { textContent: tr.title }), el("span", { className: "meta", textContent: `${tr.base_done}/${tr.progress_total} ${tr.progress_unit}` })));
     }
@@ -1546,59 +1511,53 @@ async function renderDrawer() {
         className: "d-row" + (on ? " active" : ""),
         onclick: async () => {
           await api("/api/focus", { body: { course: c.code } });
-          renderedBlockKeys.clear();
-          prevBlockCount = 0;
-          closeDrawer();
-          await refreshWorkspace();
+          renderedBlockKeys.clear(); prevBlockCount = 0;
+          closeDrawer(); await refreshWorkspace();
         },
       }, el("span", {}, el("b", { textContent: c.code + " " }), c.title), el("span", { className: "meta", textContent: c.status })));
     }
     body.replaceChildren(...nodes);
   } else if (drawerTab === "labs") {
     const items = ws.items || [];
-    const nodes = [
-      el("div", { className: "d-section", textContent: `${ws.active_course?.code || ""} Syllabus — click to drop into stream` }),
-    ];
+    const nodes = [el("div", { className: "d-section", textContent: `${ws.active_course?.code || ""} Syllabus` })];
     for (const it of items) {
       nodes.push(el("button", {
         className: "d-row",
         onclick: async () => {
           await api(`/api/blocks/from-item/${encodeURIComponent(it.slug)}`, { method: "POST" });
-          closeDrawer();
-          await refreshWorkspace();
+          closeDrawer(); await refreshWorkspace();
         },
       },
-        el("span", {}, it.passed ? "✓ " : "○ ", el("b", { textContent: it.short_label || it.slug }), ` — ${it.title}`),
-        el("span", { className: "meta", textContent: "+ Stream" })));
+        el("span", {}, it.passed ? "[x] " : "[ ] ", el("b", { textContent: it.short_label || it.slug }), ` — ${it.title}`),
+        el("span", { className: "meta", textContent: "Add" })));
     }
-    if (!items.length) nodes.push(el("p", { style: "color:var(--soft);font-size:13.5px", textContent: "No fixed syllabus items in this course yet — ask Neon to craft lessons directly in the stream." }));
+    if (!items.length) nodes.push(el("p", { style: "color:var(--soft);font:14px/1.5 var(--font-sans)", textContent: "No fixed syllabus items — steer the page directly." }));
     body.replaceChildren(...nodes);
   } else if (drawerTab === "cards") {
-    body.replaceChildren(el("p", { style: "color:var(--soft)", textContent: "Loading FSRS-6 deck…" }));
-    const res = await api(`/api/cards?scope=course&filter=due`);
+    body.replaceChildren(el("p", { style: "color:var(--soft);font:14px/1.5 var(--font-sans)", textContent: "Loading recall deck…" }));
+    let res = await api(`/api/cards?scope=course&filter=due`);
     drawerCards = res.cards || [];
     if (!drawerCards.length) {
       const all = await api(`/api/cards?scope=all&filter=due`);
       drawerCards = all.cards || [];
     }
-    drawerCardIdx = 0;
-    drawerCardFlipped = false;
+    drawerCardIdx = 0; drawerCardFlipped = false;
     renderDrawerCards(body, res.summary);
   } else if (drawerTab === "roadmap") {
     const skills = ws.skills || [];
-    const nodes = [el("div", { className: "d-section", textContent: "Socratic Skill Mastery (0–5)" })];
+    const nodes = [el("div", { className: "d-section", textContent: "Mastery (0–5)" })];
     for (const s of skills) {
-      nodes.push(el("div", { style: "padding:10px 12px;border:1px solid var(--edge);border-radius:10px;margin-bottom:8px;background:var(--paper)" },
-        el("div", { style: "display:flex;justify-content:space-between;font-weight:600;font-size:13.5px" },
-          el("span", { textContent: s.name }), el("span", { style: "color:var(--accent)", textContent: `${s.level}/5` })),
-        s.note ? el("div", { style: "font-size:12.5px;color:var(--mid);margin-top:3px", textContent: s.note }) : null));
+      nodes.push(el("div", { style: "padding:10px 0;border-bottom:1px solid var(--edge)" },
+        el("div", { style: "display:flex;justify-content:space-between;font:500 14px/1.3 var(--font-sans)" },
+          el("span", { textContent: s.name }), el("span", { style: "font-family:var(--font-mono);color:var(--accent)", textContent: `${s.level}/5` })),
+        s.note ? el("div", { style: "font:13px/1.45 var(--font-sans);color:var(--soft);margin-top:3px", textContent: s.note }) : null));
     }
-    if (!skills.length) nodes.push(el("p", { style: "color:var(--soft);font-size:13.5px", textContent: "Skills appear here as Neon tracks your mastery." }));
+    if (!skills.length) nodes.push(el("p", { style: "color:var(--soft);font:14px/1.5 var(--font-sans)", textContent: "Skill ratings appear as you work." }));
     const mis = (ws.misconceptions || []).filter((m) => !m.resolved);
     if (mis.length) {
-      nodes.push(el("div", { className: "d-section", textContent: "Active Misconceptions" }));
+      nodes.push(el("div", { className: "d-section", textContent: "Watch List" }));
       for (const m of mis) {
-        nodes.push(el("div", { style: "padding:8px 10px;border-radius:8px;background:var(--amber-soft);font-size:12.5px;margin-bottom:6px" },
+        nodes.push(el("div", { style: "padding:8px 10px;border-left:2px solid var(--amber);background:var(--surface);font:13px/1.45 var(--font-sans);margin-bottom:6px" },
           el("b", { textContent: m.topic + ": " }), m.note));
       }
     }
@@ -1609,17 +1568,17 @@ async function renderDrawer() {
 function renderDrawerCards(body, summary) {
   if (!drawerCards.length) {
     body.replaceChildren(
-      el("div", { className: "d-section", textContent: "FSRS-6 Active Recall" }),
-      el("p", { style: "color:var(--mid)", textContent: "No cards due right now! Ask Neon to turn any tough concept into a new card." }));
+      el("div", { className: "d-section", textContent: "Spaced Repetition" }),
+      el("p", { style: "color:var(--mid);font:15px/1.5 var(--font-serif)", textContent: "No cards due." }));
     return;
   }
   const c = drawerCards[drawerCardIdx % drawerCards.length];
   const nodes = [
-    el("div", { className: "d-section", textContent: `${c.course_code} · ${c.skill} (${drawerCardIdx + 1}/${drawerCards.length} due)` }),
-    el("div", { style: "padding:16px;border-radius:14px;border:1px solid var(--edge);background:var(--paper)" },
-      el("div", { className: "prose", style: "font-size:14.5px", innerHTML: renderMd(c.front_md) }),
+    el("div", { className: "d-section", textContent: `${c.course_code} · ${c.skill} (${drawerCardIdx + 1}/${drawerCards.length})` }),
+    el("div", { style: "padding:16px;border:1px solid var(--edge);background:var(--lift);border-radius:3px" },
+      el("div", { className: "prose", style: "font-size:15.5px", innerHTML: renderMd(c.front_md) }),
       drawerCardFlipped ? el("div", { style: "margin-top:14px;padding-top:14px;border-top:1px solid var(--edge)" },
-        el("div", { className: "prose", style: "font-size:14px", innerHTML: renderMd(c.back_md) }),
+        el("div", { className: "prose", style: "font-size:15px", innerHTML: renderMd(c.back_md) }),
         el("div", { className: "rate-row" }, ...[
           { r: 1, l: "Again" }, { r: 2, l: "Hard" }, { r: 3, l: "Good" }, { r: 4, l: "Easy" },
         ].map((o, i) => el("button", {
@@ -1631,7 +1590,7 @@ function renderDrawerCards(body, summary) {
             refreshWorkspace();
           },
         }, o.l, el("small", { textContent: c.previews?.[i]?.interval_label || "" })))))
-      : el("button", { className: "primary", style: "margin-top:14px", textContent: "Reveal Answer", onclick: () => { drawerCardFlipped = true; renderDrawerCards(body, summary); } })),
+      : el("button", { className: "primary", style: "margin-top:14px", textContent: "Show answer", onclick: () => { drawerCardFlipped = true; renderDrawerCards(body, summary); } })),
   ];
   body.replaceChildren(...nodes);
 }
@@ -1647,9 +1606,9 @@ document.addEventListener("mouseup", () => {
   try {
     const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
     if (!rect.width && !rect.height) return;
-    pendingSelectionPrompt = `Explain or quiz me on this part I highlighted:\n> ${sel}`;
-    askPill.style.left = Math.min(window.innerWidth - 130, Math.max(12, rect.left + rect.width / 2 - 54)) + "px";
-    askPill.style.top = Math.max(58, rect.top - 36) + "px";
+    pendingSelectionPrompt = `Explain or quiz me on this passage:\n> ${sel}`;
+    askPill.style.left = Math.min(window.innerWidth - 110, Math.max(12, rect.left + rect.width / 2 - 44)) + "px";
+    askPill.style.top = Math.max(54, rect.top - 34) + "px";
     askPill.style.display = "block";
   } catch { askPill.style.display = "none"; }
 });
@@ -1658,7 +1617,7 @@ askPill.onclick = () => {
   if (pendingSelectionPrompt) sendTutorMessage(pendingSelectionPrompt);
 };
 
-// --- Morphing Floating Orb + Dragging ---
+// --- Minimal Flat Tutor Tab + Card ---
 const orbSphere = $("#orb-sphere");
 const orbCard = $("#orb-card");
 const orbAnchor = $("#orb-anchor");
@@ -1673,14 +1632,14 @@ function openOrb() {
   orbCard.hidden = false;
   requestAnimationFrame(() => orbCard.classList.add("open"));
   renderOrbMessages();
-  setTimeout(() => orbInput.focus(), 140);
+  setTimeout(() => orbInput.focus(), 100);
 }
 function closeOrb() {
   orbOpen = false;
   orbCard.classList.remove("open");
   setTimeout(() => {
     if (!orbOpen) { orbCard.hidden = true; orbSphere.hidden = false; }
-  }, 220);
+  }, 160);
 }
 function showWhisper(text) {
   if (!text || orbOpen) return;
@@ -1703,8 +1662,8 @@ orbSphere.addEventListener("pointermove", (ev) => {
   if (!dragState.moved && Math.hypot(dx, dy) < 6) return;
   dragState.moved = true;
   orbSphere.classList.add("dragging");
-  const r = Math.max(10, Math.min(window.innerWidth - 72, window.innerWidth - (dragState.rect.right + dx)));
-  const b = Math.max(10, Math.min(window.innerHeight - 72, window.innerHeight - (dragState.rect.bottom + dy)));
+  const r = Math.max(10, Math.min(window.innerWidth - 110, window.innerWidth - (dragState.rect.right + dx)));
+  const b = Math.max(10, Math.min(window.innerHeight - 50, window.innerHeight - (dragState.rect.bottom + dy)));
   orbAnchor.style.right = r + "px";
   orbAnchor.style.bottom = b + "px";
 });
@@ -1723,7 +1682,7 @@ function setOrbVisualState(state, statusText) {
   $("#orb-status").hidden = !busy;
   if (busy) $("#orb-status-text").textContent = statusText || "Working…";
   $("#stream-authoring").hidden = !busy;
-  if (busy) $("#stream-authoring-text").textContent = statusText ? `Neon: ${statusText}` : "Neon is crafting the next block…";
+  if (busy) $("#stream-authoring-text").textContent = statusText || "Writing next section…";
   syncSendButton();
 }
 
@@ -1746,18 +1705,18 @@ function renderOrbMessages() {
   const nodes = [];
   if (!visible.length && !streamingText) {
     nodes.push(el("div", { className: "msg assistant" },
-      el("p", { textContent: "Ask anything or hold the mic to steer your living textbook. I'll build each next concept, visual, quiz, and coding terminal right into the scroll." })));
+      el("p", { textContent: "Ask a question or steer the page. New explanations, figures, exercises, and code listings appear directly in the main text." })));
   } else {
     for (const m of visible) {
       const toolRow = (m.tools && m.tools.length)
-        ? el("div", { className: "tools-row" }, ...m.tools.map((t) => el("span", { className: "tool-tag", textContent: `✦ ${t.split("__").pop()}` })))
+        ? el("div", { className: "tools-row" }, ...m.tools.map((t) => el("span", { className: "tool-tag", textContent: t.split("__").pop() })))
         : null;
       nodes.push(el("div", { className: `msg ${m.role}` }, toolRow, el("div", { innerHTML: renderMd(m.text) })));
     }
   }
   if (streamingText || streamingTools.length) {
     const toolRow = streamingTools.length
-      ? el("div", { className: "tools-row" }, ...streamingTools.map((t) => el("span", { className: "tool-tag", textContent: `✦ ${t}` })))
+      ? el("div", { className: "tools-row" }, ...streamingTools.map((t) => el("span", { className: "tool-tag", textContent: t })))
       : null;
     nodes.push(el("div", { className: "msg assistant" }, toolRow, el("div", { innerHTML: renderMd(streamingText || "…") })));
   }
@@ -1815,7 +1774,7 @@ $("#orb-reset").onclick = async () => {
   applyTutorState(st);
 };
 
-// --- Local Hex Voice STT (Hold-to-Talk 16kHz WAV -> /api/voice) ---
+// --- Local Hex Voice STT ---
 let recState = null;
 function encodeWav16k(samples, sr) {
   const target = 16000;
@@ -1873,7 +1832,7 @@ async function stopVoice() {
     const data = await r.json();
     const spoken = (data.processed || data.transcript || "").trim();
     if (spoken) await sendTutorMessage(spoken);
-    else showWhisper("Didn't catch that.");
+    else showWhisper("No speech detected.");
   } catch (e) { showWhisper(`Voice failed: ${e.message}`); }
   finally { setOrbVisualState(tutor.orb_state, tutor.status_text); }
 }
@@ -1883,7 +1842,7 @@ for (const btn of [$("#orb-mic"), $("#foot-mic")]) {
   btn.addEventListener("pointercancel", stopVoice);
 }
 
-// --- Keyboard Shortcuts ---
+// --- Shortcuts ---
 document.addEventListener("keydown", (ev) => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
     ev.preventDefault();
@@ -1923,7 +1882,7 @@ function connectTutorSse() {
         break;
       case "turn_start":
         tutor.busy = true; streamingTurnId = d.turn_id; streamingText = ""; streamingTools = [];
-        setOrbVisualState("thinking", d.proactive ? "Observing…" : "Crafting next block…");
+        setOrbVisualState("thinking", d.proactive ? "Reading…" : "Writing next section…");
         renderOrbMessages();
         break;
       case "tool":
