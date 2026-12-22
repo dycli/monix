@@ -27,7 +27,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
-const DEFAULT_ENGINE: &str = "claude-opus";
+const DEFAULT_ENGINE: &str = "agy-neon";
 
 const SOCRATIC_SYSTEM_PROMPT: &str = r#"You are Dylan's live Socratic Tutor inside `learn.su.is` — a bespoke, full-screen, AI-crafted learning environment where you manifest as a floating interactive orb and directly author the workspace around him.
 
@@ -76,24 +76,24 @@ struct EngineSpec {
 
 const ENGINES: &[EngineSpec] = &[
     EngineSpec {
-        id: "claude-opus",
-        label: "Opus",
-        cli: "claude",
-        model: "opus",
-        sub: "Claude Max",
-    },
-    EngineSpec {
-        id: "claude-sonnet",
-        label: "Sonnet",
-        cli: "claude",
-        model: "sonnet",
-        sub: "Claude Max",
-    },
-    EngineSpec {
         id: "agy-neon",
         label: "Neon",
         cli: "agy",
-        model: "",
+        model: "gemini-4-neon-medium",
+        sub: "Google AI Ultra",
+    },
+    EngineSpec {
+        id: "agy-neon-high",
+        label: "Neon High",
+        cli: "agy",
+        model: "gemini-4-neon-high",
+        sub: "Google AI Ultra",
+    },
+    EngineSpec {
+        id: "agy-carbon",
+        label: "Carbon",
+        cli: "agy",
+        model: "gemini-4-carbon-medium",
         sub: "Google AI Ultra",
     },
 ];
@@ -232,10 +232,45 @@ impl Daemon {
             turn_lock: Mutex::new(()),
             events_tx,
         });
-        d.write_claude_mcp_config()?;
+        d.write_agy_workspace()?;
         Ok(d)
     }
 
+    fn write_agy_workspace(&self) -> Result<PathBuf, String> {
+        let ws_dir = self.state_dir.join("workspace");
+        let agents_dir = ws_dir.join(".agents");
+        let rules_dir = agents_dir.join("rules");
+        std::fs::create_dir_all(&rules_dir)
+            .map_err(|e| format!("create {}: {e}", rules_dir.display()))?;
+
+        let mcp_path = agents_dir.join("mcp_config.json");
+        let mcp_tmp = agents_dir.join("mcp_config.json.tmp");
+        let cfg = json!({
+            "mcpServers": {
+                "learn": {
+                    "serverUrl": self.mcp_url,
+                }
+            }
+        });
+        std::fs::write(
+            &mcp_tmp,
+            serde_json::to_string_pretty(&cfg).unwrap_or_else(|_| cfg.to_string()),
+        )
+        .map_err(|e| format!("write agy mcp_config.json: {e}"))?;
+        std::fs::rename(&mcp_tmp, &mcp_path)
+            .map_err(|e| format!("rename agy mcp_config.json: {e}"))?;
+
+        let rule_path = rules_dir.join("socratic-tutor.md");
+        let rule_tmp = rules_dir.join("socratic-tutor.md.tmp");
+        let rule_body = format!(
+            "{SOCRATIC_SYSTEM_PROMPT}\n\n## MCP Access\nAll `learn_*` tools (`learn_state`, `learn_stage_set`, `learn_stage_clear`, `learn_annotate`, `learn_gate`, `learn_misconception`, `learn_focus`, `learn_run`, `learn_update_progress`, `learn_upsert_cards`, `learn_list_cards`, `learn_review_card`, `learn_upsert_item`) are available directly via the `learn` MCP server (`call_mcp_tool` with `ServerName: \"learn\"`). Never use `ask_question` modal tools — always ask Dylan directly in plain text or via the interactive Stage.\n"
+        );
+        std::fs::write(&rule_tmp, rule_body).map_err(|e| format!("write socratic rule: {e}"))?;
+        std::fs::rename(&rule_tmp, &rule_path).map_err(|e| format!("rename socratic rule: {e}"))?;
+        Ok(ws_dir)
+    }
+
+    #[allow(dead_code)]
     fn write_claude_mcp_config(&self) -> Result<PathBuf, String> {
         let path = self.state_dir.join("claude-mcp.json");
         let tmp = self.state_dir.join("claude-mcp.json.tmp");
@@ -872,6 +907,7 @@ async fn run_agy(
     prompt: &str,
     spec: &EngineSpec,
 ) -> Result<(String, Vec<String>), String> {
+    let ws_dir = d.write_agy_workspace()?;
     let cid = d
         .inner
         .lock()
@@ -881,24 +917,29 @@ async fn run_agy(
         .cloned()
         .unwrap_or_default();
 
-    let full_prompt = if cid.is_empty() {
-        format!(
-            "{SOCRATIC_SYSTEM_PROMPT}\n\nNote: Reach `learn.su.is` tools through `toolbox` (`server=\"learn\"`, e.g. `learn_state`, `learn_stage_set`, `learn_annotate`, `learn_gate`, `learn_misconception`, `learn_focus`, `learn_run`, `learn_update_progress`, `learn_upsert_cards`).\n\nStudent message:\n{prompt}"
-        )
-    } else {
-        prompt.to_string()
-    };
+    let settings_json = json!({
+        "trustedWorkspaces": [
+            ws_dir.to_string_lossy(),
+            d.work_dir.to_string_lossy(),
+        ]
+    })
+    .to_string();
 
     let mut cmd = Command::new(&d.agy_bin);
-    cmd.current_dir(&d.work_dir).args([
+    cmd.current_dir(&ws_dir).args([
         "--output-format",
         "stream-json",
         "--dangerously-skip-permissions",
+        "--settings",
+        &settings_json,
     ]);
+    if !spec.model.is_empty() {
+        cmd.args(["--model", spec.model]);
+    }
     if !cid.is_empty() {
         cmd.args(["--conversation", &cid]);
     }
-    cmd.arg(format!("-p={full_prompt}"))
+    cmd.arg(format!("-p={prompt}"))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 
@@ -937,8 +978,26 @@ async fn run_agy(
                     new_cid = c.to_string();
                 }
                 let stype = su["step_type"].as_str().unwrap_or("");
-                if stype.contains("tool") || stype.contains("mcp") {
-                    let tname = su["tool_name"].as_str().unwrap_or(stype).to_string();
+                let state = su["state"].as_str().unwrap_or("");
+                if (stype.contains("tool") || stype.contains("mcp")) && state == "ACTIVE" {
+                    let raw_tool = su["tool_name"].as_str().unwrap_or(stype);
+                    // Skip noisy MCP schema file reads in the visible tool pill list.
+                    if raw_tool == "read_file"
+                        && su["tool_info"]["parameters"]["Path"]
+                            .as_str()
+                            .is_some_and(|p| p.contains("/mcp/"))
+                    {
+                        d.set_orb("thinking", "Inspecting studio tools…", "").await;
+                        continue;
+                    }
+                    let tname = if raw_tool == "call_mcp_tool" {
+                        su["tool_info"]["parameters"]["ToolName"]
+                            .as_str()
+                            .unwrap_or(raw_tool)
+                            .to_string()
+                    } else {
+                        raw_tool.to_string()
+                    };
                     let label = friendly_tool_label(&tname);
                     if !tools_used.contains(&tname) {
                         tools_used.push(tname.clone());
@@ -953,7 +1012,8 @@ async fn run_agy(
                         "ts": Utc::now().to_rfc3339(),
                     }));
                 }
-                if let Some(td) = su["text_delta"].as_str()
+                if stype == "agent_response"
+                    && let Some(td) = su["text_delta"].as_str()
                     && !td.is_empty()
                 {
                     if !speaking {

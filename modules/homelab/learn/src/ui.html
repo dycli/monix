@@ -913,7 +913,7 @@ textarea.code-input {
   <div class="top-center">
     <div class="seg" role="tablist">
       <button id="tab-stage" class="stage-live" hidden>✦ Stage</button>
-      <button id="tab-studio" class="on">Studio</button>
+      <button id="tab-studio">Studio</button>
       <button id="tab-cards">Cards <span class="badge" id="due-badge" hidden>0</span></button>
       <button id="tab-roadmap">Roadmap</button>
     </div>
@@ -1077,7 +1077,7 @@ let ws = null;          // /api/workspace snapshot
 let tutor = {
   connected: false,
   voice_available: false,
-  engine: "claude-opus",
+  engine: "agy-neon",
   engines: [],
   orb_state: "idle",
   status_text: "",
@@ -1129,7 +1129,10 @@ function buildStageSrcdoc(stage) {
   const stateJson = JSON.stringify(stage.state || {}).replace(/</g, "\\u003c");
   const bridge = `<style id="__learn_tokens">${currentThemeVarsCss()}</style>
 <style>
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge-strong) transparent; }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: var(--edge-strong); border-radius: 99px; }
   html, body { margin: 0; min-height: 100%; background: var(--paper); color: var(--ink); font: 14.5px/1.55 var(--font-sans); }
   body { padding: 20px 22px 96px; }
   button { font: inherit; border: 1px solid var(--edge-strong); background: var(--lift); color: var(--ink); border-radius: 10px; padding: 6px 12px; cursor: pointer; }
@@ -1246,12 +1249,12 @@ function renderStageWidget(container, stage) {
   if (container.dataset.stageKey === key) return;
   container.dataset.stageKey = key;
   const bar = el("div", { className: "stage-bar" },
-    el("div", {},
+    el("div", { style: "min-width:0;flex:1" },
       el("h2", {}, el("span", { style: "color:var(--accent)", textContent: "✦" }), stage.title || "Interactive Stage"),
       stage.subtitle ? el("div", { className: "sub", textContent: stage.subtitle }) : null),
-    el("div", { style: "display:flex;gap:6px" },
-      el("button", { className: "ghost", textContent: "Ask about this", onclick: () => { openOrb(); $("#orb-input").focus(); } }),
-      el("button", { textContent: "Close stage", onclick: async () => {
+    el("div", { style: "display:flex;gap:6px;flex:none;align-items:center" },
+      el("button", { className: "ghost", style: "white-space:nowrap", textContent: "Ask", title: "Ask Tutor about this stage", onclick: () => { openOrb(); $("#orb-input").focus(); } }),
+      el("button", { style: "white-space:nowrap", textContent: "Close", title: "Close interactive stage", onclick: async () => {
         await api("/api/stage/clear", { method: "POST" });
         if (activeView === "stage") switchView("studio");
         await refreshWorkspace();
