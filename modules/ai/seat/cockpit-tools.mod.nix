@@ -137,10 +137,11 @@
       webSearchRuleBody = ''
         # Web search
 
-        Prefer the `search` MCP server (`web_search`, `web_fetch`, and `x_search`) over built-in harness web search. Pick the engine that fits the query:
+        Prefer the `search` MCP server (`web_search`, `web_fetch`, and `x_search`) over built-in harness web search. Pick the tool/engine that fits the query:
         - `parallel` (default): dense excerpts aimed at the objective.
         - `exa`: search by meaning (papers, companies, people, niche pages).
         - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
+        - `x_search`: live X discourse, breaking news, hardware/AI leaks, developer reactions, or specific accounts.
       '';
       webSearchRuleFile = pkgs.writeText "web-search.md" webSearchRuleBody;
       agyWebSearchRuleFile = pkgs.writeText "agy-web-search.md" ''
