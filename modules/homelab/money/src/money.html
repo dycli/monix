@@ -25,7 +25,8 @@
   .mid { color: var(--mid); }
   .small { font-size: 13px; }
   .hero { font: 400 40px/1.1 Georgia, serif; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .tile { min-width: 0; }
   .tile .label { color: var(--mid); font-size: 13px; }
   .tile .value { font: 400 24px Georgia, serif; }
   .row { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--edge); }
@@ -117,9 +118,10 @@
   #error { color: var(--accent); min-height: 1.4em; margin: 0; }
   [hidden] { display: none !important; }
   @media (max-width: 600px) {
-    .tiles { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .tile .label, .tile .of { font-size: 11.5px; white-space: normal; }
     .loan-form { grid-template-columns: 1fr; }
-    .tile .value { font-size: 18px; }
+    .tile .value { font-size: 17px; }
     .hero { font-size: 32px; }
     .bars .bar { grid-template-columns: 112px 1fr 76px; }
     .budget .bar, #unplanned .bar { grid-template-columns: 96px 1fr 118px; font-size: 14px; }
@@ -1037,14 +1039,47 @@ function renderDebtBar(card, mode, onSwitch) {
   const COLOR_TBD = "#bdb1a0";
 
   const W = Math.max(300, $("main").clientWidth - 74);
-  const narrow = W < 560;
+  const narrow = W < 540;
   const PAD = 6;
   const BAR_X = PAD;
   const BAR_W = W - PAD * 2;
-  const BAR_Y = 52;
-  const BAR_H = 34;
-  const H = 138;
   const px = (v) => BAR_X + (v / plan.totalScale) * BAR_W;
+
+  // Pre-compute marker positions and stagger tiers so SVG labels never overlap.
+  const preHits = [];
+  let preCur = plan.totalPaidDown > 1 ? plan.totalPaidDown : 0;
+  for (const ms of plan.milestones) {
+    const start = preCur;
+    for (const it of ms.items) preCur += it.balance;
+    if (preCur > start && (ms.kind === "now" || ms.kind === "promo")) {
+      const compactDate = ms.kind === "now" ? "Now"
+        : (narrow ? fmtPromoDate(ms.key, true).replace(/ \d+,/, "") : ms.shortLabel);
+      preHits.push({
+        x: px(preCur),
+        ms,
+        topText: compactDate,
+        subText: narrow ? "" : (ms.kind === "now" ? `${short(ms.balance)} now` : `${short(ms.cumulativePromo)} · ${short(ms.pacePerMonth)}/mo`),
+      });
+    }
+  }
+  const minGap = narrow ? 54 : 112;
+  const tierLastRight = [];
+  const placedTop = [];
+  for (const h of preHits) {
+    const estW = Math.max(h.topText.length * 6.8, h.subText.length * 5.8) + 10;
+    const anchor = h.x > BAR_X + BAR_W - estW * 0.6 ? "end" : h.x < BAR_X + estW * 0.6 ? "start" : "middle";
+    const left = anchor === "start" ? h.x : anchor === "end" ? h.x - estW : h.x - estW / 2;
+    const right = left + estW;
+    let tier = 0;
+    while (tier < tierLastRight.length && left < tierLastRight[tier] + 6) tier++;
+    tierLastRight[tier] = right;
+    placedTop.push({ ...h, anchor, tier, tx: anchor === "end" ? Math.min(h.x, BAR_X + BAR_W) : anchor === "start" ? Math.max(h.x, BAR_X) : h.x });
+  }
+  const numTiers = Math.max(1, tierLastRight.length);
+  const tierStep = narrow ? 16 : 28;
+  const BAR_Y = 16 + numTiers * tierStep + (narrow ? 6 : 8);
+  const BAR_H = 34;
+  const H = BAR_Y + BAR_H + 48;
 
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
     "aria-label": `Total debt ${usd(plan.totalRemaining, false)} with interest deadlines and monthly payoff target` });
@@ -1077,14 +1112,12 @@ function renderDebtBar(card, mode, onSwitch) {
     cursor = plan.totalPaidDown;
   }
 
-  // 2) Draw each milestone group's individual card sub-segments & record vertical marker lines.
-  const hitLines = [];
+  // 2) Draw each milestone group's individual card sub-segments.
   let promoIdx = 0;
   for (const ms of plan.milestones) {
     const color = ms.kind === "now" ? COLOR_NOW
       : ms.kind === "promo" ? PROMO_COLORS[Math.min(promoIdx++, PROMO_COLORS.length - 1)]
       : COLOR_TBD;
-    const groupStart = cursor;
     for (let i = 0; i < ms.items.length; i++) {
       const it = ms.items[i];
       const x0 = px(cursor), x1 = px(cursor + it.balance), w = Math.max(1, x1 - x0);
@@ -1097,21 +1130,12 @@ function renderDebtBar(card, mode, onSwitch) {
       if (i > 0) {
         barGroup.append(svg("line", { x1: x0, x2: x0, y1: BAR_Y, y2: BAR_Y + BAR_H, stroke: "#f4ede1", "stroke-width": 1.2, opacity: 0.7 }));
       }
-      if (w > (narrow ? 56 : 74)) {
-        const lbl = w > 125 ? `${it.shortTitle} ${short(it.balance)}` : short(it.balance);
+      if (w > (narrow ? 44 : 74)) {
+        const lbl = w > 135 ? `${it.shortTitle} ${short(it.balance)}` : short(it.balance);
         barGroup.append(svg("text", { x: x0 + w / 2, y: BAR_Y + BAR_H / 2 + 4, "text-anchor": "middle",
           style: "fill:#f4ede1;font-size:11px;font-weight:600;pointer-events:none" }, lbl));
       }
       cursor += it.balance;
-    }
-    if (cursor > groupStart && (ms.kind === "now" || ms.kind === "promo")) {
-      hitLines.push({
-        x: px(cursor),
-        at: cursor,
-        ms,
-        topText: ms.shortLabel,
-        subText: ms.kind === "now" ? `${short(ms.balance)} now` : `${short(ms.cumulativePromo)} · ${short(ms.pacePerMonth)}/mo`,
-      });
     }
   }
   s.append(barGroup);
@@ -1119,35 +1143,23 @@ function renderDebtBar(card, mode, onSwitch) {
   // Subtle outer frame on the bar.
   s.append(svg("rect", { x: BAR_X, y: BAR_Y, width: BAR_W, height: BAR_H, rx: 8, fill: "none", stroke: "#d6cab6", "stroke-width": 1 }));
 
-  // 3) Place top "when interest hits" milestone vertical lines with collision avoidance.
-  const minGap = narrow ? 74 : 96;
-  const placedTop = [];
-  for (const h of hitLines) {
-    let lx = Math.max(BAR_X + 32, Math.min(BAR_X + BAR_W - 32, h.x));
-    let tier = 0;
-    for (const prev of placedTop) {
-      if (Math.abs(lx - prev.lx) < minGap && prev.tier === 0) {
-        tier = 1;
-        break;
-      }
-    }
-    placedTop.push({ ...h, lx, tier });
-  }
+  // 3) Draw "when interest hits" milestone vertical lines and staggered labels (top tier = highest).
   for (const h of placedTop) {
-    const topY = h.tier === 0 ? 14 : 30;
+    const rowFromTop = (numTiers - 1) - h.tier;
+    const topY = 12 + rowFromTop * tierStep;
     const isNow = h.ms.kind === "now";
     const lineColor = isNow ? COLOR_NOW : "#b0482a";
     const g = svg("g", {});
-    // Vertical line slicing cleanly across the bar.
-    g.append(svg("line", { x1: h.x, x2: h.x, y1: topY + 12, y2: BAR_Y + BAR_H + 8,
+    const lineStart = h.subText ? topY + 14 : topY + 4;
+    g.append(svg("line", { x1: h.x, x2: h.x, y1: lineStart, y2: BAR_Y + BAR_H + 6,
       stroke: lineColor, "stroke-width": 1.75 }));
     g.append(svg("circle", { cx: h.x, cy: BAR_Y, r: 3.5, fill: lineColor, stroke: "#f4ede1", "stroke-width": 1.5 }));
-    const anchor = h.x > BAR_X + BAR_W - 44 ? "end" : h.x < BAR_X + 44 ? "start" : "middle";
-    const tx = anchor === "end" ? Math.min(h.x, BAR_X + BAR_W) : anchor === "start" ? Math.max(h.x, BAR_X) : h.lx;
-    g.append(svg("text", { x: tx, y: topY, "text-anchor": anchor,
+    g.append(svg("text", { x: h.tx, y: topY, "text-anchor": h.anchor,
       style: `fill:${lineColor};font-size:11.5px;font-weight:700` }, h.topText));
-    g.append(svg("text", { x: tx, y: topY + 11, "text-anchor": anchor,
-      style: "fill:#6b6156;font-size:10.5px" }, h.subText));
+    if (h.subText) {
+      g.append(svg("text", { x: h.tx, y: topY + 11, "text-anchor": h.anchor,
+        style: "fill:#6b6156;font-size:10.5px" }, h.subText));
+    }
     hover(g, isNow
       ? `Paying interest now: ${usd(h.ms.balance)} across ${h.ms.items.map((x) => x.shortTitle).join(", ")}`
       : `Interest hits ${h.ms.label} (${h.ms.countdown}): clear ${usd(h.ms.cumulativePromo, false)} cumulative (~${usd(h.ms.pacePerMonth, false)}/mo)`);
@@ -1155,35 +1167,37 @@ function renderDebtBar(card, mode, onSwitch) {
   }
 
   // 4) Bottom "where we need to be" progress marker:
-  //    Shows today's cleared edge (left) + 30-day on-pace target line (+bottleneck/mo).
+  //    Shows 30-day on-pace target line (+bottleneck/mo) from current cleared edge.
   const nextMonthVal = plan.bottleneck
     ? Math.min(plan.totalScale, plan.totalPaidDown + plan.bottleneck.pacePerMonth)
     : null;
-  let paceAnchor = null;
+  let paceLeft = Infinity, paceRight = -Infinity;
   if (nextMonthVal != null && nextMonthVal > plan.totalPaidDown + 50) {
     const tx = px(nextMonthVal);
     const tg = svg("g", {});
-    tg.append(svg("line", { x1: tx, x2: tx, y1: BAR_Y - 3, y2: BAR_Y + BAR_H + 16,
+    tg.append(svg("line", { x1: tx, x2: tx, y1: BAR_Y - 3, y2: BAR_Y + BAR_H + 14,
       stroke: "#2b2620", "stroke-width": 1.75, "stroke-dasharray": "4 3" }));
     tg.append(svg("polygon", { points: `${tx},${BAR_Y + BAR_H + 2} ${tx - 4.5},${BAR_Y + BAR_H + 9} ${tx + 4.5},${BAR_Y + BAR_H + 9}`,
       fill: "#2b2620" }));
-    paceAnchor = tx > BAR_X + BAR_W - 88 ? "end" : tx < BAR_X + 88 ? "start" : "middle";
+    const paceText = `30d pace target (+${short(plan.bottleneck.pacePerMonth)})`;
+    const estW = paceText.length * 6.5;
+    const paceAnchor = tx > BAR_X + BAR_W - estW * 0.65 ? "end" : tx < BAR_X + estW * 0.65 ? "start" : "middle";
     const lx = paceAnchor === "end" ? BAR_X + BAR_W : paceAnchor === "start" ? BAR_X : tx;
-    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 26, "text-anchor": paceAnchor,
-      style: "fill:#2b2620;font-size:11.5px;font-weight:700" },
-      `30d pace target (+${short(plan.bottleneck.pacePerMonth)})`));
-    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 39, "text-anchor": paceAnchor,
-      style: "fill:#6b6156;font-size:10.5px" },
-      `to beat ${plan.bottleneck.shortLabel}`));
+    paceLeft = paceAnchor === "start" ? lx : paceAnchor === "end" ? lx - estW : lx - estW / 2;
+    paceRight = paceLeft + estW;
+    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 25, "text-anchor": paceAnchor,
+      style: "fill:#2b2620;font-size:11.5px;font-weight:700" }, paceText));
+    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 38, "text-anchor": paceAnchor,
+      style: "fill:#6b6156;font-size:10.5px" }, `to beat ${plan.bottleneck.shortLabel}`));
     hover(tg, `Where you need to be in 30 days: pay down ${usd(plan.bottleneck.pacePerMonth, false)}/mo to clear ${usd(plan.bottleneck.cumulativePromo, false)} before ${plan.bottleneck.label}`);
     s.append(tg);
   }
-  // Baseline endpoints ($0 cleared -> total), omitted if they would collide with the pace label.
-  if (paceAnchor !== "start") {
+  // Baseline endpoints ($0 cleared -> total), omitted if they would touch the pace label.
+  if (paceLeft > BAR_X + 72) {
     s.append(svg("text", { x: BAR_X, y: BAR_Y + BAR_H + 15, "text-anchor": "start", style: "fill:#978b7d;font-size:10.5px" },
       plan.totalPaidDown > 1 ? `${short(plan.totalPaidDown)} paid` : "$0 paid"));
   }
-  if (paceAnchor !== "end") {
+  if (paceRight < BAR_X + BAR_W - 88) {
     s.append(svg("text", { x: BAR_X + BAR_W, y: BAR_Y + BAR_H + 15, "text-anchor": "end", style: "fill:#978b7d;font-size:10.5px" },
       `${usd(plan.totalRemaining, false)} left`));
   }
@@ -1250,7 +1264,7 @@ function loans() {
   const tile = (label, value, sub, red) => el("div", { className: "tile" },
     el("div", { className: "label", textContent: label }),
     el("div", { className: "value money" + (red ? " out" : ""), textContent: value }),
-    sub ? el("div", { className: "of money", textContent: sub }) : null);
+    sub ? el("div", { className: "of", textContent: sub }) : null);
   $("#loantiles").replaceChildren(
     tile("Total tracked", usd(plan.totalRemaining, false), minSum > 0 ? `${usd(minSum, false)}/mo minimums` : `${list.length} tracked`, plan.totalRemaining > 0),
     tile("Pace needed", plan.bottleneck ? `${usd(plan.bottleneck.pacePerMonth, false)}/mo` : "–",
