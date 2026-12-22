@@ -360,7 +360,16 @@ impl Store {
                 CREATE INDEX IF NOT EXISTS idx_card_reviews_card
                     ON card_reviews(card_id, id DESC);
                 CREATE INDEX IF NOT EXISTS idx_card_reviews_time
-                    ON card_reviews(reviewed_at DESC);",
+                    ON card_reviews(reviewed_at DESC);
+                CREATE TABLE IF NOT EXISTS workspace_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    payload_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_workspace_events_id
+                    ON workspace_events(id DESC);",
             )
             .map_err(|e| format!("migrate: {e}"))?;
 
@@ -1135,6 +1144,12 @@ impl Store {
             .and_then(|s| s.parse::<i64>().ok())
             .and_then(|id| self.get_card(id).ok().flatten());
         let active_card_draft = self.get_kv("active_card_draft")?.unwrap_or_default();
+        let stage = self.get_stage()?;
+        let annotations = self.get_annotations()?;
+        let gate = self.get_gate()?;
+        let presence = self.get_presence();
+        let recent_events = self.recent_events(15)?;
+        let misconceptions = self.list_misconceptions()?;
 
         Ok(json!({
             "tracks": tracks,
@@ -1152,8 +1167,262 @@ impl Store {
             "active_card": active_card,
             "active_card_draft": active_card_draft,
             "coach_note": self.get_kv("coach_note")?.unwrap_or_default(),
-            "tutor_session_id": self.get_kv("tutor_session_id")?.unwrap_or_default(),
+            "stage": stage,
+            "annotations": annotations,
+            "gate": gate,
+            "presence": presence,
+            "recent_events": recent_events,
+            "misconceptions": misconceptions,
         }))
+    }
+
+    /* ---------- Generative Stage, Annotations, Gate & Live Telemetry ---------- */
+
+    pub fn get_stage(&self) -> Result<Option<Value>, String> {
+        let Some(raw) = self.get_kv("active_stage")? else {
+            return Ok(None);
+        };
+        if raw.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(serde_json::from_str::<Value>(&raw).ok())
+    }
+
+    pub fn set_stage(
+        &self,
+        title: &str,
+        subtitle: &str,
+        layout: &str,
+        html: &str,
+        state: Value,
+    ) -> Result<Value, String> {
+        let clean_layout = match layout {
+            "split" | "replace" => layout,
+            _ => "replace",
+        };
+        let stage = json!({
+            "id": uuid::Uuid::new_v4().simple().to_string()[..10].to_string(),
+            "title": title.trim(),
+            "subtitle": subtitle.trim(),
+            "layout": clean_layout,
+            "html": html,
+            "state": state,
+            "updated_at": Utc::now().to_rfc3339(),
+        });
+        let raw = serde_json::to_string(&stage).map_err(|e| format!("serialize stage: {e}"))?;
+        self.set_kv("active_stage", &raw)?;
+        Ok(stage)
+    }
+
+    pub fn update_stage_state(&self, patch: Value) -> Result<Option<Value>, String> {
+        let Some(mut stage) = self.get_stage()? else {
+            return Ok(None);
+        };
+        if let Some(obj) = stage.as_object_mut() {
+            if let (Some(cur), Some(p)) = (
+                obj.get_mut("state").and_then(|v| v.as_object_mut()),
+                patch.as_object(),
+            ) {
+                for (k, v) in p {
+                    cur.insert(k.clone(), v.clone());
+                }
+            } else {
+                obj.insert("state".into(), patch);
+            }
+            obj.insert("updated_at".into(), json!(Utc::now().to_rfc3339()));
+        }
+        let raw = serde_json::to_string(&stage).map_err(|e| format!("serialize stage: {e}"))?;
+        self.set_kv("active_stage", &raw)?;
+        Ok(Some(stage))
+    }
+
+    pub fn clear_stage(&self) -> Result<(), String> {
+        self.set_kv("active_stage", "")
+    }
+
+    pub fn get_annotations(&self) -> Result<Vec<Value>, String> {
+        let Some(raw) = self.get_kv("annotations")? else {
+            return Ok(Vec::new());
+        };
+        if raw.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_str::<Vec<Value>>(&raw).unwrap_or_default())
+    }
+
+    pub fn set_annotations(&self, list: Vec<Value>) -> Result<Vec<Value>, String> {
+        let cleaned: Vec<Value> = list
+            .into_iter()
+            .filter_map(|v| {
+                let line = v["line"].as_i64()?;
+                let text = v["text"].as_str()?.trim().to_string();
+                if line < 1 || text.is_empty() {
+                    return None;
+                }
+                let file = v["file"].as_str().unwrap_or("").trim().to_string();
+                let tone = match v["tone"].as_str().unwrap_or("socratic") {
+                    "warn" | "praise" | "socratic" => v["tone"].as_str().unwrap_or("socratic"),
+                    _ => "socratic",
+                };
+                Some(json!({
+                    "file": file,
+                    "line": line,
+                    "tone": tone,
+                    "text": text,
+                }))
+            })
+            .collect();
+        let raw =
+            serde_json::to_string(&cleaned).map_err(|e| format!("serialize annotations: {e}"))?;
+        self.set_kv("annotations", &raw)?;
+        Ok(cleaned)
+    }
+
+    pub fn get_gate(&self) -> Result<Option<Value>, String> {
+        let Some(raw) = self.get_kv("run_gate")? else {
+            return Ok(None);
+        };
+        if raw.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(serde_json::from_str::<Value>(&raw).ok())
+    }
+
+    pub fn set_gate(&self, question: &str, hint: &str) -> Result<Value, String> {
+        let gate = json!({
+            "question": question.trim(),
+            "hint": hint.trim(),
+            "armed_at": Utc::now().to_rfc3339(),
+        });
+        let raw = serde_json::to_string(&gate).map_err(|e| format!("serialize gate: {e}"))?;
+        self.set_kv("run_gate", &raw)?;
+        Ok(gate)
+    }
+
+    pub fn clear_gate(&self) -> Result<(), String> {
+        self.set_kv("run_gate", "")
+    }
+
+    pub fn get_presence(&self) -> String {
+        match self.get_kv("presence").ok().flatten().as_deref() {
+            Some("oncall") => "oncall".into(),
+            _ => "copilot".into(),
+        }
+    }
+
+    pub fn set_presence(&self, mode: &str) -> Result<String, String> {
+        let clean = match mode {
+            "oncall" => "oncall",
+            _ => "copilot",
+        };
+        self.set_kv("presence", clean)?;
+        Ok(clean.into())
+    }
+
+    pub fn list_misconceptions(&self) -> Result<Vec<Value>, String> {
+        let Some(raw) = self.get_kv("misconceptions")? else {
+            return Ok(Vec::new());
+        };
+        if raw.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_str::<Vec<Value>>(&raw).unwrap_or_default())
+    }
+
+    pub fn upsert_misconception(
+        &self,
+        topic: &str,
+        note: &str,
+        resolved: bool,
+    ) -> Result<Vec<Value>, String> {
+        let topic = topic.trim();
+        if topic.is_empty() {
+            return Err("topic required".into());
+        }
+        let mut list = self.list_misconceptions()?;
+        if resolved {
+            list.retain(|m| {
+                !m["topic"]
+                    .as_str()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case(topic)
+            });
+        } else {
+            let entry = json!({
+                "topic": topic,
+                "note": note.trim(),
+                "updated_at": Utc::now().to_rfc3339(),
+            });
+            if let Some(slot) = list.iter_mut().find(|m| {
+                m["topic"]
+                    .as_str()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case(topic)
+            }) {
+                *slot = entry;
+            } else {
+                list.push(entry);
+            }
+            if list.len() > 40 {
+                let drop_n = list.len() - 40;
+                list.drain(0..drop_n);
+            }
+        }
+        let raw =
+            serde_json::to_string(&list).map_err(|e| format!("serialize misconceptions: {e}"))?;
+        self.set_kv("misconceptions", &raw)?;
+        Ok(list)
+    }
+
+    pub fn log_event(&self, kind: &str, summary: &str, payload: &Value) -> Result<Value, String> {
+        let now = Utc::now().to_rfc3339();
+        let payload_json = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+        self.conn
+            .execute(
+                "INSERT INTO workspace_events(kind, summary, payload_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![kind, summary, payload_json, now],
+            )
+            .map_err(|e| format!("log_event: {e}"))?;
+        let id = self.conn.last_insert_rowid();
+        let _ = self.conn.execute(
+            "DELETE FROM workspace_events
+             WHERE id NOT IN (SELECT id FROM workspace_events ORDER BY id DESC LIMIT 80)",
+            [],
+        );
+        Ok(json!({
+            "id": id,
+            "kind": kind,
+            "summary": summary,
+            "payload": payload,
+            "created_at": now,
+        }))
+    }
+
+    pub fn recent_events(&self, limit: usize) -> Result<Vec<Value>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, kind, summary, payload_json, created_at
+                 FROM workspace_events ORDER BY id DESC LIMIT ?1",
+            )
+            .map_err(|e| format!("prepare recent_events: {e}"))?;
+        let rows = stmt
+            .query_map([limit as i64], |r| {
+                let payload_raw: String = r.get(3)?;
+                let payload =
+                    serde_json::from_str::<Value>(&payload_raw).unwrap_or_else(|_| json!({}));
+                Ok(json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "kind": r.get::<_, String>(1)?,
+                    "summary": r.get::<_, String>(2)?,
+                    "payload": payload,
+                    "created_at": r.get::<_, String>(4)?,
+                }))
+            })
+            .map_err(|e| format!("query recent_events: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("collect recent_events: {e}"))
     }
 
     /* ---------- Spaced Repetition (FSRS-6) Flashcards ---------- */

@@ -68,15 +68,16 @@ fn error(id: Value, code: i64, message: &str) -> Value {
 }
 
 fn tools() -> Value {
-    json!([
+    let mut list: Vec<Value> = json!([
         {
             "name": "learn_state",
-            "description": "Snapshot of learn.su.is: active track, course, item, live code drafts or quiz answer, latest compiler/test output with diffs, skill mastery map, FSRS-6 review summary (due cards, retention, per-skill retrievability, leeches, and active flashcard + user recall attempt), and coach note. Call this first when coaching on learn.su.is.",
+            "description": "Snapshot of learn.su.is: active track, course, item, live code drafts, latest compiler/test output with diffs, active generative stage + widget state, inline code annotations, run prediction gate, recent live workspace events, learner misconceptions, skill mastery map, FSRS-6 review summary, and coach note. Call this first when coaching.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "course": { "type": "string", "description": "Optional course code (e.g. D286) to inspect instead of the active one." },
-                    "item": { "type": "string", "description": "Optional item slug (e.g. lab04) to inspect." }
+                    "item": { "type": "string", "description": "Optional item slug (e.g. lab04) to inspect." },
+                    "include_stage_html": { "type": "boolean", "description": "Include raw HTML of the active custom stage (default false to save tokens)." }
                 }
             }
         },
@@ -297,6 +298,80 @@ fn tools() -> Value {
             }
         }
     ])
+    .as_array()
+    .cloned()
+    .unwrap_or_default();
+    list.extend([
+        json!({
+            "name": "learn_stage_set",
+            "description": "Materialize or hot-update a bespoke interactive HTML/CSS/SVG/JS learning stage right in learn.su.is (sandboxed iframe with studio CSS variables and window.learn.emit(action, payload, {notify:true}) / window.learn.ask(prompt) bridge). Use layout='split' alongside the code editor or layout='replace' for full-canvas interactive simulations, diagrams, proofs, bug hunts, or annotated texts.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["title", "html"],
+                "properties": {
+                    "title": { "type": "string" },
+                    "subtitle": { "type": "string" },
+                    "layout": { "type": "string", "enum": ["replace", "split"] },
+                    "html": { "type": "string", "description": "Self-contained HTML/CSS/JS fragment rendered inside the live stage sandbox." },
+                    "state": { "type": "object", "description": "Optional initial JSON state exposed as window.learn.state." }
+                }
+            }
+        }),
+        json!({
+            "name": "learn_stage_clear",
+            "description": "Clear the active custom interactive stage and return to the standard lab/cards workspace.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "learn_annotate",
+            "description": "Pin inline Socratic callouts directly onto specific line numbers in the student's code editor (pass an empty array to clear all annotations).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["annotations"],
+                "properties": {
+                    "annotations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["line", "text"],
+                            "properties": {
+                                "file": { "type": "string", "description": "Filename (e.g. LabProgram.java); omit for active file." },
+                                "line": { "type": "integer", "minimum": 1 },
+                                "tone": { "type": "string", "enum": ["socratic", "warn", "praise"] },
+                                "text": { "type": "string" }
+                            }
+                        }
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "learn_gate",
+            "description": "Arm or clear a Predict-Before-Run gate on the code editor so hitting Run prompts the student to predict output/behavior before seeing compiler results.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "The prediction question to ask before running." },
+                    "hint": { "type": "string" },
+                    "clear": { "type": "boolean", "description": "Set true to disarm the gate." }
+                }
+            }
+        }),
+        json!({
+            "name": "learn_misconception",
+            "description": "Record or resolve a persistent learner misconception or learning-style observation so you remember what trips Dylan up and what visuals/analogies work best across sessions.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["topic"],
+                "properties": {
+                    "topic": { "type": "string" },
+                    "note": { "type": "string" },
+                    "resolved": { "type": "boolean" }
+                }
+            }
+        }),
+    ]);
+    Value::Array(list)
 }
 
 async fn call_tool(app: &Arc<App>, params: &Value) -> Value {
@@ -318,6 +393,11 @@ async fn call_tool(app: &Arc<App>, params: &Value) -> Value {
         "learn_list_cards" => handle_list_cards(app, &args).await,
         "learn_review_card" => handle_review_card(app, &args).await,
         "learn_delete_card" => handle_delete_card(app, &args).await,
+        "learn_stage_set" => handle_stage_set(app, &args).await,
+        "learn_stage_clear" => handle_stage_clear(app).await,
+        "learn_annotate" => handle_annotate(app, &args).await,
+        "learn_gate" => handle_gate(app, &args).await,
+        "learn_misconception" => handle_misconception(app, &args).await,
         _ => Err(format!("unknown tool: {name}")),
     };
 
@@ -387,6 +467,15 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
         };
         let review_summary = store.review_analytics(target_course.as_ref().map(|c| c.id))?;
 
+        let include_stage_html = args["include_stage_html"].as_bool().unwrap_or(false);
+        let stage_view = snap["stage"].as_object().map(|obj| {
+            let mut m = obj.clone();
+            if !include_stage_html {
+                m.remove("html");
+            }
+            Value::Object(m)
+        });
+
         Ok(json!({
             "active_track": snap["active_track"],
             "course": target_course,
@@ -399,10 +488,115 @@ async fn handle_state(app: &Arc<App>, args: &Value) -> Result<Value, String> {
             "active_card": snap["active_card"],
             "active_card_draft": snap["active_card_draft"],
             "coach_note": snap["coach_note"],
+            "stage": stage_view,
+            "annotations": snap["annotations"],
+            "gate": snap["gate"],
+            "presence": snap["presence"],
+            "recent_events": snap["recent_events"],
+            "misconceptions": snap["misconceptions"],
         }))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+async fn handle_stage_set(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let title = args["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("title required")?
+        .to_string();
+    let html = args["html"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("html required")?
+        .to_string();
+    let subtitle = args["subtitle"].as_str().unwrap_or("").to_string();
+    let layout = args["layout"].as_str().unwrap_or("replace").to_string();
+    let state = args.get("state").cloned().unwrap_or_else(|| json!({}));
+    let state_dir = app.state_dir.clone();
+    let stage = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let st = store.set_stage(&title, &subtitle, &layout, &html, state)?;
+        let _ = store.log_event(
+            "stage_set",
+            &format!("Tutor launched stage: {title} ({layout})"),
+            &json!({ "title": title, "layout": layout }),
+        );
+        Ok::<_, String>(st)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("stage");
+    Ok(json!({
+        "ok": true,
+        "id": stage["id"],
+        "title": stage["title"],
+        "layout": stage["layout"],
+    }))
+}
+
+async fn handle_stage_clear(app: &Arc<App>) -> Result<Value, String> {
+    let state_dir = app.state_dir.clone();
+    tokio::task::spawn_blocking(move || Store::open(&state_dir)?.clear_stage())
+        .await
+        .map_err(|e| e.to_string())??;
+    app.notify_workspace("stage");
+    Ok(json!({ "ok": true }))
+}
+
+async fn handle_annotate(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let list = args["annotations"]
+        .as_array()
+        .cloned()
+        .ok_or("annotations array required")?;
+    let state_dir = app.state_dir.clone();
+    let saved = tokio::task::spawn_blocking(move || Store::open(&state_dir)?.set_annotations(list))
+        .await
+        .map_err(|e| e.to_string())??;
+    app.notify_workspace("annotations");
+    Ok(json!({ "ok": true, "count": saved.len(), "annotations": saved }))
+}
+
+async fn handle_gate(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let clear = args["clear"].as_bool().unwrap_or(false);
+    let question = args["question"].as_str().unwrap_or("").trim().to_string();
+    let hint = args["hint"].as_str().unwrap_or("").trim().to_string();
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        if clear || question.is_empty() {
+            store.clear_gate()?;
+            Ok::<_, String>(json!({ "ok": true, "gate": null }))
+        } else {
+            let g = store.set_gate(&question, &hint)?;
+            Ok(json!({ "ok": true, "gate": g }))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("gate");
+    Ok(res)
+}
+
+async fn handle_misconception(app: &Arc<App>, args: &Value) -> Result<Value, String> {
+    let topic = args["topic"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("topic required")?
+        .to_string();
+    let note = args["note"].as_str().unwrap_or("").to_string();
+    let resolved = args["resolved"].as_bool().unwrap_or(false);
+    let state_dir = app.state_dir.clone();
+    let list = tokio::task::spawn_blocking(move || {
+        Store::open(&state_dir)?.upsert_misconception(&topic, &note, resolved)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.notify_workspace("misconceptions");
+    Ok(json!({ "ok": true, "misconceptions": list }))
 }
 
 async fn handle_list(app: &Arc<App>, args: &Value) -> Result<Value, String> {

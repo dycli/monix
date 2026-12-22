@@ -1,14 +1,16 @@
-//! Personal distraction-free learning platform (`https://learn.su.is`):
-//! structured tracks/courses/items, instant sandboxed local code compilation
-//! and zyBooks-style test diffs, live Libri Tutor session sync, and a loopback
-//! MCP door for Tutor workspace agency.
+//! Personal adaptive Socratic learning studio (`https://learn.su.is`):
+//! bespoke AI-authored interactive stages, morphing floating Tutor orb,
+//! instant sandboxed local code execution with inline annotations & prediction
+//! gates, FSRS-6 spaced repetition, local Hex voice STT, and a standalone
+//! subscription-backed `learn tutor` daemon (zero `libri-core` dependency).
 
 mod fsrs;
-mod libri;
 mod mcp;
 mod runner;
 mod seed;
 mod store;
+mod tutor_client;
+mod tutor_daemon;
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -18,7 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path as RoutePath, Query, State};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as RoutePath, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Json, Response};
@@ -28,14 +31,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::libri::LibriBridge;
 use crate::store::{RubricCriterion, Store, UpsertCardInput, UpsertItemInput};
+use crate::tutor_client::TutorClient;
 
 const UI_HTML: &str = include_str!("ui.html");
 
 pub struct App {
     pub state_dir: PathBuf,
-    pub libri: LibriBridge,
+    pub tutor: TutorClient,
     pub updates_tx: broadcast::Sender<String>,
 }
 
@@ -47,16 +50,23 @@ impl App {
 
 #[tokio::main]
 async fn main() {
+    if env::args().nth(1).as_deref() == Some("tutor") {
+        if let Err(e) = tutor_daemon::run().await {
+            eprintln!("learn tutor error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let listen = env::var("LEARN_LISTEN").unwrap_or_else(|_| "127.0.0.1:8994".into());
     let mcp_listen = env::var("LEARN_MCP_LISTEN").unwrap_or_else(|_| "127.0.0.1:8995".into());
     let state_dir =
         PathBuf::from(env::var("LEARN_STATE").unwrap_or_else(|_| "/var/lib/learn".into()));
-    let libri_socket = PathBuf::from(
-        env::var("LEARN_LIBRI_SOCKET").unwrap_or_else(|_| "/run/libri-core/client.sock".into()),
+    let tutor_socket = PathBuf::from(
+        env::var("LEARN_TUTOR_SOCKET").unwrap_or_else(|_| "/run/learn-tutor/tutor.sock".into()),
     );
-    let libri_token = PathBuf::from(
-        env::var("LEARN_LIBRI_TOKEN_FILE")
-            .unwrap_or_else(|_| state_dir.join("libri.token").to_string_lossy().into_owned()),
+    let hex_speech_socket = PathBuf::from(
+        env::var("LEARN_HEX_SPEECH_SOCKET").unwrap_or_else(|_| "/run/hex-speech/api.sock".into()),
     );
 
     {
@@ -68,12 +78,13 @@ async fn main() {
     let (updates_tx, _) = broadcast::channel(64);
     let app = Arc::new(App {
         state_dir,
-        libri: LibriBridge::new(libri_socket, libri_token),
+        tutor: TutorClient::new(tutor_socket, hex_speech_socket),
         updates_tx,
     });
 
     let web_router = Router::new()
         .route("/", get(serve_ui))
+        .route("/manifest.webmanifest", get(serve_manifest))
         .route("/health", get(health))
         .route("/api/workspace", get(api_workspace))
         .route("/api/events", get(api_workspace_events))
@@ -95,11 +106,20 @@ async fn main() {
         .route("/api/cards/{id}/suspend", put(api_suspend_card))
         .route("/api/cards/{id}/review", post(api_review_card))
         .route("/api/settings/retention", put(api_set_retention))
-        .route("/api/tutor/sessions", get(api_tutor_sessions))
-        .route("/api/tutor/history", get(api_tutor_history))
+        .route("/api/settings/presence", put(api_set_presence))
+        .route("/api/stage/event", post(api_stage_event))
+        .route("/api/stage/clear", post(api_stage_clear))
+        .route("/api/annotations/clear", post(api_annotations_clear))
+        .route("/api/gate/answer", post(api_gate_answer))
+        .route(
+            "/api/voice",
+            post(api_voice).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route("/api/tutor/state", get(api_tutor_state))
         .route("/api/tutor/events", get(api_tutor_events))
         .route("/api/tutor/send", post(api_tutor_send))
         .route("/api/tutor/interrupt", post(api_tutor_interrupt))
+        .route("/api/tutor/config", post(api_tutor_config))
         .with_state(app.clone());
 
     let mcp_router = Router::new()
@@ -124,10 +144,30 @@ async fn serve_ui() -> Html<&'static str> {
     Html(UI_HTML)
 }
 
+async fn serve_manifest() -> Response {
+    let manifest = json!({
+        "name": "Learn Studio",
+        "short_name": "Learn",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#ece3d4",
+        "theme_color": "#2b2620"
+    });
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/manifest+json",
+        )],
+        manifest.to_string(),
+    )
+        .into_response()
+}
+
 async fn health(State(app): State<Arc<App>>) -> Json<Value> {
     Json(json!({
         "ok": true,
-        "libri_connected": app.libri.is_configured(),
+        "tutor_connected": app.tutor.is_connected(),
+        "voice_available": app.tutor.voice_available(),
     }))
 }
 
@@ -389,6 +429,8 @@ async fn api_run_item(
     .await;
 
     let state_dir2 = app.state_dir.clone();
+    let item_slug = item.slug.clone();
+    let item_title = item.title.clone();
     let saved = tokio::task::spawn_blocking(move || {
         let store = Store::open(&state_dir2)?;
         let record = store.record_run(
@@ -400,13 +442,55 @@ async fn api_run_item(
             &outcome.output,
         )?;
         let item_after = store.get_item(item.id)?;
-        Ok::<_, String>((record, item_after.map(|i| i.passed).unwrap_or(false)))
+        let kind = if record.ok { "run_passed" } else { "run_failed" };
+        let _ = store.log_event(
+            kind,
+            &format!("{item_slug} ({}): {}", record.mode, record.summary),
+            &json!({ "item": item_slug, "mode": record.mode, "ok": record.ok, "summary": record.summary }),
+        );
+        let presence = store.get_presence();
+        let recent = store.recent_events(4).unwrap_or_default();
+        let consecutive_fails = recent
+            .iter()
+            .take_while(|e| e["kind"].as_str() == Some("run_failed") && e["payload"]["item"].as_str() == Some(item_slug.as_str()))
+            .count();
+        Ok::<_, String>((
+            record,
+            item_after.map(|i| i.passed).unwrap_or(false),
+            presence,
+            consecutive_fails,
+        ))
     })
     .await;
 
     match saved {
-        Ok(Ok((record, passed))) => {
+        Ok(Ok((record, passed, presence, consecutive_fails))) => {
             app.notify_workspace("run");
+            // In Co-pilot mode, proactively wake the Tutor on a 2nd consecutive failure or a passing test suite.
+            if presence == "copilot"
+                && app.tutor.is_connected()
+                && ((record.mode == "test" && record.ok) || (!record.ok && consecutive_fails >= 2))
+            {
+                let tutor = app.tutor.clone();
+                let summary = record.summary.clone();
+                let ev_type = if record.ok {
+                    "run_passed"
+                } else {
+                    "run_failed"
+                };
+                let prompt = if record.ok {
+                    format!(
+                        "[LIVE EVENT: run_passed on {item_title}] All tests passed ({summary}). Call learn_state to inspect Dylan's actual solution, optionally play devil's advocate with one sharp edge-case question before updating his skill level."
+                    )
+                } else {
+                    format!(
+                        "[LIVE EVENT: run_failed x{consecutive_fails} on {item_title}] {summary}. Call learn_state to inspect the exact code and compiler/test diff. Pin a crisp inline annotation or craft a quick visual/hint if helpful, and give ONE tight Socratic nudge."
+                    )
+                };
+                tokio::spawn(async move {
+                    let _ = tutor.send(&prompt, "event", ev_type, None, true).await;
+                });
+            }
             Json(json!({ "ok": record.ok, "passed": passed, "run": record })).into_response()
         }
         Ok(Err(e)) => (
@@ -515,85 +599,46 @@ async fn api_course_target_date(
     }
 }
 
-async fn api_tutor_sessions(State(app): State<Arc<App>>) -> Response {
-    if !app.libri.is_configured() {
+async fn api_tutor_state(State(app): State<Arc<App>>) -> Response {
+    if !app.tutor.is_connected() {
         return Json(json!({
+            "ok": false,
             "connected": false,
-            "sessions": [],
-            "selected": null,
-            "hint": format!("Waiting for Libri credential at {}", app.libri.token_path().display()),
+            "voice_available": app.tutor.voice_available(),
+            "orb_state": "idle",
+            "messages": [],
+            "hint": "learn-tutor daemon not running yet",
         }))
         .into_response();
     }
-    let saved_id = {
-        let state_dir = app.state_dir.clone();
-        tokio::task::spawn_blocking(move || {
-            Store::open(&state_dir)
-                .ok()
-                .and_then(|s| s.get_kv("tutor_session_id").ok().flatten())
-                .unwrap_or_default()
-        })
-        .await
-        .unwrap_or_default()
-    };
-    match app.libri.list_sessions().await {
-        Ok(sessions) => {
-            let selected = sessions
-                .iter()
-                .find(|s| !saved_id.is_empty() && s.id == saved_id)
-                .or_else(|| sessions.iter().find(|s| s.is_tutor))
-                .or_else(|| sessions.first())
-                .map(|s| s.id.clone());
-            Json(json!({
-                "connected": true,
-                "sessions": sessions,
-                "selected": selected,
-            }))
-            .into_response()
+    match app.tutor.state().await {
+        Ok(mut v) => {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("connected".into(), json!(true));
+                obj.insert("voice_available".into(), json!(app.tutor.voice_available()));
+            }
+            Json(v).into_response()
         }
         Err(e) => (
             StatusCode::BAD_GATEWAY,
-            Json(json!({ "connected": false, "error": e, "sessions": [] })),
+            Json(json!({ "ok": false, "connected": false, "error": e, "messages": [] })),
         )
             .into_response(),
     }
 }
 
-#[derive(Deserialize)]
-struct TutorQuery {
-    session: String,
-    since: Option<String>,
-}
-
-async fn api_tutor_history(State(app): State<Arc<App>>, Query(q): Query<TutorQuery>) -> Response {
-    match app.libri.history(&q.session).await {
-        Ok(data) => Json(data).into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
-    }
-}
-
-async fn api_tutor_events(
-    State(app): State<Arc<App>>,
-    headers: axum::http::HeaderMap,
-    Query(q): Query<TutorQuery>,
-) -> Response {
-    let last_id = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    app.libri
-        .stream_events(&q.session, last_id.or(q.since.as_deref()))
-        .await
+async fn api_tutor_events(State(app): State<Arc<App>>) -> Response {
+    app.tutor.stream_events().await
 }
 
 #[derive(Deserialize)]
 struct TutorSendReq {
-    session: String,
     text: String,
     #[serde(default = "default_true")]
     include_context: bool,
     view: Option<String>,
+    engine: Option<String>,
+    anchor: Option<Value>,
 }
 
 fn default_true() -> bool {
@@ -612,29 +657,51 @@ async fn api_tutor_send(State(app): State<Arc<App>>, Json(req): Json<TutorSendRe
     let payload_text = if req.include_context {
         let state_dir = app.state_dir.clone();
         let view = req.view.clone().unwrap_or_default();
+        let anchor = req.anchor.clone();
         let ctx_line = tokio::task::spawn_blocking(move || {
             let store = Store::open(&state_dir).ok()?;
-            let course = store.get_kv("active_course").ok().flatten().unwrap_or_default();
-            let item = store.get_kv("active_item").ok().flatten().unwrap_or_default();
+            let course = store
+                .get_kv("active_course")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let item = store
+                .get_kv("active_item")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let stage_title = store
+                .get_stage()
+                .ok()
+                .flatten()
+                .and_then(|s| s["title"].as_str().map(str::to_string));
             let card_id = store
                 .get_kv("active_card_id")
                 .ok()
                 .flatten()
                 .and_then(|s| s.parse::<i64>().ok());
+            let mut bits = Vec::new();
+            if !course.is_empty() || !item.is_empty() {
+                bits.push(format!("{course}/{item}"));
+            }
+            if let Some(st) = stage_title {
+                bits.push(format!("stage:\"{st}\""));
+            }
             if view == "review"
                 && let Some(cid) = card_id
                 && let Ok(Some(card)) = store.get_card(cid)
             {
-                return Some(format!(
-                    "[learn.su.is · Review · {}/{} (card #{}) — call learn_state to inspect card & draft answer]\n",
-                    card.course_code, card.slug, card.id
-                ));
+                bits.push(format!("card #{}:{}", card.id, card.slug));
             }
-            if course.is_empty() && item.is_empty() {
+            if let Some(a) = anchor {
+                bits.push(format!("anchor:{a}"));
+            }
+            if bits.is_empty() {
                 None
             } else {
                 Some(format!(
-                    "[learn.su.is · {course}/{item} — call learn_state to read live code, review queue & test results]\n"
+                    "[learn.su.is · {} — call learn_state for live code/stage/events]\n",
+                    bits.join(" · ")
                 ))
             }
         })
@@ -647,24 +714,247 @@ async fn api_tutor_send(State(app): State<Arc<App>>, Json(req): Json<TutorSendRe
         trimmed.to_string()
     };
 
-    match app.libri.send_input(&req.session, &payload_text).await {
+    match app
+        .tutor
+        .send(&payload_text, "user", "", req.engine.as_deref(), false)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_tutor_interrupt(State(app): State<Arc<App>>) -> Response {
+    match app.tutor.interrupt().await {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
     }
 }
 
 #[derive(Deserialize)]
-struct TutorInterruptReq {
-    session: String,
+struct TutorConfigReq {
+    engine: Option<String>,
+    #[serde(default)]
+    reset: bool,
 }
 
-async fn api_tutor_interrupt(
+async fn api_tutor_config(
     State(app): State<Arc<App>>,
-    Json(req): Json<TutorInterruptReq>,
+    Json(req): Json<TutorConfigReq>,
 ) -> Response {
-    match app.libri.interrupt(&req.session).await {
+    match app.tutor.configure(req.engine.as_deref(), req.reset).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SetPresenceReq {
+    presence: String,
+}
+
+async fn api_set_presence(
+    State(app): State<Arc<App>>,
+    Json(req): Json<SetPresenceReq>,
+) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let val = store.set_presence(&req.presence)?;
+        Ok::<_, String>(json!({ "ok": true, "presence": val }))
+    })
+    .await;
+    match res {
+        Ok(Ok(v)) => {
+            app.notify_workspace("presence");
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct StageEventReq {
+    action: String,
+    #[serde(default)]
+    payload: Value,
+    #[serde(default)]
+    state_patch: Option<Value>,
+    #[serde(default)]
+    notify: bool,
+}
+
+async fn api_stage_event(State(app): State<Arc<App>>, Json(req): Json<StageEventReq>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let action = req.action.trim().to_string();
+    let payload = req.payload.clone();
+    let state_patch = req.state_patch.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        if let Some(patch) = state_patch {
+            let _ = store.update_stage_state(patch)?;
+        }
+        let stage_title = store
+            .get_stage()?
+            .and_then(|s| s["title"].as_str().map(str::to_string))
+            .unwrap_or_else(|| "Stage".into());
+        let ev = store.log_event(
+            "stage_interaction",
+            &format!("{stage_title}: {action}"),
+            &json!({ "stage": stage_title, "action": action, "payload": payload }),
+        )?;
+        let presence = store.get_presence();
+        Ok::<_, String>((ev, stage_title, presence))
+    })
+    .await;
+
+    match res {
+        Ok(Ok((ev, stage_title, presence))) => {
+            app.notify_workspace("stage_event");
+            let should_notify = req.notify
+                || (presence == "copilot"
+                    && matches!(
+                        req.action.as_str(),
+                        "submit" | "guess" | "check" | "complete" | "stuck"
+                    ));
+            if should_notify && app.tutor.is_connected() {
+                let tutor = app.tutor.clone();
+                let prompt = format!(
+                    "[LIVE EVENT: stage_interaction in \"{stage_title}\"] action={} payload={}. React concisely as Socratic Tutor (and update the stage or mastery if warranted).",
+                    req.action, req.payload
+                );
+                tokio::spawn(async move {
+                    let _ = tutor
+                        .send(&prompt, "event", "stage_interaction", None, !req.notify)
+                        .await;
+                });
+            }
+            Json(json!({ "ok": true, "event": ev })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_stage_clear(State(app): State<Arc<App>>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res = tokio::task::spawn_blocking(move || Store::open(&state_dir)?.clear_stage()).await;
+    match res {
+        Ok(Ok(())) => {
+            app.notify_workspace("stage");
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_annotations_clear(State(app): State<Arc<App>>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let res =
+        tokio::task::spawn_blocking(move || Store::open(&state_dir)?.set_annotations(Vec::new()))
+            .await;
+    match res {
+        Ok(Ok(_)) => {
+            app.notify_workspace("annotations");
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct GateAnswerReq {
+    prediction: String,
+    #[serde(default)]
+    skipped: bool,
+}
+
+async fn api_gate_answer(State(app): State<Arc<App>>, Json(req): Json<GateAnswerReq>) -> Response {
+    let state_dir = app.state_dir.clone();
+    let prediction = req.prediction.trim().to_string();
+    let skipped = req.skipped;
+    let res = tokio::task::spawn_blocking(move || {
+        let store = Store::open(&state_dir)?;
+        let gate_q = store
+            .get_gate()?
+            .and_then(|g| g["question"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        store.clear_gate()?;
+        let gate_summary = if skipped {
+            "Skipped prediction gate".to_string()
+        } else {
+            format!("Predicted: {prediction}")
+        };
+        let _ = store.log_event(
+            "gate_answer",
+            &gate_summary,
+            &json!({ "question": gate_q, "prediction": prediction, "skipped": skipped }),
+        );
+        Ok::<_, String>((gate_q, store.get_presence()))
+    })
+    .await;
+
+    match res {
+        Ok(Ok((gate_q, presence))) => {
+            app.notify_workspace("gate");
+            if !req.skipped && !req.prediction.trim().is_empty() && app.tutor.is_connected() {
+                let tutor = app.tutor.clone();
+                let pred = req.prediction.trim().to_string();
+                let proactive = presence == "copilot";
+                let prompt = format!(
+                    "[LIVE EVENT: prediction_gate_answered] Question: \"{gate_q}\" | Dylan predicted: \"{pred}\". He is running the code right now — call learn_state in a moment or compare his prediction to his code and follow up with ONE crisp Socratic check."
+                );
+                tokio::spawn(async move {
+                    let _ = tutor
+                        .send(&prompt, "event", "gate_answer", None, proactive)
+                        .await;
+                });
+            }
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_voice(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    if body.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "empty audio" })),
+        )
+            .into_response();
+    }
+    match app.tutor.transcribe_wav(body).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
     }
 }
 
@@ -1043,7 +1333,7 @@ mod tests {
         let (tx, _) = broadcast::channel(8);
         let app = Arc::new(App {
             state_dir: dir.clone(),
-            libri: LibriBridge::new(dir.join("missing.sock"), dir.join("missing.token")),
+            tutor: TutorClient::new(dir.join("missing.sock"), dir.join("missing-hex.sock")),
             updates_tx: tx,
         });
         let resp = mcp::post(
@@ -1144,6 +1434,65 @@ mod tests {
         assert_eq!(restored.state, "new");
         assert_eq!(restored.reps, 0);
         assert!(restored.is_due);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_annotations_gate_and_misconceptions_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("learn-stage-{}", uuid::Uuid::new_v4()));
+        let store = Store::init(&dir).unwrap();
+        seed::seed_if_empty(&store).unwrap();
+
+        let st = store
+            .set_stage(
+                "Heap Pointer Sim",
+                "Trace references",
+                "split",
+                "<div>sim</div>",
+                json!({ "step": 1 }),
+            )
+            .unwrap();
+        assert_eq!(st["layout"], "split");
+        let patched = store
+            .update_stage_state(json!({ "step": 2, "guess": "null" }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(patched["state"]["step"], 2);
+
+        let anns = store
+            .set_annotations(vec![json!({
+                "file": "LabProgram.java",
+                "line": 12,
+                "tone": "socratic",
+                "text": "What happens when input is empty?"
+            })])
+            .unwrap();
+        assert_eq!(anns.len(), 1);
+
+        let gate = store
+            .set_gate("What does line 8 print if n=0?", "Check loop bound")
+            .unwrap();
+        assert_eq!(gate["question"], "What does line 8 print if n=0?");
+
+        let misc = store
+            .upsert_misconception("String equality", "Uses == instead of .equals()", false)
+            .unwrap();
+        assert_eq!(misc.len(), 1);
+        let resolved = store
+            .upsert_misconception("String equality", "", true)
+            .unwrap();
+        assert!(resolved.is_empty());
+
+        let snap = store.snapshot().unwrap();
+        assert_eq!(snap["stage"]["title"], "Heap Pointer Sim");
+        assert_eq!(snap["annotations"].as_array().unwrap().len(), 1);
+        assert_eq!(snap["gate"]["question"], "What does line 8 print if n=0?");
+
+        store.clear_stage().unwrap();
+        store.clear_gate().unwrap();
+        assert!(store.get_stage().unwrap().is_none());
+        assert!(store.get_gate().unwrap().is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
