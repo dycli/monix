@@ -358,13 +358,14 @@ main.stream-shell {
   padding: 6px 12px;
   background: var(--code-chrome);
   border-bottom: 1px solid var(--edge);
-  flex-wrap: wrap;
 }
-.code-tabs { display: flex; gap: 4px; overflow-x: auto; }
+.code-tabs { display: flex; gap: 4px; overflow-x: auto; min-width: 0; }
 .code-tab {
   border: 0; background: transparent; color: var(--code-muted);
-  font: 12.5px/1 var(--font-mono); padding: 5px 8px; border-radius: 2px;
+  font: 12px/1 var(--font-mono); padding: 5px 7px; border-radius: 2px;
+  white-space: nowrap; flex: none;
 }
+.code-tab.ro { opacity: 0.72; }
 .code-tab:hover { color: var(--code-ink); background: transparent; }
 .code-tab.on {
   color: var(--code-ink); font-weight: 600;
@@ -1285,8 +1286,9 @@ function buildCodeBlock(b, listNum) {
 
   const tabs = el("div", { className: "code-tabs" }, ...files.map((f) =>
     el("button", {
-      className: "code-tab" + (f.name === curFile.name ? " on" : ""),
-      textContent: f.name + (f.editable ? "" : " (read-only)"),
+      className: "code-tab" + (f.name === curFile.name ? " on" : "") + (f.editable ? "" : " ro"),
+      textContent: f.name,
+      title: f.editable ? f.name : `${f.name} (read-only)`,
       onclick: () => {
         ui.activeFile = f.name;
         renderedBlockKeys.delete(b.id);
@@ -1318,7 +1320,7 @@ function buildCodeBlock(b, listNum) {
   const annotBox = annots.length ? el("div", { className: "code-annots" }, ...annots.map((a) =>
     el("div", { className: `annot-row ${a.tone || "socratic"}` },
       el("span", { className: "annot-ln", textContent: `L${a.line}` }),
-      el("span", { textContent: a.text })))) : null;
+      el("span", { innerHTML: renderMd(a.text).replace(/^<p>|<\/p>$/g, "") })))) : null;
 
   const outBox = el("div", { className: "code-output", hidden: !latestRun });
   if (latestRun) fillCodeOutput(outBox, latestRun);
