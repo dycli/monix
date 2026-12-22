@@ -129,19 +129,34 @@
           MemoryMax = "80G";
           MemorySwapMax = "16G";
         };
-        # Propagate an 8G MemoryMin floor + high CPU/IO priority to Dylan's desktop
+        # Propagate a 10G MemoryMin floor + high CPU/IO priority to Dylan's desktop
         # (cgroup v2 requires MemoryMin on both parent user.slice and user-1000.slice).
         systemd.slices.user.sliceConfig = {
           CPUWeight = 500;
           IOWeight = 500;
-          MemoryMin = "8G";
+          MemoryMin = "10G";
         };
         systemd.slices."user-1000".sliceConfig = {
           CPUWeight = 500;
           IOWeight = 500;
-          MemoryMin = "8G";
+          MemoryMin = "10G";
+        };
+        # Keep katara's user manager and desktop compositor below system/work
+        # processes (oom_score_adj >= 0) if a global OOM ever happens.
+        systemd.services."user@1000" = {
+          overrideStrategy = "asDropin";
+          serviceConfig.OOMScoreAdjust = -300;
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
+        # Tern's bridge daemon spawns interactive agent sessions and their
+        # subprocesses; fence them under work.slice's 74G/80G + 40/48-thread
+        # budget with tight swap and higher OOMScoreAdjust so runaway jobs get
+        # OOM-reaped inside work.slice before ever touching katara's desktop.
+        systemd.services.tern-daemon-bridge.serviceConfig = {
+          Slice = "work.slice";
+          MemorySwapMax = "4G";
+          OOMScoreAdjust = 400;
+        };
 
         keyProxy.users = [
           seat.user
@@ -225,6 +240,7 @@
               MemoryHigh = harnessMemory.high;
               MemoryMax = harnessMemory.maximum;
               MemorySwapMax = harnessMemory.swap;
+              OOMScoreAdjust = 400;
               TasksMax = 16384;
             };
           };

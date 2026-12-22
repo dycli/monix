@@ -50,6 +50,13 @@
       # degrades the user service manager; no portal in use depends on it.
       systemd.user.units."xdg-document-portal.service".enable = false;
 
+      # A single OOM-killed app/tab inside the compositor's cgroup must not
+      # trigger systemd's default OOMPolicy=stop and tear down Hyprland.
+      systemd.user.services."wayland-wm@" = {
+        overrideStrategy = "asDropin";
+        serviceConfig.OOMPolicy = "continue";
+      };
+
       services.gnome.gnome-keyring.enable = true;
       security.pam.services.greetd.enableGnomeKeyring = true;
     };

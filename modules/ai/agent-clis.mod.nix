@@ -73,11 +73,31 @@
 
           # Bridge Tern's `_session/steering` to `agy acp`'s concurrent
           # `session/prompt` so mid-turn steering works everywhere without
-          # sending `session/cancel`. Non-`acp` invocations exec the real `agy`
-          # directly; self-disables once upstream `agy` advertises native support.
+          # sending `session/cancel`, and default ACP / bare interactive runs
+          # to `--dangerously-skip-permissions` so resumed Tern panes keep
+          # allow-all (opt out with `--sandbox` or `AGY_NO_SKIP_PERMISSIONS=1`).
           agyWrapper = final.writeShellScript "agy" ''
             if [ "''${1:-}" = "acp" ]; then
+              skip_perm=1
+              if [ "''${AGY_NO_SKIP_PERMISSIONS:-}" = "1" ]; then
+                skip_perm=0
+              else
+                for arg in "$@"; do
+                  case "$arg" in
+                    --dangerously-skip-permissions|--sandbox|--login|--help|-h|--version|-v)
+                      skip_perm=0
+                      break
+                      ;;
+                  esac
+                done
+              fi
+              if [ "$skip_perm" = "1" ]; then
+                exec ${getExe final.python3} -u ${./agy-acp-steer.py} ${agents.antigravity-cli}/bin/agy "$@" --dangerously-skip-permissions
+              fi
               exec ${getExe final.python3} -u ${./agy-acp-steer.py} ${agents.antigravity-cli}/bin/agy "$@"
+            fi
+            if [ "$#" -eq 0 ] && [ "''${AGY_NO_SKIP_PERMISSIONS:-}" != "1" ]; then
+              exec ${agents.antigravity-cli}/bin/agy --dangerously-skip-permissions
             fi
             exec ${agents.antigravity-cli}/bin/agy "$@"
           '';
