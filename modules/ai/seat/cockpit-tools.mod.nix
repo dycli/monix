@@ -152,12 +152,12 @@
         '';
         jobs = ''
           # Profile: Jobs
-          - hippo2 memory: `jobs`
+          - hippo2 memory: `main`
           - Focus: Job search, applications, and career prep. Never submit or send external messages without explicit approval.
         '';
         director = ''
           # Profile: Director
-          - hippo2 memory: `director`
+          - hippo2 memory: `main`
           - Skill: read `~/.agents/skills/director/SKILL.md`.
           - Focus: Surreal AI short films, character bibles, shot lists, and visual continuity under `Director/` in the wiki.
         '';
@@ -180,7 +180,7 @@
 
       memCommand = ''
         ---
-        description: Switch this session's hippo2 memory (main, tutor, researcher, shop, socials, scratch, jobs, director)
+        description: Switch this session's hippo2 memory (main, tutor, researcher, shop, socials, scratch)
         argument-hint: "[memory]"
         ---
         Memory switcher. Target: "$ARGUMENTS".
@@ -208,8 +208,8 @@
         | `post` | `socials` | — | Social media drafts and publishing ideas; never post externally without approval |
         | `shop` | `shop` | — | Shopping watchlist, hardware/deal research, domain drop monitoring |
         | `scratch` | `scratch` | — | Throwaway experiments and isolated tests kept out of `main` |
-        | `jobs` | `jobs` | — | Job search and career prep; never submit externally without approval |
-        | `director` | `director` | `~/.agents/skills/director/SKILL.md` | Surreal AI short films, character bibles, shot lists under `Director/` |
+        | `jobs` | `main` | — | Job search and career prep; never submit externally without approval |
+        | `director` | `main` | `~/.agents/skills/director/SKILL.md` | Surreal AI short films, character bibles, shot lists under `Director/` |
 
         When asked to switch to a profile or `hippo2` memory:
         1. Look up the profile above (or read `~/.config/profiles/<name>.md` if it is a custom profile; default to using `<name>` as the memory name).
