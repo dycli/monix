@@ -79,7 +79,33 @@
   .tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--lift); font-size: 12px; vertical-align: 4px; letter-spacing: .04em; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--edge); background: var(--paper); color: var(--mid); font-size: 12px; white-space: nowrap; }
   .pill.soon { border-color: var(--accent); background: transparent; color: var(--accent); }
+  .pill.urgent { border-color: var(--accent); background: var(--accent); color: var(--lift); }
+  .pill.ink { border-color: var(--ink); background: var(--ink); color: var(--lift); }
   .loan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .loan-mini-track { height: 5px; background: var(--paper); border-radius: 99px; overflow: hidden; margin-top: 6px; max-width: 240px; }
+  .loan-mini-fill { height: 100%; background: var(--ink); border-radius: 99px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .card-head h2 { margin: 0; }
+  .seg { display: inline-flex; background: var(--paper); border: 1px solid var(--edge); border-radius: 99px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--mid); font-size: 12px; padding: 3px 10px; border-radius: 99px; }
+  .seg button.on { background: var(--ink); color: var(--lift); }
+  .debtbar-wrap { margin: 4px 0 10px; }
+  .debtbar-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--mid); margin-bottom: 6px; }
+  .debtbar-meta strong { color: var(--ink); font-weight: 600; }
+  .debtbar-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 16px; flex-wrap: wrap; font-size: 13px; color: var(--mid); padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--edge); }
+  .milestones { margin-top: 10px; border-top: 1px solid var(--edge); }
+  .ms-row { display: grid; grid-template-columns: 124px 1fr auto auto; gap: 8px 14px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--edge); font-size: 13px; }
+  .ms-row:first-child { border-top: 0; }
+  .ms-date { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .ms-date.warn { color: var(--accent); }
+  .ms-who { color: var(--mid); min-width: 0; }
+  .ms-amt { text-align: right; }
+  .ms-pace { text-align: right; white-space: nowrap; min-width: 112px; }
+  .debtbar-legend { display: flex; gap: 12px 16px; flex-wrap: wrap; font-size: 12px; color: var(--mid); margin-top: 6px; }
+  .debtbar-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .debtbar-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+  .debtbar-legend i.line { width: 12px; height: 0; border-top: 2px dashed var(--ink); border-radius: 0; }
+  .debtbar-legend i.hit { width: 12px; height: 0; border-top: 2px solid var(--accent); border-radius: 0; }
   .loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
   .loan-form label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--mid); }
   .loan-form label.full { grid-column: 1 / -1; }
@@ -105,6 +131,10 @@
     .tx select { order: 2; margin-left: -4px; }
     .hide-phone { display: none; }
     .ask { padding-left: 0; }
+    .ms-row { grid-template-columns: 1fr auto; gap: 2px 10px; }
+    .ms-who { grid-column: 1 / -1; order: 3; }
+    .ms-amt { order: 2; }
+    .ms-pace { grid-column: 1 / -1; order: 4; text-align: left; }
   }
 </style>
 </head>
@@ -175,6 +205,7 @@
 
   <section id="debt" data-tab hidden>
     <div class="card"><div class="tiles" id="debttiles"></div></div>
+    <div class="card" id="debtbar-debt-card"></div>
     <div class="card"><h2>Owed at each month's end</h2><div id="owedchart"></div></div>
     <div class="card">
       <h2>Payments and charges</h2>
@@ -186,6 +217,7 @@
 
   <section id="loans" data-tab hidden>
     <div class="card"><div class="tiles" id="loantiles"></div></div>
+    <div class="card" id="debtbar-loans-card"></div>
     <div class="actions">
       <button class="main" id="addloan">Add loan or balance transfer</button>
     </div>
@@ -195,6 +227,11 @@
     </div>
     <div class="card" id="btcard"><h2>Balance transfers</h2><div id="btlist"></div></div>
     <div class="card" id="loancard"><h2>Loans</h2><div id="loanlist"></div></div>
+    <div class="card" id="untrackedcard" hidden>
+      <h2>Other debt accounts</h2>
+      <p class="soft small" style="margin:0 0 8px">Linked cards or manual loans with a balance not yet tracked above. Click Track to add promo dates and include them in your payoff plan.</p>
+      <div id="untrackedlist"></div>
+    </div>
   </section>
 
   <section id="recurring" data-tab hidden>
@@ -572,7 +609,11 @@ function sankey() {
 let sankeyWidth = 0;
 addEventListener("resize", () => {
   const w = $("main").clientWidth;
-  if (data && w !== sankeyWidth) { sankeyWidth = w; sankey(); }
+  if (data && w !== sankeyWidth) {
+    sankeyWidth = w;
+    sankey();
+    renderDebtBars();
+  }
 });
 
 async function go(m) {
@@ -712,6 +753,7 @@ function debt() {
   tiles($("#debttiles"), [["Owed", usd(now, false)], [`Paid in ${monthName(current, false)}`, usd(sum(current, "payments"), false)],
     [back == null ? "Charged" : "Since " + monthName(months.at(-4), false), back == null ? usd(sum(current, "charges"), false) :
       (now <= back ? "−" : "+") + usd(Math.abs(now - back), false), back == null || now > back]]);
+  renderDebtBar($("#debtbar-debt-card"), debtBarModeDebt, (m) => { debtBarModeDebt = m; renderDebtBars(); });
   lineChart($("#owedchart"), months.map((m) => ({ label: monthName(m, false), v: owed(m) })),
     "Total owed at each month's end", "Not enough history yet.", "#b0482a");
   pairChart($("#debtflow"), months.map((m) => ({ key: m, a: sum(m, "payments"), b: sum(m, "charges") })),
@@ -751,10 +793,10 @@ function ordinal(n) {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
-function fmtPromoDate(s) {
+function fmtPromoDate(s, shortYr = false) {
   if (!s) return "";
-  if (s.length === 7) return new Date(s + "-15T12:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
-  return new Date(s + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  if (s.length === 7) return new Date(s + "-15T12:00").toLocaleDateString(undefined, { month: "short", year: shortYr ? "2-digit" : "numeric" });
+  return new Date(s + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: shortYr ? "2-digit" : "numeric" });
 }
 
 function promoEndDate(s) {
@@ -771,41 +813,477 @@ function promoMeta(l) {
   const end = promoEndDate(l.promo_ends);
   const now = new Date();
   const daysLeft = Math.ceil((end - now) / 86400000);
-  const monthsLeft = Math.max(0, (end.getFullYear() - now.getFullYear()) * 12 + (end.getMonth() - now.getMonth()));
+  const monthsExact = Math.max(0, daysLeft / 30.4375);
+  const monthsLabel = monthsExact < 10 ? monthsExact.toFixed(1).replace(/\.0$/, "") : String(Math.round(monthsExact));
   const soon = daysLeft <= 60;
-  const label = daysLeft < 0 ? `ended ${fmtPromoDate(l.promo_ends)}`
+  const expired = daysLeft < 0;
+  const label = expired ? `ended ${fmtPromoDate(l.promo_ends)}`
     : daysLeft <= 45 ? `${daysLeft}d left · ends ${fmtPromoDate(l.promo_ends)}`
-    : `${monthsLeft} mo left · ends ${fmtPromoDate(l.promo_ends)}`;
-  const perMonth = daysLeft > 0 && (l.balance || 0) > 0 ? l.balance / Math.max(1, monthsLeft) : null;
-  return { end, daysLeft, monthsLeft, soon, label, perMonth };
+    : `${monthsLabel} mo left · ends ${fmtPromoDate(l.promo_ends)}`;
+  const perMonth = daysLeft > 0 && (l.balance || 0) > 0 ? l.balance / Math.max(1, monthsExact) : null;
+  return { end, daysLeft, monthsExact, monthsLabel, soon, expired, label, perMonth };
+}
+
+function loanPeak(l) {
+  const bal = Math.max(0, l.balance || 0);
+  let peak = Math.max(bal, l.original || 0);
+  if (l.account_id && l.own_balance == null) {
+    const a = (data.accounts || []).find((x) => x.id === l.account_id);
+    if (a) {
+      if ((a.statement || 0) > peak) peak = a.statement;
+      const minMonth = l.opened ? l.opened.slice(0, 7) : shift(current, -6);
+      const ms = [...new Set((data.flows || []).filter((f) => f.account === a.id && f.month >= minMonth).map((f) => f.month))];
+      for (const m of ms) {
+        const b = balanceAt(a, m);
+        if (b > peak) peak = b;
+      }
+    }
+  }
+  return peak;
+}
+
+function debtItems(mode) {
+  const loansList = data.loans || [];
+  const linkedByAcct = new Map();
+  for (const l of loansList) {
+    if (l.account_id) linkedByAcct.set(l.account_id, l);
+  }
+  const items = [];
+  for (const l of loansList) {
+    const bal = Math.max(0, l.balance || 0);
+    if (bal <= 0.005) continue;
+    const peak = loanPeak(l);
+    const p = promoMeta(l);
+    const title = `${l.name}${l.account_mask && !l.name.includes(l.account_mask) ? " ··" + l.account_mask : ""}`;
+    const accruingNow = p ? p.expired : (l.apr != null && l.apr > 3);
+    items.push({
+      id: l.id,
+      title,
+      shortTitle: l.account_mask ? `${l.lender || l.name.split(" ")[0]} ··${l.account_mask}` : l.name,
+      balance: bal,
+      peak,
+      paidDown: Math.max(0, peak - bal),
+      apr: l.apr,
+      revert_apr: l.revert_apr,
+      promo_ends: l.promo_ends,
+      promo: p,
+      accruingNow,
+      account_id: l.account_id,
+      tracked: true,
+    });
+  }
+  if (mode === "all") {
+    for (const a of (data.accounts || []).filter((x) => x.debt && (x.balance || 0) > 0.005)) {
+      if (linkedByAcct.has(a.id)) continue;
+      const bal = Math.max(0, a.balance || 0);
+      const peak = Math.max(bal, a.statement || 0);
+      const title = `${a.name || "Account"}${a.mask ? " ··" + a.mask : ""}`;
+      items.push({
+        id: a.id,
+        title,
+        shortTitle: a.mask ? `${a.institution || a.name.split(" ")[0]} ··${a.mask}` : title,
+        balance: bal,
+        peak,
+        paidDown: Math.max(0, peak - bal),
+        apr: a.apr,
+        revert_apr: null,
+        promo_ends: null,
+        promo: null,
+        accruingNow: a.apr != null && a.apr > 0,
+        account_id: a.id,
+        tracked: false,
+      });
+    }
+  }
+  return items;
+}
+
+// Compute ordered tranches, cumulative interest-hit deadlines, and the
+// binding (bottleneck) monthly paydown pace required to clear every deadline.
+function debtPlan(items) {
+  const nowItems = items.filter((x) => x.accruingNow).sort((a, b) => b.balance - a.balance);
+  const datedItems = items.filter((x) => !x.accruingNow && x.promo).sort((a, b) => a.promo.end - b.promo.end || b.balance - a.balance);
+  const undatedItems = items.filter((x) => !x.accruingNow && !x.promo).sort((a, b) => b.balance - a.balance);
+
+  const totalRemaining = items.reduce((n, x) => n + x.balance, 0);
+  const totalPaidDown = items.reduce((n, x) => n + x.paidDown, 0);
+  const totalScale = totalRemaining + totalPaidDown;
+
+  // Group dated promo items by their exact promo_ends key.
+  const dateGroups = [];
+  for (const it of datedItems) {
+    let g = dateGroups.find((x) => x.key === it.promo_ends);
+    if (!g) {
+      g = { key: it.promo_ends, end: it.promo.end, promo: it.promo, items: [], balance: 0 };
+      dateGroups.push(g);
+    }
+    g.items.push(it);
+    g.balance += it.balance;
+  }
+
+  const milestones = [];
+  let cumRemaining = 0;
+  if (nowItems.length) {
+    const b = nowItems.reduce((n, x) => n + x.balance, 0);
+    cumRemaining += b;
+    milestones.push({
+      kind: "now",
+      key: "now",
+      label: "Interest now",
+      shortLabel: "Interest now",
+      countdown: "Accruing today",
+      items: nowItems,
+      balance: b,
+      cumulative: cumRemaining,
+      monthsExact: 0,
+      pacePerMonth: null,
+      urgent: true,
+    });
+  }
+  let cumPromo = 0;
+  for (const g of dateGroups) {
+    cumRemaining += g.balance;
+    cumPromo += g.balance;
+    const months = Math.max(1, g.promo.monthsExact);
+    milestones.push({
+      kind: "promo",
+      key: g.key,
+      label: fmtPromoDate(g.key),
+      shortLabel: fmtPromoDate(g.key, true),
+      countdown: g.promo.daysLeft <= 45 ? `${g.promo.daysLeft}d left` : `${g.promo.monthsLabel} mo left`,
+      items: g.items,
+      balance: g.balance,
+      cumulative: cumRemaining,
+      cumulativePromo: cumPromo,
+      monthsExact: g.promo.monthsExact,
+      pacePerMonth: cumPromo / months,
+      soon: g.promo.soon,
+      urgent: g.promo.daysLeft <= 45,
+    });
+  }
+  if (undatedItems.length) {
+    const b = undatedItems.reduce((n, x) => n + x.balance, 0);
+    cumRemaining += b;
+    milestones.push({
+      kind: "tbd",
+      key: "tbd",
+      label: "No deadline / TBD",
+      shortLabel: "TBD",
+      countdown: "No promo date set",
+      items: undatedItems,
+      balance: b,
+      cumulative: cumRemaining,
+      monthsExact: null,
+      pacePerMonth: null,
+      urgent: false,
+    });
+  }
+
+  const promoMilestones = milestones.filter((m) => m.kind === "promo");
+  let bottleneck = null;
+  for (const m of promoMilestones) {
+    if (!bottleneck || m.pacePerMonth > bottleneck.pacePerMonth) bottleneck = m;
+  }
+
+  // Payments made in the current month across linked accounts in this view.
+  const acctIds = new Set(items.map((x) => x.account_id).filter(Boolean));
+  let paidThisMonth = 0;
+  for (const id of acctIds) paidThisMonth += flowOf(id, current).payments || 0;
+
+  return {
+    items,
+    nowItems,
+    dateGroups,
+    undatedItems,
+    milestones,
+    promoMilestones,
+    bottleneck,
+    totalRemaining,
+    totalPaidDown,
+    totalScale,
+    paidThisMonth,
+  };
+}
+
+let debtBarModeLoans = "tracked";
+let debtBarModeDebt = "all";
+
+function renderDebtBars() {
+  if (!data) return;
+  renderDebtBar($("#debtbar-loans-card"), debtBarModeLoans, (m) => { debtBarModeLoans = m; renderDebtBars(); });
+  renderDebtBar($("#debtbar-debt-card"), debtBarModeDebt, (m) => { debtBarModeDebt = m; renderDebtBars(); });
+}
+
+function renderDebtBar(card, mode, onSwitch) {
+  if (!card) return;
+  const items = debtItems(mode);
+  const plan = debtPlan(items);
+
+  const head = el("div", { className: "card-head" },
+    el("h2", { textContent: "Debt payoff bar" }),
+    el("div", { className: "seg", role: "tablist", "aria-label": "Debt bar scope" },
+      el("button", { type: "button", className: mode === "tracked" ? "on" : "", textContent: "Tracked loans", onclick: () => onSwitch("tracked") }),
+      el("button", { type: "button", className: mode === "all" ? "on" : "", textContent: "All debt", onclick: () => onSwitch("all") })));
+
+  if (!items.length || plan.totalScale <= 0) {
+    card.replaceChildren(head, el("p", { className: "soft small", style: "margin:0", textContent: "No active balances to plot yet." }));
+    return;
+  }
+
+  // Palette fits the paper theme: deep rust (accruing now) -> warm terracotta
+  // steps (soonest to furthest promo deadline) -> warm taupe (no deadline).
+  const PROMO_COLORS = ["#b0482a", "#cf723e", "#c69952", "#7d9070", "#6f8594"];
+  const COLOR_NOW = "#8c2b18";
+  const COLOR_TBD = "#bdb1a0";
+
+  const W = Math.max(300, $("main").clientWidth - 74);
+  const narrow = W < 560;
+  const PAD = 6;
+  const BAR_X = PAD;
+  const BAR_W = W - PAD * 2;
+  const BAR_Y = 52;
+  const BAR_H = 34;
+  const H = 138;
+  const px = (v) => BAR_X + (v / plan.totalScale) * BAR_W;
+
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `Total debt ${usd(plan.totalRemaining, false)} with interest deadlines and monthly payoff target` });
+
+  // Subtle diagonal hatch pattern for the cleared / paid-down progress region.
+  const defs = svg("defs", {},
+    svg("pattern", { id: `cleared-hatch-${mode}`, width: 8, height: 8, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+      svg("rect", { width: 8, height: 8, fill: "#2b2620" }),
+      svg("line", { x1: 0, y1: 0, x2: 0, y2: 8, stroke: "#474038", "stroke-width": 2 })),
+    svg("clipPath", { id: `debtbar-clip-${mode}` },
+      svg("rect", { x: BAR_X, y: BAR_Y, width: BAR_W, height: BAR_H, rx: 8 })));
+  s.append(defs);
+
+  // Base track
+  s.append(svg("rect", { x: BAR_X, y: BAR_Y, width: BAR_W, height: BAR_H, rx: 8, fill: "#e4d9c6" }));
+
+  const barGroup = svg("g", { "clip-path": `url(#debtbar-clip-${mode})` });
+  let cursor = 0;
+
+  // 1) Paid-down progress segment on the far left (grows rightward as balances drop).
+  if (plan.totalPaidDown > 1) {
+    const x0 = px(0), w = px(plan.totalPaidDown) - x0;
+    const r = svg("rect", { x: x0, y: BAR_Y, width: Math.max(2, w), height: BAR_H, fill: `url(#cleared-hatch-${mode})` });
+    hover(r, `Paid down so far: ${usd(plan.totalPaidDown)} from tracked peaks (${Math.round(100 * plan.totalPaidDown / plan.totalScale)}%)`);
+    barGroup.append(r);
+    if (w > 54) {
+      barGroup.append(svg("text", { x: x0 + w / 2, y: BAR_Y + BAR_H / 2 + 4, "text-anchor": "middle",
+        style: "fill:#f4ede1;font-size:11px;font-weight:600;pointer-events:none" }, `−${short(plan.totalPaidDown)}`));
+    }
+    cursor = plan.totalPaidDown;
+  }
+
+  // 2) Draw each milestone group's individual card sub-segments & record vertical marker lines.
+  const hitLines = [];
+  let promoIdx = 0;
+  for (const ms of plan.milestones) {
+    const color = ms.kind === "now" ? COLOR_NOW
+      : ms.kind === "promo" ? PROMO_COLORS[Math.min(promoIdx++, PROMO_COLORS.length - 1)]
+      : COLOR_TBD;
+    const groupStart = cursor;
+    for (let i = 0; i < ms.items.length; i++) {
+      const it = ms.items[i];
+      const x0 = px(cursor), x1 = px(cursor + it.balance), w = Math.max(1, x1 - x0);
+      const r = svg("rect", { x: x0, y: BAR_Y, width: w, height: BAR_H, fill: color, style: "cursor:default" });
+      const rateTxt = it.promo
+        ? `${it.apr != null ? it.apr + "%" : "Promo"} → ${it.revert_apr != null ? it.revert_apr + "%" : "revert"} on ${fmtPromoDate(it.promo_ends)}${it.promo.perMonth ? ` (~${usd(it.promo.perMonth, false)}/mo)` : ""}`
+        : it.apr != null ? `${it.apr}% APR` : "APR TBD";
+      hover(r, `${it.title}: ${usd(it.balance)} · ${rateTxt}`);
+      barGroup.append(r);
+      if (i > 0) {
+        barGroup.append(svg("line", { x1: x0, x2: x0, y1: BAR_Y, y2: BAR_Y + BAR_H, stroke: "#f4ede1", "stroke-width": 1.2, opacity: 0.7 }));
+      }
+      if (w > (narrow ? 56 : 74)) {
+        const lbl = w > 125 ? `${it.shortTitle} ${short(it.balance)}` : short(it.balance);
+        barGroup.append(svg("text", { x: x0 + w / 2, y: BAR_Y + BAR_H / 2 + 4, "text-anchor": "middle",
+          style: "fill:#f4ede1;font-size:11px;font-weight:600;pointer-events:none" }, lbl));
+      }
+      cursor += it.balance;
+    }
+    if (cursor > groupStart && (ms.kind === "now" || ms.kind === "promo")) {
+      hitLines.push({
+        x: px(cursor),
+        at: cursor,
+        ms,
+        topText: ms.shortLabel,
+        subText: ms.kind === "now" ? `${short(ms.balance)} now` : `${short(ms.cumulativePromo)} · ${short(ms.pacePerMonth)}/mo`,
+      });
+    }
+  }
+  s.append(barGroup);
+
+  // Subtle outer frame on the bar.
+  s.append(svg("rect", { x: BAR_X, y: BAR_Y, width: BAR_W, height: BAR_H, rx: 8, fill: "none", stroke: "#d6cab6", "stroke-width": 1 }));
+
+  // 3) Place top "when interest hits" milestone vertical lines with collision avoidance.
+  const minGap = narrow ? 74 : 96;
+  const placedTop = [];
+  for (const h of hitLines) {
+    let lx = Math.max(BAR_X + 32, Math.min(BAR_X + BAR_W - 32, h.x));
+    let tier = 0;
+    for (const prev of placedTop) {
+      if (Math.abs(lx - prev.lx) < minGap && prev.tier === 0) {
+        tier = 1;
+        break;
+      }
+    }
+    placedTop.push({ ...h, lx, tier });
+  }
+  for (const h of placedTop) {
+    const topY = h.tier === 0 ? 14 : 30;
+    const isNow = h.ms.kind === "now";
+    const lineColor = isNow ? COLOR_NOW : "#b0482a";
+    const g = svg("g", {});
+    // Vertical line slicing cleanly across the bar.
+    g.append(svg("line", { x1: h.x, x2: h.x, y1: topY + 12, y2: BAR_Y + BAR_H + 8,
+      stroke: lineColor, "stroke-width": 1.75 }));
+    g.append(svg("circle", { cx: h.x, cy: BAR_Y, r: 3.5, fill: lineColor, stroke: "#f4ede1", "stroke-width": 1.5 }));
+    const anchor = h.x > BAR_X + BAR_W - 44 ? "end" : h.x < BAR_X + 44 ? "start" : "middle";
+    const tx = anchor === "end" ? Math.min(h.x, BAR_X + BAR_W) : anchor === "start" ? Math.max(h.x, BAR_X) : h.lx;
+    g.append(svg("text", { x: tx, y: topY, "text-anchor": anchor,
+      style: `fill:${lineColor};font-size:11.5px;font-weight:700` }, h.topText));
+    g.append(svg("text", { x: tx, y: topY + 11, "text-anchor": anchor,
+      style: "fill:#6b6156;font-size:10.5px" }, h.subText));
+    hover(g, isNow
+      ? `Paying interest now: ${usd(h.ms.balance)} across ${h.ms.items.map((x) => x.shortTitle).join(", ")}`
+      : `Interest hits ${h.ms.label} (${h.ms.countdown}): clear ${usd(h.ms.cumulativePromo, false)} cumulative (~${usd(h.ms.pacePerMonth, false)}/mo)`);
+    s.append(g);
+  }
+
+  // 4) Bottom "where we need to be" progress marker:
+  //    Shows today's cleared edge (left) + 30-day on-pace target line (+bottleneck/mo).
+  const nextMonthVal = plan.bottleneck
+    ? Math.min(plan.totalScale, plan.totalPaidDown + plan.bottleneck.pacePerMonth)
+    : null;
+  let paceAnchor = null;
+  if (nextMonthVal != null && nextMonthVal > plan.totalPaidDown + 50) {
+    const tx = px(nextMonthVal);
+    const tg = svg("g", {});
+    tg.append(svg("line", { x1: tx, x2: tx, y1: BAR_Y - 3, y2: BAR_Y + BAR_H + 16,
+      stroke: "#2b2620", "stroke-width": 1.75, "stroke-dasharray": "4 3" }));
+    tg.append(svg("polygon", { points: `${tx},${BAR_Y + BAR_H + 2} ${tx - 4.5},${BAR_Y + BAR_H + 9} ${tx + 4.5},${BAR_Y + BAR_H + 9}`,
+      fill: "#2b2620" }));
+    paceAnchor = tx > BAR_X + BAR_W - 88 ? "end" : tx < BAR_X + 88 ? "start" : "middle";
+    const lx = paceAnchor === "end" ? BAR_X + BAR_W : paceAnchor === "start" ? BAR_X : tx;
+    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 26, "text-anchor": paceAnchor,
+      style: "fill:#2b2620;font-size:11.5px;font-weight:700" },
+      `30d pace target (+${short(plan.bottleneck.pacePerMonth)})`));
+    tg.append(svg("text", { x: lx, y: BAR_Y + BAR_H + 39, "text-anchor": paceAnchor,
+      style: "fill:#6b6156;font-size:10.5px" },
+      `to beat ${plan.bottleneck.shortLabel}`));
+    hover(tg, `Where you need to be in 30 days: pay down ${usd(plan.bottleneck.pacePerMonth, false)}/mo to clear ${usd(plan.bottleneck.cumulativePromo, false)} before ${plan.bottleneck.label}`);
+    s.append(tg);
+  }
+  // Baseline endpoints ($0 cleared -> total), omitted if they would collide with the pace label.
+  if (paceAnchor !== "start") {
+    s.append(svg("text", { x: BAR_X, y: BAR_Y + BAR_H + 15, "text-anchor": "start", style: "fill:#978b7d;font-size:10.5px" },
+      plan.totalPaidDown > 1 ? `${short(plan.totalPaidDown)} paid` : "$0 paid"));
+  }
+  if (paceAnchor !== "end") {
+    s.append(svg("text", { x: BAR_X + BAR_W, y: BAR_Y + BAR_H + 15, "text-anchor": "end", style: "fill:#978b7d;font-size:10.5px" },
+      `${usd(plan.totalRemaining, false)} left`));
+  }
+
+  // Summary line above bar
+  const meta = el("div", { className: "debtbar-meta" },
+    el("span", {},
+      el("strong", { className: "money", textContent: usd(plan.totalRemaining, false) }),
+      ` remaining${plan.totalPaidDown > 1 ? ` · ${usd(plan.totalPaidDown, false)} paid down from peak` : ""}`),
+    plan.bottleneck
+      ? el("span", {},
+          "Pace needed: ",
+          el("strong", { className: "money", textContent: `${usd(plan.bottleneck.pacePerMonth, false)}/mo` }),
+          ` to beat ${plan.bottleneck.label}`)
+      : null);
+
+  // Legend
+  const legend = el("div", { className: "debtbar-legend" },
+    plan.totalPaidDown > 1 ? el("span", {}, el("i", { style: "background:#2b2620" }), "Paid down") : null,
+    plan.nowItems.length ? el("span", {}, el("i", { style: `background:${COLOR_NOW}` }), "Paying interest now") : null,
+    plan.promoMilestones.length ? el("span", {}, el("i", { style: "background:#b0482a" }), "Promo tranches (soonest → latest)") : null,
+    plan.undatedItems.length ? el("span", {}, el("i", { style: `background:${COLOR_TBD}` }), "No deadline / TBD") : null,
+    plan.promoMilestones.length ? el("span", {}, el("i", { className: "hit" }), "Interest hits") : null,
+    plan.bottleneck ? el("span", {}, el("i", { className: "line" }), "30-day progress target") : null);
+
+  // Chronological milestone schedule right beneath the bar
+  const msBox = el("div", { className: "milestones" }, ...plan.milestones.map((ms) => {
+    const isPeak = plan.bottleneck && ms.key === plan.bottleneck.key;
+    const paceNode = ms.kind === "promo"
+      ? el("span", { className: "ms-pace money" },
+          el("strong", { textContent: `${usd(ms.pacePerMonth, false)}/mo` }),
+          isPeak ? el("span", { className: "pill soon", style: "margin-left:6px", textContent: "Peak pace" }) : null)
+      : el("span", { className: "ms-pace soft", textContent: ms.kind === "now" ? "High APR" : "–" });
+    return el("div", { className: "ms-row" },
+      el("div", {},
+        el("div", { className: "ms-date" + (ms.urgent || ms.soon ? " warn" : ""), textContent: ms.label }),
+        el("div", { className: "soft", style: "font-size:12px", textContent: ms.countdown })),
+      el("div", { className: "ms-who", textContent: ms.items.map((x) => `${x.shortTitle} (${usd(x.balance, false)})`).join(" · ") }),
+      el("div", { className: "ms-amt money out", textContent: usd(ms.balance, false) }),
+      paceNode);
+  }));
+
+  // Actual vs required monthly pace footer
+  const paceStatus = plan.bottleneck
+    ? (plan.paidThisMonth >= plan.bottleneck.pacePerMonth
+      ? `On pace in ${monthName(current, false)}`
+      : `${usd(plan.bottleneck.pacePerMonth - plan.paidThisMonth, false)} short of pace in ${monthName(current, false)}`)
+    : "";
+  const foot = el("div", { className: "debtbar-foot" },
+    el("span", {}, `Paid in ${monthName(current, false)} on these accounts: `,
+      el("strong", { className: "money", textContent: usd(plan.paidThisMonth, false) })),
+    paceStatus ? el("span", { className: plan.paidThisMonth < plan.bottleneck.pacePerMonth ? "warn" : "mid", textContent: paceStatus }) : null);
+
+  card.replaceChildren(head, meta, el("div", { className: "debtbar-wrap" }, s), legend, msBox, foot);
 }
 
 function loans() {
   const list = data.loans || [];
-  const total = list.reduce((n, l) => n + (l.balance || 0), 0);
-  const promoZero = list.filter((l) => l.apr === 0 && (!l.promo_ends || promoMeta(l).daysLeft >= 0))
-    .reduce((n, l) => n + (l.balance || 0), 0);
-  const dated = list.filter((l) => l.promo_ends).map((l) => ({ l, p: promoMeta(l) }))
-    .sort((a, b) => a.p.end - b.p.end);
-  const next = dated[0];
-  tiles($("#loantiles"), [
-    ["Total tracked", usd(total, false), total > 0],
-    ["At 0% promo", usd(promoZero, false), false],
-    ["Next promo ends", next ? fmtPromoDate(next.l.promo_ends) : "–", next ? next.p.soon : false],
-  ]);
+  const items = debtItems("tracked");
+  const plan = debtPlan(items);
+  const next = plan.promoMilestones[0] || null;
+  const minSum = list.reduce((n, l) => n + (l.minimum || 0), 0);
 
-  const bts = list.filter((l) => l.kind === "balance_transfer");
-  const others = list.filter((l) => l.kind !== "balance_transfer");
+  const tile = (label, value, sub, red) => el("div", { className: "tile" },
+    el("div", { className: "label", textContent: label }),
+    el("div", { className: "value money" + (red ? " out" : ""), textContent: value }),
+    sub ? el("div", { className: "of money", textContent: sub }) : null);
+  $("#loantiles").replaceChildren(
+    tile("Total tracked", usd(plan.totalRemaining, false), minSum > 0 ? `${usd(minSum, false)}/mo minimums` : `${list.length} tracked`, plan.totalRemaining > 0),
+    tile("Pace needed", plan.bottleneck ? `${usd(plan.bottleneck.pacePerMonth, false)}/mo` : "–",
+      plan.bottleneck ? `to clear ${plan.bottleneck.shortLabel}` : "add promo dates", false),
+    tile("Next interest hits", next ? next.label : "–",
+      next ? `${next.countdown} · ${usd(next.balance, false)}` : "no deadlines", next ? (next.soon || next.urgent) : false));
+
+  renderDebtBar($("#debtbar-loans-card"), debtBarModeLoans, (m) => { debtBarModeLoans = m; renderDebtBars(); });
+
+  const sortUrgent = (a, b) => {
+    const pa = promoMeta(a), pb = promoMeta(b);
+    if (pa && pb) return pa.end - pb.end || (b.balance || 0) - (a.balance || 0);
+    if (pa) return -1;
+    if (pb) return 1;
+    return (b.balance || 0) - (a.balance || 0);
+  };
+  const bts = list.filter((l) => l.kind === "balance_transfer").sort(sortUrgent);
+  const others = list.filter((l) => l.kind !== "balance_transfer").sort(sortUrgent);
 
   const renderRow = (l) => {
     const p = promoMeta(l);
+    const peak = loanPeak(l);
+    const bal = Math.max(0, l.balance || 0);
+    const paidDown = Math.max(0, peak - bal);
+    const pctCleared = peak > 0 ? Math.min(100, Math.round(100 * paidDown / peak)) : 0;
+
     const rateBits = [];
     if (l.apr != null) rateBits.push(`${l.apr}% APR`);
     else if (l.kind === "balance_transfer") rateBits.push("APR TBD");
     if (p) {
       rateBits.push(p.label);
       if (l.revert_apr != null) rateBits.push(`then ${l.revert_apr}%`);
-      if (p.perMonth != null && l.apr === 0) rateBits.push(`~${usd(p.perMonth, false)}/mo to clear`);
+      if (p.perMonth != null) rateBits.push(`~${usd(p.perMonth, false)}/mo to clear`);
     } else if (l.kind === "balance_transfer") {
       rateBits.push("promo end TBD");
     }
@@ -815,9 +1293,10 @@ function loans() {
     if (l.lender) metaBits.push(l.lender);
     if (l.minimum != null) metaBits.push(`${usd(l.minimum)}/mo min`);
     if (l.due_day != null) metaBits.push(`due ${ordinal(l.due_day)}`);
-    if (l.original != null && l.balance != null && l.original > 0) {
-      if (l.kind === "balance_transfer") metaBits.push(`${usd(l.original, false)} transferred`);
-      else if (l.original > l.balance) metaBits.push(`${Math.round(100 * (1 - l.balance / l.original))}% paid off of ${usd(l.original, false)}`);
+    if (paidDown > 1 && peak > 0) {
+      metaBits.push(`${usd(paidDown, false)} paid down (${pctCleared}% of ${usd(peak, false)})`);
+    } else if (l.original != null && l.original > 0 && l.kind === "balance_transfer") {
+      metaBits.push(`${usd(l.original, false)} transferred`);
     }
     if (l.fee != null) metaBits.push(`${usd(l.fee)} fee`);
     if (l.opened) metaBits.push(`started ${fmtPromoDate(l.opened)}`);
@@ -829,15 +1308,20 @@ function loans() {
     if (l.notes) metaBits.push(l.notes);
 
     const title = `${l.name}${l.account_mask && !l.name.includes(l.account_mask) ? " ··" + l.account_mask : ""}`;
+    const pillClass = p ? (p.expired ? "pill urgent" : p.soon ? "pill soon" : "pill") : "pill";
+    const pillText = p ? (p.expired ? "Promo ended" : `Ends ${fmtPromoDate(l.promo_ends)}`) : (l.kind === "balance_transfer" ? "Date TBD" : null);
+
     return el("div", { className: "row" },
       el("div", { className: "grow" },
         el("div", { className: "loan-head" },
           el("span", { textContent: title }),
-          p ? el("span", { className: "pill" + (p.soon ? " soon" : ""), textContent: p.daysLeft < 0 ? "Promo ended" : `Ends ${fmtPromoDate(l.promo_ends)}` }) : null),
-        el("div", { className: p?.soon ? "warn" : "mid small", textContent: rateBits.join(" · ") }),
-        metaBits.length ? el("div", { className: "sub", textContent: metaBits.join(" · ") }) : null),
+          pillText ? el("span", { className: pillClass, textContent: pillText }) : null),
+        el("div", { className: p?.soon || p?.expired ? "warn" : "mid small", textContent: rateBits.join(" · ") }),
+        metaBits.length ? el("div", { className: "sub", textContent: metaBits.join(" · ") }) : null,
+        paidDown > 1 ? el("div", { className: "loan-mini-track", title: `${pctCleared}% paid down (${usd(paidDown, false)} of ${usd(peak, false)})` },
+          el("div", { className: "loan-mini-fill", style: `width:${pctCleared}%` })) : null),
       el("div", { style: "display:flex;align-items:baseline;gap:8px" },
-        el("span", { className: "money" + ((l.balance || 0) > 0 ? " out" : ""), textContent: usd(l.balance) }),
+        el("span", { className: "money" + (bal > 0 ? " out" : ""), textContent: usd(l.balance) }),
         el("button", { className: "quiet", textContent: "Edit", onclick: () => openLoanForm(l) })));
   };
 
@@ -846,12 +1330,39 @@ function loans() {
     : [el("p", { className: "soft small", style: "margin:0", textContent: "No balance transfers tracked yet." })]));
   $("#loancard").hidden = !others.length;
   $("#loanlist").replaceChildren(...others.map(renderRow));
+
+  // Surface other debt accounts with balances >= $100 not yet linked to a loan.
+  const linkedIds = new Set(list.map((l) => l.account_id).filter(Boolean));
+  const untracked = (data.accounts || [])
+    .filter((a) => a.debt && (a.balance || 0) >= 100 && !linkedIds.has(a.id))
+    .sort((a, b) => (b.balance || 0) - (a.balance || 0));
+  $("#untrackedcard").hidden = !untracked.length;
+  $("#untrackedlist").replaceChildren(...untracked.map((a) => {
+    const dueDay = a.due ? Number(a.due.slice(8, 10)) : null;
+    const prefill = {
+      name: `${a.name || "Card"}${a.mask ? " ··" + a.mask : ""}`,
+      kind: a.subtype === "loan" ? "personal" : "balance_transfer",
+      lender: a.institution !== "Kept by hand" ? a.institution : "",
+      account_id: a.id,
+      revert_apr: a.apr,
+      minimum: a.minimum && a.minimum > 0 ? a.minimum : null,
+      due_day: dueDay || null,
+    };
+    return el("div", { className: "row" },
+      el("div", { className: "grow" },
+        el("div", { textContent: `${a.name || "Account"}${a.mask ? " ··" + a.mask : ""}` }),
+        el("div", { className: "sub", textContent: details(a) })),
+      el("div", { style: "display:flex;align-items:baseline;gap:8px" },
+        el("span", { className: "money out", textContent: usd(a.balance) }),
+        el("button", { className: "quiet", textContent: "+ Track", onclick: () => openLoanForm(prefill, true) })));
+  }));
 }
 
-function openLoanForm(existing = null) {
+function openLoanForm(existing = null, isNewPrefill = false) {
   const card = $("#loanformcard");
   const form = $("#loanform");
-  $("#loanformtitle").textContent = existing ? `Edit ${existing.name}` : "Add loan or balance transfer";
+  const editing = existing && !isNewPrefill;
+  $("#loanformtitle").textContent = editing ? `Edit ${existing.name}` : "Add loan or balance transfer";
 
   const field = (label, name, opts = {}) => {
     const inp = opts.type === "select"
@@ -869,7 +1380,7 @@ function openLoanForm(existing = null) {
     field("Kind", "kind", { type: "select", value: existing?.kind || "balance_transfer", options: LOAN_KINDS }),
     field("Lender", "lender", { value: existing?.lender, placeholder: "e.g. Fidelity, Bank of America" }),
     field("Linked account (optional)", "account_id", { type: "select", value: existing?.account_id || "", options: acctOpts }),
-    field("Current balance ($)", "balance", { type: "number", step: "0.01", value: existing?.own_balance ?? (existing?.account_id ? "" : existing?.balance), placeholder: "Blank uses linked account" }),
+    field("Current balance ($)", "balance", { type: "number", step: "0.01", value: editing ? (existing?.own_balance ?? (existing?.account_id ? "" : existing?.balance)) : "", placeholder: "Blank uses linked account" }),
     field("Original amount ($)", "original", { type: "number", step: "0.01", value: existing?.original, placeholder: "Optional" }),
     field("Current APR (%)", "apr", { type: "number", step: "0.01", value: existing?.apr, placeholder: "e.g. 0" }),
     field("Promo ends (YYYY-MM or YYYY-MM-DD)", "promo_ends", { value: existing?.promo_ends, placeholder: "e.g. 2027-10" }),
@@ -880,10 +1391,10 @@ function openLoanForm(existing = null) {
     field("Started (YYYY-MM-DD)", "opened", { value: existing?.opened, placeholder: "e.g. 2026-12-13" }),
     field("Notes", "notes", { value: existing?.notes, placeholder: "e.g. 10 billing cycles, from Citi 6520", full: true }),
     el("div", { className: "form-actions" },
-      el("button", { type: "submit", className: "main", textContent: existing ? "Save changes" : "Save" }),
+      el("button", { type: "submit", className: "main", textContent: editing ? "Save changes" : "Save" }),
       el("button", { type: "button", textContent: "Cancel", onclick: () => { card.hidden = true; } }),
       el("span", { className: "spacer" }),
-      existing ? el("button", { type: "button", className: "warn", textContent: "Delete", onclick: async () => {
+      editing ? el("button", { type: "button", className: "warn", textContent: "Delete", onclick: async () => {
         if (!confirm(`Delete ${existing.name}?`)) return;
         $("#error").textContent = "";
         try { await api("/api/loan", { id: existing.id, remove: true }); card.hidden = true; await load(); }
@@ -913,7 +1424,7 @@ function openLoanForm(existing = null) {
       opened: str("opened"),
       notes: str("notes"),
     };
-    if (existing) body.id = existing.id;
+    if (editing) body.id = existing.id;
     try {
       await api("/api/loan", body);
       card.hidden = true;
@@ -924,6 +1435,7 @@ function openLoanForm(existing = null) {
   };
 
   card.hidden = false;
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
   form.querySelector("input[name=name]").focus();
 }
 
