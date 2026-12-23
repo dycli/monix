@@ -27,6 +27,7 @@
             pkgs.jdk21_headless
           ];
         };
+        matrix-bridge.path = "modules/homelab/matrix-bridge";
         money.path = "modules/homelab/money";
         news.path = "modules/homelab/news";
       };
