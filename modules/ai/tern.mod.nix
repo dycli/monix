@@ -5,8 +5,8 @@ let
   inherit (lib.lists) singleton;
   inherit (lib.meta) getExe';
 
-  version = "1.0.0";
-  buildId = "20261220-103148-02e75c1";
+  version = "1.0.3";
+  buildId = "20261223-151650-8055aad";
 
   mkTernLinux =
     pkgs:
@@ -15,7 +15,7 @@ let
       inherit version;
       src = pkgs.fetchurl {
         url = "https://dl.stencil.so/builds/tern/${buildId}/Tern-${version}-linux-x86_64.tar.gz";
-        sha256 = "d939da715c2c45a9597a7b454c96576b98961cf389f4c9cb4d1540fcbaab9443";
+        sha256 = "77304866b7adb9f7d01d32a61ab379934a70df38916190c36eefcf6e53a7049d";
       };
       sourceRoot = "tern";
       nativeBuildInputs = [
@@ -55,7 +55,7 @@ let
       inherit version;
       src = pkgs.fetchurl {
         url = "https://dl.stencil.so/builds/tern/${buildId}/Tern-${version}-macos-arm64.dmg";
-        sha256 = "0gnic22cvdh7mr1jwg2zf05gj23y0ncg0rxbjp8mgh92zfv7kdpx";
+        sha256 = "9fe30eae48c1f01ef3fb70dc329df1020190e96a793d051812b17a488b8e0200";
       };
       sourceRoot = ".";
       nativeBuildInputs = singleton pkgs.undmg;
