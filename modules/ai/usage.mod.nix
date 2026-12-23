@@ -1,4 +1,4 @@
-# usage: every subscription's limits (Claude, ChatGPT/Codex, OpenCode Go),
+# usage: every subscription's limits (Claude, ChatGPT/Codex, Mistral),
 # read live from each provider on each connection to /run/usage.sock and
 # never stored. The seat's `usage` and the household assistants' `usage`
 # tool both read it; only this service sees the logins. Claude's usage
@@ -99,8 +99,6 @@
           StateDirectoryMode = "0700";
           LoadCredential = [
             "claude:${seat.home}/.claude/.credentials.json"
-            "opencode:${config.secrets.opencode-key.path}"
-            "commandcode:${config.secrets.commandcode-key.path}"
             "mistral:${config.secrets.mistral-key.path}"
           ];
           ExecStart = getExe report;

@@ -201,14 +201,6 @@
                 credentialName = "claude-token";
                 path = config.secrets.agent-claude-token.path;
               };
-              OPENCODE_API_KEY = {
-                credentialName = "opencode-key";
-                path = config.secrets.opencode-key.path;
-              };
-              COMMAND_CODE_API_KEY = {
-                credentialName = "commandcode-key";
-                path = config.secrets.commandcode-key.path;
-              };
               MISTRAL_API_KEY = {
                 credentialName = "mistral-key";
                 path = config.secrets.mistral-key.path;

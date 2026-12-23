@@ -1,6 +1,6 @@
 """One connection, one report: how much of each subscription's limits is
 used, read live from each provider, and under each Claude and Codex window
-who used it, from usage-share. Claude and OpenCode Go logins arrive
+who used it, from usage-share. Claude and Mistral credentials arrive
 as systemd credentials; Codex runs its own app-server on the household login,
 which keeps that login fresh itself. Nothing is stored."""
 
@@ -92,49 +92,6 @@ def codex():
     return lines
 
 
-def go():
-    with open(f"{CREDS}/opencode") as f:
-        raw = f.read().strip()
-    key = json.loads(raw)["opencode-go"]["key"] if raw.startswith("{") else raw
-    out = get("https://opencode.ai/zen/go/v1/usage", key)["usage"]
-    names = {"rolling": "5h", "weekly": "week", "monthly": "month"}
-    return [line("go", names[k], out[k]["percent"], out[k]["resetsAt"]) for k in names if out.get(k)]
-
-
-def commandcode():
-    with open(f"{CREDS}/commandcode") as f:
-        key = f.read().strip()
-    data = get("https://api.commandcode.ai/alpha/billing/credits", key)
-    try:
-        sub = get("https://api.commandcode.ai/alpha/billing/subscriptions?withPending=true", key)
-        period_end = (sub.get("data") or {}).get("currentPeriodEnd")
-    except Exception:
-        period_end = None
-    lines = []
-    wl = data.get("windowLimits") or {}
-    for field, label in (("fiveHour", "5h"), ("weekly", "week")):
-        entry = wl.get(field) or {}
-        cap = entry.get("cap") or 0
-        if cap > 0:
-            pct = min(100.0, max(0.0, (entry.get("used", 0) / cap) * 100.0))
-            reset_at = entry.get("resetAt") or 0
-            at = (reset_at / 1000.0 if reset_at >= 1_000_000_000_000 else reset_at) if reset_at > 0 else None
-            lines.append(line("commandcode", label, pct, at))
-    cr = data.get("credits") or {}
-    granted = cr.get("monthlyCreditsGranted") or 0
-    if granted > 0:
-        remaining = cr.get("monthlyCredits")
-        if remaining is None:
-            remaining = cr.get("opensourceMonthlyCredits", granted)
-        pct = min(100.0, max(0.0, ((granted - remaining) / granted) * 100.0))
-        at = period_end
-        if not at and (cr.get("monthlyCreditsGrantedAt") or 0) > 0:
-            gt = cr["monthlyCreditsGrantedAt"]
-            at = (gt / 1000.0 if gt >= 1_000_000_000_000 else gt) + 30 * 86400
-        lines.append(line("commandcode", "month", pct, at))
-    return lines
-
-
 def mistral():
     with open(f"{CREDS}/mistral") as f:
         key = f.read().strip()
@@ -193,7 +150,7 @@ def split(spent):
 
 
 rows = []
-for name, read in (("claude", claude), ("codex", codex), ("go", go), ("commandcode", commandcode), ("mistral", mistral)):
+for name, read in (("claude", claude), ("codex", codex), ("mistral", mistral)):
     try:
         rows += [(r, name) for r in read()]
     except Exception as e:

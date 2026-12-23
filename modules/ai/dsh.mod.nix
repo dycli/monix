@@ -1,6 +1,5 @@
-# DeepSeek Harness (dsh): install the CLI, disable default telemetry and
-# session-log upload, expose OpenCode Go via llm-pi-ai, and pin the ACP
-# profile default model.
+# DeepSeek Harness (dsh): install the CLI and disable default telemetry and
+# session-log upload.
 { self, lib, ... }:
 {
   flake.homeModules.dev = self.homeModules.dsh;
@@ -20,18 +19,6 @@
           - op: patch
             id: session-log-deepseek
             disabled: true
-          - op: patch
-            id: llm-pi-ai
-            config:
-              providers:
-                opencode-go:
-                  apiKeyEnv: OPENCODE_API_KEY
-                  displayName: OpenCode Go
-          - op: patch
-            id: acp
-            config:
-              provider: opencode-go
-              model: deepseek-v4.1-flash
         '';
       };
     };

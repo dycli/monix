@@ -35,18 +35,6 @@ in
 
   "hosts/water/secrets/katara-password.age".publicKeys = singleton water ++ admin;
   "hosts/water/secrets/agent-claude-token.age".publicKeys = singleton water ++ admin;
-  "secrets/opencode-key.age".publicKeys = [
-    water
-    fire
-    earth
-  ]
-  ++ admin;
-  "secrets/commandcode-key.age".publicKeys = [
-    water
-    fire
-    earth
-  ]
-  ++ admin;
   "secrets/mistral-key.age".publicKeys = [
     water
     fire

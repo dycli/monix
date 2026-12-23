@@ -52,9 +52,9 @@
 
       tomlFormat = pkgs.formats.toml { };
 
-      # The seat's MCP servers (minus web and hippo2, which are wired on their
-      # own), plus hob and money when enabled on the host. Only an assistant
-      # with `core.includeSeatMcp = true` (Bridge) receives these.
+      # The seat's MCP servers (minus hippo2, which is wired on its own), plus
+      # hob and money when enabled on the host. Only an assistant with
+      # `core.includeSeatMcp = true` (Bridge) receives these.
       moneyMcp = optionalAttrs (config.systemd.services ? money) {
         money = {
           type = "http";
@@ -117,10 +117,7 @@
             };
           };
       seatServers =
-        removeAttrs config.seat.mcpServers [
-          "web"
-          "hippo2"
-        ]
+        removeAttrs config.seat.mcpServers (singleton "hippo2")
         // optionalAttrs (config.services ? hob && config.services.hob.enable) {
           hob = {
             type = "http";

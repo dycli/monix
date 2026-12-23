@@ -138,12 +138,20 @@
         # Web search
 
         Prefer the `search` MCP server (`web_search`, `web_fetch`, and `x_search`) over built-in harness web search. Pick the tool/engine that fits the query:
-        - `parallel` (default): dense excerpts aimed at the objective.
+        - `parallel` (default): general web search and `web_fetch` (dense excerpts aimed at the objective).
         - `exa`: search by meaning (papers, companies, people, niche pages).
         - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
         - `x_search`: live X discourse, breaking news, hardware/AI leaks, developer reactions, or specific accounts.
       '';
       webSearchRuleFile = pkgs.writeText "web-search.md" webSearchRuleBody;
+      ompWebSearchRuleFile = pkgs.writeText "omp-web-search.md" ''
+        # Web search
+
+        Use built-in `web_search` and `read` for general web search and page reads (backed by `omp pass` Parallel; do not use the `search` MCP server's `parallel` engine from `omp`). Use the `search` MCP server when a specific engine fits better:
+        - `exa`: search by meaning (papers, companies, people, niche pages).
+        - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
+        - `x_search`: live X discourse, breaking news, hardware/AI leaks, developer reactions, or specific accounts.
+      '';
       agyWebSearchRuleFile = pkgs.writeText "agy-web-search.md" ''
         ---
         trigger: always_on
@@ -236,7 +244,8 @@
             copy_file ${agyWebSearchRuleFile} "$HOME/.agents/rules/web-search.md"
             copy_file ${webSearchRuleFile} "$HOME/.claude/rules/web-search.md"
             copy_file ${webSearchRuleFile} "$HOME/.codex/AGENTS.md"
-            copy_file ${webSearchRuleFile} "$HOME/.omp/agent/AGENTS.md"
+            copy_file ${webSearchRuleFile} "$HOME/.config/opencode/AGENTS.md"
+            copy_file ${ompWebSearchRuleFile} "$HOME/.omp/agent/AGENTS.md"
           ''}
         fi
       '';

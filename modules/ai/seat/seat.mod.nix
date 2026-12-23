@@ -7,11 +7,7 @@
   ...
 }:
 let
-  # Parallel's keyless search, the one the assistants use, answers in well
-  # under a second where the launchers' own search takes several and reads
-  # worse on technical lookups.
   sharedServers = {
-    web.url = "https://search.parallel.ai/mcp";
     cloudflare = {
       command = "/run/current-system/sw/bin/kestrel-cloudflare-mcp";
       args = [ ];
@@ -53,8 +49,6 @@ in
       # its home. Forced, so a stray file there never fails activation.
       home.file.".omp/agent/models.yml".force = true;
       home.file.".omp/agent/models.yml".text = opencode.ompModels {
-        keyFile = osConfig.secrets.opencode-key.path;
-        commandcodeKeyFile = osConfig.secrets.commandcode-key.path;
         mistralKeyFile = osConfig.secrets.mistral-key.path;
         local = {
           baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
@@ -71,7 +65,6 @@ in
             name = "water local inference";
             baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
             models = osConfig.inference.openCodeModels;
-            keyFile = osConfig.secrets.opencode-key.path;
             extraMcp =
               serversFor "opencode" osConfig.seat
               |> mapAttrs (
@@ -168,8 +161,6 @@ in
           extraGroups = [
             "systemd-journal"
             "models"
-            "opencode-auth"
-            "commandcode-auth"
             "mistral-auth"
           ];
         };
