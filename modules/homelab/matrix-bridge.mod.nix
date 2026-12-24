@@ -72,7 +72,7 @@
             exit 0
           fi
 
-          prompt=$(printf '[Matrix · %s · from %s]\n%s\n\n(Reply to Dylan in Matrix via `mx send -c %s "..."` as well as in this thread.)' \
+          prompt=$(printf '[Matrix | %s | from %s]\n%s\n\n(Reply to Dylan in Matrix via: mx send -c %s "..." as well as in this thread.)' \
             "$channel" "''${MX_SENDER:-unknown}" "''${MX_BODY:-}" "$channel")
 
           "$tern_bin" send "$block_id" paste "$prompt"
