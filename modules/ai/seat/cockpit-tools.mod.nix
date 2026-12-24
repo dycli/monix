@@ -109,7 +109,17 @@
       };
 
       standaloneMcp = {
-        hippo2 = hippoServer;
+        # Scope omp's shared MCP daemon per memory/profile/pane so stateful
+        # `hippo2 mcp` (`HIPPO2_MEMORY` + `memory_use`) never leaks across
+        # concurrent omp sessions. Bare VAR names pass through when set and
+        # stay literal (failing valid_name -> fallback) when unset.
+        hippo2 = hippoServer // {
+          env = (hippoServer.env or { }) // {
+            HIPPO2_MEMORY = "HIPPO2_MEMORY";
+            D2_SESSION = "D2_SESSION";
+            TERN_PANE = "TERN_PANE";
+          };
+        };
       }
       // optionalAttrs hasSearch {
         search = searchEntry // {
