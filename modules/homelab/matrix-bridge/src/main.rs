@@ -30,6 +30,7 @@ Commands:
   init      Register/log in, create initial rooms, and write config.json
   whoami    Verify Matrix auth and print identity
   send      Send a message or formatted alert to a channel or !room_id
+  react     React to an event in a channel or !room_id
   read      Read recent messages from a channel or !room_id
   rooms     List joined rooms and configured channel aliases
   room      Manage rooms (create | join | bind | invite)
@@ -68,6 +69,7 @@ fn run() -> Result<(), String> {
         "init" => cmd_init(cfg_path.as_deref(), &args),
         "whoami" => cmd_whoami(cfg_path.as_deref()),
         "send" => cmd_send(cfg_path.as_deref(), &args),
+        "react" => cmd_react(cfg_path.as_deref(), &args),
         "read" => cmd_read(cfg_path.as_deref(), &args),
         "rooms" => cmd_rooms(cfg_path.as_deref(), &args),
         "room" => cmd_room(cfg_path.as_deref(), &args),
@@ -359,6 +361,20 @@ fn cmd_send(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_react(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
+    if args.len() != 3 {
+        return Err("Usage: mx react <channel|!room_id> <event_id> <key>".to_owned());
+    }
+    let cfg = load_config(cfg_path)?;
+    let room_id = cfg.resolve_room(Some(&args[0]))?;
+    let client = MatrixClient::from_config(&cfg);
+    let ev_id = client
+        .react(&room_id, &args[1], &args[2])
+        .map_err(|e| e.to_string())?;
+    println!("{ev_id}");
+    Ok(())
+}
+
 fn cmd_read(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
     let mut channel: Option<String> = None;
     let mut limit: usize = 20;
@@ -563,6 +579,7 @@ fn cmd_listen(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
     let cfg = load_config(Some(&resolved))?;
     let client = MatrixClient::from_config(&cfg);
     let opts = SyncOptions {
+        config_path: Some(resolved.clone()),
         state_path: default_state_path(&resolved),
         auto_join,
         exec_cmd,
@@ -611,6 +628,7 @@ fn cmd_serve(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
         let sync_cfg = cfg.clone();
         let sync_stop = stop.clone();
         let opts = SyncOptions {
+            config_path: Some(resolved.clone()),
             state_path: default_state_path(&resolved),
             auto_join: true,
             exec_cmd,
@@ -634,6 +652,7 @@ fn cmd_serve(cfg_path: Option<&Path>, args: &[String]) -> Result<(), String> {
         let state = GatewayState {
             client,
             cfg: Arc::new(cfg),
+            config_path: Some(resolved),
         };
         axum::serve(listener, build_router(state))
             .with_graceful_shutdown(async move {

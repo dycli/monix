@@ -17,22 +17,71 @@
       ...
     }:
     let
+      inherit (lib.attrsets) optionalAttrs;
       inherit (lib.lists) singleton;
       inherit (lib.meta) getExe getExe';
       inherit (lib.options) mkOption;
-      inherit (lib.strings) concatStringsSep escapeShellArg;
+      inherit (lib.strings) concatStringsSep escapeShellArg toJSON;
       inherit (lib) types;
       inherit (lib.ship) fences topology;
 
       cfg = config.matrixBridge;
       ownerUser = topology.seat.user;
       ownerGroup = config.users.users.${ownerUser}.group;
+      ownerHome = config.users.users.${ownerUser}.home;
+      ternDir = "${ownerHome}/.config/tern";
+      ternSocket = "${ternDir}/daemon.sock";
       configPath = "/var/lib/matrix-bridge/config.json";
+      hasTernRoutes = cfg.ternRoutes != { };
+      routesFile = pkgs.writeText "matrix-bridge-tern-routes.json" (toJSON cfg.ternRoutes);
       matrixBridge = lib.ship.rustTool pkgs { src = ./matrix-bridge; };
       mxCli = pkgs.writeShellApplication {
         name = "mx";
         text = ''
           exec ${getExe matrixBridge} --config ${escapeShellArg configPath} "$@"
+        '';
+      };
+      inboundHook = pkgs.writeShellApplication {
+        name = "matrix-bridge-inbound";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        text = ''
+          set -euo pipefail
+          channel="''${MX_CHANNEL:-}"
+          [ -n "$channel" ] || exit 0
+
+          tab=$(jq -r --arg ch "$channel" '.[$ch] // empty' ${routesFile})
+          [ -n "$tab" ] || exit 0
+
+          export HOME=${escapeShellArg ownerHome}
+          export TERN_DAEMON_SOCKET=${escapeShellArg ternSocket}
+          tern_bin="/run/current-system/sw/bin/tern"
+
+          if [ ! -x "$tern_bin" ] || [ ! -S "$TERN_DAEMON_SOCKET" ]; then
+            printf "Tern daemon isn't reachable on Water right now.\n"
+            exit 0
+          fi
+
+          block_id=$("$tern_bin" inspect --json | jq -r --arg tab "$tab" '
+            [.sessions[]?.tabs[]? | select(.name == $tab) | .blocks[]? | select(.live == true) | .id][0] // empty
+          ')
+          if [ -z "$block_id" ]; then
+            printf "Tern tab '%s' isn't currently running.\n" "$tab"
+            exit 0
+          fi
+
+          prompt=$(printf '[Matrix · %s · from %s]\n%s\n\n(Reply to Dylan in Matrix via `mx send -c %s "..."` as well as in this thread.)' \
+            "$channel" "''${MX_SENDER:-unknown}" "''${MX_BODY:-}" "$channel")
+
+          "$tern_bin" send "$block_id" paste "$prompt"
+          sleep 0.3
+          "$tern_bin" send "$block_id" keys Return
+
+          if [ -n "''${MX_ROOM_ID:-}" ] && [ -n "''${MX_EVENT_ID:-}" ]; then
+            ${getExe matrixBridge} --config ${escapeShellArg configPath} react "$MX_ROOM_ID" "$MX_EVENT_ID" "👀" >/dev/null 2>&1 || true
+          fi
         '';
       };
     in
@@ -63,10 +112,18 @@
           type = types.listOf types.str;
           default = [
             "alerts"
+            "bob"
             "endgrain"
             "comms"
           ];
           description = "Initial logical channels created as unencrypted private rooms on bootstrap.";
+        };
+        ternRoutes = mkOption {
+          type = types.attrsOf types.str;
+          default = {
+            bob = "bob";
+          };
+          description = "Map of Matrix channel alias -> Tern tab name for live two-way replies.";
         };
       };
 
@@ -124,7 +181,11 @@
               Group = ownerGroup;
               StateDirectory = "matrix-bridge";
               StateDirectoryMode = "0700";
-              ExecStart = "${getExe matrixBridge} --config ${escapeShellArg configPath} serve --with-sync";
+              ExecStart =
+                if hasTernRoutes then
+                  "${getExe matrixBridge} --config ${escapeShellArg configPath} serve --with-sync --exec ${getExe inboundHook}"
+                else
+                  "${getExe matrixBridge} --config ${escapeShellArg configPath} serve --with-sync";
               Restart = "on-failure";
               RestartSec = 5;
               SocketBindDeny = "any";
@@ -132,6 +193,16 @@
               # Talks only to local tuwunel (127.0.0.1:6167) and listens on loopback.
               IPAddressAllow = fences.loopback;
               IPAddressDeny = "any";
+            }
+            // optionalAttrs hasTernRoutes {
+              RestrictAddressFamilies = [
+                "AF_UNIX"
+                "AF_INET"
+                "AF_INET6"
+              ];
+              # Expose only bridge's Tern socket dir under /home; keep the rest of /home hidden.
+              ProtectHome = "tmpfs";
+              BindPaths = singleton ternDir;
             };
         };
       };

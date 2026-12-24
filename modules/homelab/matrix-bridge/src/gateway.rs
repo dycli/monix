@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
@@ -9,13 +10,24 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::client::MatrixClient;
-use crate::config::{Config, ct_eq};
+use crate::config::{Config, ct_eq, load_config};
 use crate::format::{EndgrainEvent, format_alert, format_endgrain_event};
 
 #[derive(Clone)]
 pub struct GatewayState {
     pub client: MatrixClient,
     pub cfg: Arc<Config>,
+    pub config_path: Option<PathBuf>,
+}
+
+impl GatewayState {
+    fn active_config(&self) -> Arc<Config> {
+        self.config_path
+            .as_deref()
+            .and_then(|p| load_config(Some(p)).ok())
+            .map(Arc::new)
+            .unwrap_or_else(|| self.cfg.clone())
+    }
 }
 
 pub fn build_router(state: GatewayState) -> Router {
@@ -48,10 +60,11 @@ fn err_resp(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 async fn health(State(st): State<GatewayState>) -> Json<Value> {
-    let channels: Vec<&str> = st.cfg.channels.keys().map(String::as_str).collect();
+    let cfg = st.active_config();
+    let channels: Vec<&str> = cfg.channels.keys().map(String::as_str).collect();
     Json(json!({
         "ok": true,
-        "user_id": st.cfg.user_id,
+        "user_id": cfg.user_id,
         "channels": channels,
     }))
 }
@@ -85,11 +98,12 @@ async fn send(
     headers: HeaderMap,
     Json(body): Json<SendBody>,
 ) -> Response {
-    if !check_auth(&headers, &st.cfg.gateway.token) {
+    let cfg = st.active_config();
+    if !check_auth(&headers, &cfg.gateway.token) {
         return err_resp(StatusCode::UNAUTHORIZED, "unauthorized");
     }
 
-    let room_id = match st.cfg.resolve_room(body.channel.as_deref()) {
+    let room_id = match cfg.resolve_room(body.channel.as_deref()) {
         Ok(r) => r,
         Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
     };
@@ -155,11 +169,12 @@ async fn messages(
     headers: HeaderMap,
     Query(q): Query<MessagesQuery>,
 ) -> Response {
-    if !check_auth(&headers, &st.cfg.gateway.token) {
+    let cfg = st.active_config();
+    if !check_auth(&headers, &cfg.gateway.token) {
         return err_resp(StatusCode::UNAUTHORIZED, "unauthorized");
     }
 
-    let room_id = match st.cfg.resolve_room(q.channel.as_deref()) {
+    let room_id = match cfg.resolve_room(q.channel.as_deref()) {
         Ok(r) => r,
         Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
     };
@@ -184,17 +199,16 @@ async fn hook_endgrain(
     headers: HeaderMap,
     Json(ev): Json<EndgrainEvent>,
 ) -> Response {
-    if !check_auth(&headers, &st.cfg.gateway.token) {
+    let cfg = st.active_config();
+    if !check_auth(&headers, &cfg.gateway.token) {
         return err_resp(StatusCode::UNAUTHORIZED, "unauthorized");
     }
 
-    let target = ev.channel.as_deref().or_else(|| {
-        st.cfg
-            .channels
-            .contains_key("endgrain")
-            .then_some("endgrain")
-    });
-    let room_id = match st.cfg.resolve_room(target) {
+    let target = ev
+        .channel
+        .as_deref()
+        .or_else(|| cfg.channels.contains_key("endgrain").then_some("endgrain"));
+    let room_id = match cfg.resolve_room(target) {
         Ok(r) => r,
         Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
     };
@@ -395,6 +409,7 @@ mod tests {
             let e2 = client
                 .send_text(&rid, "quiet", None, true, Some(&e1))
                 .unwrap();
+            let _react = client.react(&rid, &e1, "👀").unwrap();
             let msgs = client.get_messages(&rid, 10).unwrap();
             assert_eq!(msgs.len(), 2);
             assert_eq!(msgs[0].event_id, e1);
@@ -430,6 +445,7 @@ mod tests {
         tokio::task::spawn_blocking(move || {
             let client = MatrixClient::from_config(&sync_cfg);
             let opts = SyncOptions {
+                config_path: None,
                 state_path: sp.clone(),
                 auto_join: true,
                 exec_cmd: None,
@@ -517,10 +533,15 @@ mod tests {
         assert_eq!(mock.lock().unwrap().joined, vec!["!ok:chat.su.is"]);
         let _ = std::fs::remove_dir_all(&dir);
 
-        // 3. Gateway: /health, 401 without token, /send, /hooks/endgrain, /messages
+        // 3. Gateway: /health (with hot-reloaded config), 401 without token, /send, /hooks/endgrain, /messages
+        let cfg_dir =
+            std::env::temp_dir().join(format!("mx-gw-cfg-test-{}", random_hex(8).unwrap()));
+        let cfg_file = cfg_dir.join("config.json");
+        crate::config::save_config(&cfg, Some(&cfg_file)).unwrap();
         let gw_state = GatewayState {
             client: MatrixClient::from_config(&cfg),
-            cfg: Arc::new(cfg),
+            cfg: Arc::new(cfg.clone()),
+            config_path: Some(cfg_file.clone()),
         };
         let gw_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let gw_addr = gw_listener.local_addr().unwrap();
@@ -596,8 +617,25 @@ mod tests {
                     .unwrap()
                     .contains("Shift cover offer — Sam")
             );
+
+            // Hot-reload: adding a new channel to config.json is visible immediately on /health
+            let mut updated = cfg.clone();
+            updated
+                .channels
+                .insert("bob".to_owned(), "!bob:chat.su.is".to_owned());
+            crate::config::save_config(&updated, Some(&cfg_file)).unwrap();
+            let health2: Value = agent
+                .get(&format!("{gw_base}/health"))
+                .call()
+                .unwrap()
+                .into_body()
+                .read_json()
+                .unwrap();
+            let chans = health2["channels"].as_array().unwrap();
+            assert!(chans.iter().any(|c| c.as_str() == Some("bob")));
         })
         .await
         .unwrap();
+        let _ = std::fs::remove_dir_all(&cfg_dir);
     }
 }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::client::MatrixClient;
-use crate::config::Config;
+use crate::config::{Config, load_config};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InboundMessage {
@@ -68,6 +68,7 @@ pub fn save_since(path: &Path, next_batch: &str) -> Result<(), String> {
 }
 
 pub struct SyncOptions {
+    pub config_path: Option<PathBuf>,
     pub state_path: PathBuf,
     pub auto_join: bool,
     pub exec_cmd: Option<String>,
@@ -265,7 +266,12 @@ pub fn run_forever(client: MatrixClient, cfg: Config, opts: SyncOptions, stop: A
         let timeout_ms = if initial { 0 } else { 30_000 };
         match client.sync(since.as_deref(), timeout_ms) {
             Ok(payload) => {
-                process_sync(&client, &cfg, &payload, initial, &opts);
+                let active_cfg = opts
+                    .config_path
+                    .as_deref()
+                    .and_then(|p| load_config(Some(p)).ok())
+                    .unwrap_or_else(|| cfg.clone());
+                process_sync(&client, &active_cfg, &payload, initial, &opts);
                 if let Some(nb) = payload.get("next_batch").and_then(Value::as_str)
                     && !nb.is_empty()
                 {

@@ -428,6 +428,17 @@ impl MatrixClient {
         self.send_event(room_id, "m.room.message", &content)
     }
 
+    pub fn react(&self, room_id: &str, event_id: &str, key: &str) -> Result<String, MatrixError> {
+        let content = json!({
+            "m.relates_to": {
+                "rel_type": "m.annotation",
+                "event_id": event_id,
+                "key": key,
+            }
+        });
+        self.send_event(room_id, "m.reaction", &content)
+    }
+
     pub fn send_event(
         &self,
         room_id: &str,
