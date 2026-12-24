@@ -375,7 +375,9 @@
         home-manager.users.katara.wayland.windowManager.hyprland.extraConfig = lib.modules.mkAfter ''
           -- The ASPEED management output otherwise creates an unseen desktop.
           hl.monitor({ output = "VGA-1", disabled = true })
-          hl.monitor({ output = "DP-1", mode = "preferred", position = "auto", scale = 1, vrr = 1 })
+          -- Fullscreen-only VRR keeps desktop locked at 180 Hz and avoids
+          -- idle VRR/LFC blanking flashes on the X34 GS + 7900 XTX.
+          hl.monitor({ output = "DP-1", mode = "preferred", position = "auto", scale = 1, vrr = 2 })
           -- Auto HDR switches the DP-1 signal on every fullscreen toggle; the
           -- monitor resyncs, blanking the picture and its audio for a second.
           hl.config({ render = { cm_auto_hdr = 0 } })
