@@ -26,6 +26,7 @@ in
   immich.tunnelTokenFile = config.secrets.immich-cloudflare-tunnel-token.path;
 
   gitMirror.tokenFile = config.secrets.git-mirror-token.path;
+  switcharoo.githubTokenFile = config.secrets.git-mirror-token.path;
 
   binaryCache.signKeyFile = config.secrets.binary-cache-key.path;
 

@@ -227,6 +227,18 @@ in
             fi
           fi
 
+          # If the host supplies a read-only GitHub token via systemd
+          # LoadCredential, scope it strictly to https://github.com git fetches
+          # so private flake inputs resolve without pre-warming /nix/store or
+          # placing the token on argv, in /root, or in build sandboxes.
+          if [[ -n ''${CREDENTIALS_DIRECTORY:-} && -r "$CREDENTIALS_DIRECTORY/github-token" ]]; then
+            export GIT_TERMINAL_PROMPT=0
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="credential.https://github.com.helper"
+            # shellcheck disable=SC2016
+            export GIT_CONFIG_VALUE_0='!f() { printf "username=x-access-token\npassword=%s\n" "$(cat "$CREDENTIALS_DIRECTORY/github-token")"; }; f'
+          fi
+
           step "Building ${host}"
           system=$(nix build --no-link --print-out-paths --log-format internal-json -v \
             "git+file://${repo}?ref=main&rev=$new#${platform.configurations}.${host}.config.system.build.toplevel")
@@ -329,6 +341,7 @@ in
     }:
     let
       inherit (lib) types;
+      inherit (lib.attrsets) optionalAttrs;
       inherit (lib.lists) optional singleton;
       inherit (lib.meta) getExe;
       inherit (lib.options) mkOption;
@@ -345,6 +358,9 @@ in
           Type = "oneshot";
           ExecStart = "${getExe cfg.deploy} ${arg}";
           TimeoutStartSec = "2h";
+        }
+        // optionalAttrs (cfg.githubTokenFile != null) {
+          LoadCredential = "github-token:${cfg.githubTokenFile}";
         };
       };
 
@@ -415,6 +431,12 @@ in
         type = types.nullOr types.str;
         default = null;
         description = "Unit started before fetching, to bring a local mirror up to date.";
+      };
+
+      options.switcharoo.githubTokenFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Path to a read-only GitHub token file loaded via LoadCredential for private git+https://github.com flake inputs.";
       };
 
       config = {
