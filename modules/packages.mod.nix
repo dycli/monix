@@ -101,8 +101,8 @@ in
       home.packages = [
         pkgs.discord
         # Secondary browsers beside the elected one; they handle no URLs.
+        pkgs.brave
         pkgs.firefox
-        pkgs.helium
         pkgs.ladybird
 
         # Elected applications (default-apps.mod.nix); referencing the options

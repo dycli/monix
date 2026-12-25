@@ -85,8 +85,8 @@
         terminal = app { package = pkgs.ghostty; } "terminal emulator the session binds open";
 
         browser = app {
-          package = pkgs.brave;
-          desktopId = "brave-browser.desktop";
+          package = pkgs.helium;
+          desktopId = "helium.desktop";
           mimeTypes = [
             "text/html"
             "x-scheme-handler/http"
