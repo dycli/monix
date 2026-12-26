@@ -8,8 +8,74 @@ let
   version = "1.0.3";
   buildId = "20261223-151650-8055aad";
 
+  # WPE WebKit 2.54.3 (matching nixpkgs' webkitgtk_6_0 2.54.3): Tern's primary
+  # Linux browser backend. Streams live DMA-BUF/SHM frames with audio & video
+  # directly into Tern's GPU renderer instead of falling back to WebKitGTK's
+  # offscreen snapshot window.
+  mkWpeWebKit =
+    pkgs:
+    pkgs.webkitgtk_6_0.overrideAttrs (old: {
+      pname = "wpewebkit";
+      version = "2.54.3";
+      name = "wpewebkit-2.54.3";
+      outputs = [
+        "out"
+        "dev"
+      ];
+      separateDebugInfo = false;
+      src = pkgs.fetchurl {
+        url = "https://wpewebkit.org/releases/wpewebkit-2.54.3.tar.xz";
+        sha256 = "1r55m1zj7mr1anva1azbm5sfhqm48h7kjr8lc9hw1si3mqrgsykq";
+      };
+      nativeBuildInputs = builtins.filter (
+        p: !(builtins.elem (p.pname or "") [ "gi-docgen" "gobject-introspection" ])
+      ) old.nativeBuildInputs;
+      buildInputs = old.buildInputs ++ [
+        pkgs.cairo
+        pkgs.fontconfig
+        pkgs.libdrm
+        pkgs.libinput
+        pkgs.libjpeg
+        pkgs.libpng
+        pkgs.libwpe
+        pkgs.libwpe-fdo
+        pkgs.woff2
+        pkgs.zlib
+      ];
+      propagatedBuildInputs = [
+        pkgs.libsoup_3
+        pkgs.libwpe
+        pkgs.libwpe-fdo
+      ];
+      cmakeFlags = [
+        "-DPORT=WPE"
+        "-DENABLE_WPE_PLATFORM=ON"
+        "-DENABLE_WPE_PLATFORM_HEADLESS=ON"
+        "-DENABLE_WPE_PLATFORM_DRM=ON"
+        "-DENABLE_WPE_PLATFORM_WAYLAND=ON"
+        "-DENABLE_DOCUMENTATION=OFF"
+        "-DENABLE_INTROSPECTION=OFF"
+        "-DENABLE_MINIBROWSER=OFF"
+        "-DENABLE_GAMEPAD=OFF"
+        "-DENABLE_BUBBLEWRAP_SANDBOX=ON"
+        "-DBWRAP_EXECUTABLE=${lib.getExe pkgs.bubblewrap}"
+        "-DDBUS_PROXY_EXECUTABLE=${lib.getExe pkgs.xdg-dbus-proxy}"
+        "-DUSE_LIBSECRET=ON"
+      ];
+      postFixup = "";
+    });
+
   mkTernLinux =
     pkgs:
+    let
+      wpewebkit = mkWpeWebKit pkgs;
+      gstPlugins = pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" [
+        pkgs.gst_all_1.gst-plugins-base
+        pkgs.gst_all_1.gst-plugins-good
+        pkgs.gst_all_1.gst-plugins-bad
+        pkgs.gst_all_1.gst-libav
+      ];
+    in
     pkgs.stdenv.mkDerivation {
       pname = "tern";
       inherit version;
@@ -23,30 +89,63 @@ let
         pkgs.makeWrapper
       ];
       buildInputs = singleton pkgs.stdenv.cc.cc.lib;
-      # The window, audio, browser blocks (WebKitGTK 4.1), and remote logins
-      # (libpam) load libraries by name at run time (dlopen), which
-      # autoPatchelf cannot see; runtimeDependencies puts them on the
-      # binary's search path.
+      # The window, audio, browser blocks (WPE WebKit 2.0 + WPEBackend-fdo,
+      # with WebKitGTK 4.1 fallback), and remote logins (libpam) load libraries
+      # by name at run time (dlopen), which autoPatchelf cannot see;
+      # runtimeDependencies puts them on `.tern-wrapped`'s DT_RUNPATH without
+      # leaking LD_LIBRARY_PATH into child shells.
       runtimeDependencies = [
         pkgs.alsa-lib
         pkgs.cairo
         pkgs.glib
+        pkgs.gst_all_1.gstreamer
+        pkgs.gst_all_1.gst-plugins-base
         pkgs.gtk3
+        pkgs.libdrm
+        pkgs.libepoxy
+        pkgs.libgbm
         pkgs.libglvnd
         pkgs.libpulseaudio
+        pkgs.libwpe
+        pkgs.libwpe-fdo
         pkgs.libxkbcommon
         pkgs.linux-pam
         pkgs.vulkan-loader
         pkgs.wayland
         pkgs.webkitgtk_4_1
+        wpewebkit
       ];
       installPhase = ''
         install -Dm755 tern $out/bin/tern
         wrapProgram $out/bin/tern \
-          --prefix GIO_EXTRA_MODULES : "${pkgs.glib-networking}/lib/gio/modules"
+          --prefix GIO_EXTRA_MODULES : "${pkgs.glib-networking}/lib/gio/modules" \
+          --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${gstPlugins}"
       '';
       meta.license = lib.licenses.mit;
     };
+
+  # Keep settings.json writable for Tern's GUI Preferences while ensuring
+  # clicked web/GitHub links open in the system default browser (Helium).
+  mkTernSettingsActivation =
+    pkgs:
+    let
+      jq = lib.getExe pkgs.jq;
+    in
+    ''
+      ternSettings="$HOME/.config/tern/settings.json"
+      current=$(cat "$ternSettings" 2>/dev/null || printf '{}')
+      if ! printf '%s' "$current" | ${jq} -e '.link_target == "Browser" and .github_links == false' >/dev/null 2>&1; then
+        next=$(printf '%s' "$current" | ${jq} '.link_target = "Browser" | .github_links = false') || exit 1
+        if [[ -v DRY_RUN ]]; then
+          echo "would update $ternSettings"
+        else
+          mkdir -p "$(dirname "$ternSettings")"
+          (umask 077 && printf '%s\n' "$next" > "$ternSettings.tmp")
+          if [ -e "$ternSettings" ]; then chmod --reference="$ternSettings" "$ternSettings.tmp"; fi
+          mv "$ternSettings.tmp" "$ternSettings"
+        fi
+      fi
+    '';
 
   mkTernDarwin =
     pkgs:
@@ -69,9 +168,16 @@ let
     };
 in
 {
+  flake.homeModules.cockpit =
+    { lib, pkgs, ... }:
+    {
+      home.activation.ternLinkDefaults =
+        lib.hm.dag.entryAfter (singleton "writeBoundary") (mkTernSettingsActivation pkgs);
+    };
+
   flake.nixosModules.desktop = self.nixosModules.tern-client;
   flake.nixosModules.tern-client =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       tern = mkTernLinux pkgs;
     in
@@ -91,6 +197,13 @@ in
           ];
         })
       ];
+
+      home-manager.users.${config.primaryUser} =
+        { lib, ... }:
+        {
+          home.activation.ternLinkDefaults =
+            lib.hm.dag.entryAfter (singleton "writeBoundary") (mkTernSettingsActivation pkgs);
+        };
     };
 
   flake.darwinModules.desktop = self.darwinModules.tern-darwin;
