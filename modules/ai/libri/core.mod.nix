@@ -52,7 +52,7 @@
 
       tomlFormat = pkgs.formats.toml { };
 
-      # The seat's MCP servers (minus hippo2, which is wired on its own), plus
+      # The seat's MCP servers (minus acta, which is wired on its own), plus
       # hob and money when enabled on the host. Only an assistant with
       # `core.includeSeatMcp = true` (Bridge) receives these.
       moneyMcp = optionalAttrs (config.systemd.services ? money) {
@@ -77,6 +77,17 @@
         grokbot = {
           type = "http";
           url = "http://127.0.0.1:${toString config.bridgeMcp.localMcpPort}/mcp";
+        };
+      };
+      stoaMcp = {
+        stoa = {
+          command = [
+            "/home/${seat.user}/.local/state/tern/remote-bin/stoa"
+            "mcp"
+          ];
+          env = {
+            STOA_STATE_DIR = "/home/${seat.user}/.local/state/stoa";
+          };
         };
       };
       chuteMcp = optionalAttrs (config.services ? chute && config.services.chute.enable) {
@@ -117,7 +128,7 @@
             };
           };
       seatServers =
-        removeAttrs config.seat.mcpServers (singleton "hippo2")
+        removeAttrs config.seat.mcpServers (singleton "acta")
         // optionalAttrs (config.services ? hob && config.services.hob.enable) {
           hob = {
             type = "http";
@@ -143,9 +154,9 @@
           )
         )
         // {
-          hippo2 = {
+          acta = {
             command = [
-              (getExe config.services.hippo2.finalPackage)
+              (getExe config.services.acta.finalPackage)
               "mcp"
             ];
             env = {
@@ -155,6 +166,7 @@
             };
           };
         }
+        // stoaMcp
         // chuteMcp
         // parasailMcp;
 

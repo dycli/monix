@@ -185,7 +185,7 @@
           description = "Libri core for the seat";
           inherit (seat) user home;
           group = seat.user;
-          hippo2Unit = "hippo2.service";
+          actaUnit = "acta.service";
           setSessionVariables = true;
 
           core = {
@@ -364,7 +364,7 @@
           source = "/srv/storage/git/dycli/monix.git";
           refresh = "git-mirror@dycli-monix.service";
           mustRun = [
-            "hippo2.service"
+            "acta.service"
             "libri-core.service"
             "libri-gateway.service"
             "nginx.service"

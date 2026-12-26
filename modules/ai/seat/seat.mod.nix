@@ -12,8 +12,8 @@ let
       command = "/run/current-system/sw/bin/kestrel-cloudflare-mcp";
       args = [ ];
     };
-    hippo2 = {
-      command = "/run/current-system/sw/bin/hippo2";
+    acta = {
+      command = "/run/current-system/sw/bin/acta";
       args = lib.lists.singleton "mcp";
     };
   };

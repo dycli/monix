@@ -125,12 +125,14 @@ def who(unit):
     an assistant's, `yeoman-image@` the household's pictures, any other unit
     an assistant."""
     stem = unit.removesuffix(".service").split("@")[0]
-    if stem in ("hippo", "hippo2"):
+    if stem in ("hippo", "hippo2", "acta"):
         return SEAT, "memory"
     if stem.endswith("-hippo"):
         return stem.removesuffix("-hippo"), "memory"
     if stem.startswith("hippo2-"):
         return stem.removeprefix("hippo2-"), "memory"
+    if stem.startswith("acta-"):
+        return stem.removeprefix("acta-"), "memory"
     if stem == "yeoman-image":
         return "pictures", ""
     return stem, ""

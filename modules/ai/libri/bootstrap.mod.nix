@@ -46,21 +46,21 @@
           "${prefix}-ready" = {
             description =
               if prefix == "libri" then
-                "Proves Bridge's Stage 2 Libri core, gateway and hippo2 answer"
+                "Proves Bridge's Stage 2 Libri core, gateway and acta answer"
               else
-                "Proves ${name}'s Stage 2 Libri core, gateway and hippo2 answer";
+                "Proves ${name}'s Stage 2 Libri core, gateway and acta answer";
             wantedBy = singleton "multi-user.target";
             after =
               singleton "${coreUnit}.service"
-              ++ optionals (assistant.hippo2Unit != null) (singleton assistant.hippo2Unit)
+              ++ optionals (assistant.actaUnit != null) (singleton assistant.actaUnit)
               ++ optionals gw.enable (
                 singleton "${gatewayUnit}.service" ++ map (n: "${prefix}-addon-${n}.service") servedAddons
               )
               ++ optionals a2aServe (singleton "${prefix}-addon-a2a.service");
             restartTriggers =
               singleton config.systemd.units."${coreUnit}.service".unit
-              ++ optionals (assistant.hippo2Unit != null) (
-                singleton config.systemd.units.${assistant.hippo2Unit}.unit
+              ++ optionals (assistant.actaUnit != null) (
+                singleton config.systemd.units.${assistant.actaUnit}.unit
               )
               ++ optionals gw.enable (
                 singleton config.systemd.units."${gatewayUnit}.service".unit
@@ -118,12 +118,12 @@
                   systemctl is-active --quiet ${prefix}-addon-a2a.service
                 fi
               ''}
-              ${optionalString (assistant.hippo2Unit != null) ''
+              ${optionalString (assistant.actaUnit != null) ''
                 for _ in $(seq 40); do
-                  systemctl is-active --quiet ${assistant.hippo2Unit} && break
+                  systemctl is-active --quiet ${assistant.actaUnit} && break
                   sleep 1
                 done
-                systemctl is-active --quiet ${assistant.hippo2Unit}
+                systemctl is-active --quiet ${assistant.actaUnit}
               ''}
             '';
           };
@@ -156,7 +156,7 @@
                 optionals gw.enable (singleton "${gatewayUnit}.service")
                 ++ optionals a2aServe (singleton "${prefix}-addon-a2a.service")
                 ++ singleton "${prefix}-ready.service"
-                ++ optionals (assistant.hippo2Unit != null) (singleton assistant.hippo2Unit);
+                ++ optionals (assistant.actaUnit != null) (singleton assistant.actaUnit);
               unitConfig.ConditionFileIsExecutable = core;
               serviceConfig = {
                 Type = "oneshot";
@@ -214,8 +214,8 @@
                 ${optionalString a2aServe ''
                   mint_token a2a read,operate all ${escapeShellArg a2aCfg.tokenFile} ${escapeShellArg "${assistant.user}:${assistant.group}"}
                 ''}
-                ${optionalString (bs.hippo2TokenFile != null) ''
-                  mint_token hippo2 read all ${escapeShellArg bs.hippo2TokenFile} ${escapeShellArg bs.hippo2Owner}
+                ${optionalString (bs.actaTokenFile != null) ''
+                  mint_token acta read all ${escapeShellArg bs.actaTokenFile} ${escapeShellArg bs.actaOwner}
                 ''}
                 ${optionalString (ms != null) ''
                   sessions=$(run_core --json session list)

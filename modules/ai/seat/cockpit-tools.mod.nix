@@ -40,7 +40,7 @@
           "--config"
           "/etc/seat-mcp.toml"
           "--exclude"
-          (if hasSearch then "hippo2,search,ui" else "hippo2,ui")
+          (if hasSearch then "acta,search,ui" else "acta,ui")
         ];
       };
       searchServer = {
@@ -87,7 +87,7 @@
       inherit (lib.ship.topology) seat;
 
       jq = getExe pkgs.jq;
-      hippoServer = osConfig.seat.mcpServers.hippo2;
+      actaServer = osConfig.seat.mcpServers.acta;
       hasToolbox =
         osConfig ? libri && osConfig.libri.assistants ? bridge && osConfig.libri.assistants.bridge.enable;
       hasSearch = hasToolbox && (osConfig.libri.assistants.bridge.addons.search.enable or false);
@@ -99,7 +99,7 @@
           "--config"
           "/etc/seat-mcp.toml"
           "--exclude"
-          (if hasSearch then "hippo2,search,ui" else "hippo2,ui")
+          (if hasSearch then "acta,search,ui" else "acta,ui")
         ];
       };
 
@@ -110,12 +110,12 @@
 
       standaloneMcp = {
         # Scope omp's shared MCP daemon per memory/profile/pane so stateful
-        # `hippo2 mcp` (`HIPPO2_MEMORY` + `memory_use`) never leaks across
+        # `acta mcp` (`ACTA_MEMORY` + `memory_use`) never leaks across
         # concurrent omp sessions. Bare VAR names pass through when set and
         # stay literal (failing valid_name -> fallback) when unset.
-        hippo2 = hippoServer // {
-          env = (hippoServer.env or { }) // {
-            HIPPO2_MEMORY = "HIPPO2_MEMORY";
+        acta = actaServer // {
+          env = (actaServer.env or { }) // {
+            ACTA_MEMORY = "ACTA_MEMORY";
             D2_SESSION = "D2_SESSION";
             TERN_PANE = "TERN_PANE";
           };
@@ -133,8 +133,8 @@
       };
 
       agyMcp = {
-        hippo2 = {
-          inherit (hippoServer) command args;
+        acta = {
+          inherit (actaServer) command args;
         };
       }
       // optionalAttrs hasSearch {
@@ -171,13 +171,13 @@
 
       memCommand = ''
         ---
-        description: Switch this session's hippo2 memory (main, researcher)
+        description: Switch this session's acta memory (main, researcher)
         argument-hint: "[memory]"
         ---
         Memory switcher. Target: "$ARGUMENTS".
 
-        - If a memory name is given, call the `hippo2` tool `memory_use` with that name now, then reply in one concise line confirming the active memory.
-        - If none is given, state the current memory and list available memories (`hippo2 memories`). Do nothing else.
+        - If a memory name is given, call the `acta` tool `memory_use` with that name now, then reply in one concise line confirming the active memory.
+        - If none is given, state the current memory and list available memories (`acta memories`). Do nothing else.
       '';
 
       # Out-of-store symlinks for user-owned skills that already live inside

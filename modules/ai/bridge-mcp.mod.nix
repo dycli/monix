@@ -27,7 +27,7 @@
       cfg = config.bridgeMcp;
       port = 8984;
       core = "${topology.seat.libriBuild}/bin/libri-core";
-      hippo2Bin = getExe config.services.hippo2.finalPackage;
+      actaBin = getExe config.services.acta.finalPackage;
       bridgeMcpBin = pkgs.writeShellApplication {
         name = "bridge-mcp";
         runtimeInputs = singleton pkgs.python3;
@@ -97,13 +97,13 @@
           };
           script = ''
             set -euo pipefail
-            ${getExe' pkgs.coreutils "install"} -d -m 0700 -o ${escapeShellArg topology.seat.user} -g hippo2 /var/lib/bridge-mcp
+            ${getExe' pkgs.coreutils "install"} -d -m 0700 -o ${escapeShellArg topology.seat.user} -g acta /var/lib/bridge-mcp
 
             if [ ! -s ${escapeShellArg cfg.bearerTokenFile} ]; then
               tmp=$(${getExe' pkgs.coreutils "mktemp"} /var/lib/bridge-mcp/.bearer.XXXXXX)
               umask 077
               ${getExe pkgs.python3} -c 'import secrets; print(secrets.token_urlsafe(32))' > "$tmp"
-              ${getExe' pkgs.coreutils "chown"} ${escapeShellArg topology.seat.user}:hippo2 "$tmp"
+              ${getExe' pkgs.coreutils "chown"} ${escapeShellArg topology.seat.user}:acta "$tmp"
               ${getExe' pkgs.coreutils "chmod"} 0600 "$tmp"
               ${getExe' pkgs.coreutils "mv"} -f "$tmp" ${escapeShellArg cfg.bearerTokenFile}
             fi
@@ -118,7 +118,7 @@
               tmp=$(${getExe' pkgs.coreutils "mktemp"} /var/lib/bridge-mcp/.libri.token.XXXXXX)
               umask 077
               printf '%s\n' "$token" > "$tmp"
-              ${getExe' pkgs.coreutils "chown"} ${escapeShellArg topology.seat.user}:hippo2 "$tmp"
+              ${getExe' pkgs.coreutils "chown"} ${escapeShellArg topology.seat.user}:acta "$tmp"
               ${getExe' pkgs.coreutils "chmod"} 0600 "$tmp"
               ${getExe' pkgs.coreutils "mv"} -f "$tmp" ${escapeShellArg cfg.tokenFile}
             fi
@@ -131,7 +131,7 @@
           after = [
             "network-online.target"
             "libri-core.service"
-            "hippo2.service"
+            "acta.service"
             "bridge-mcp-bootstrap.service"
           ];
           wants = [
@@ -145,8 +145,8 @@
             BRIDGE_MCP_LIBRI_SOCKET = "/run/libri-core/client.sock";
             BRIDGE_MCP_LIBRI_TOKEN_FILE = cfg.tokenFile;
             BRIDGE_MCP_WEBHOOK_CONFIG_FILE = cfg.webhookConfigFile;
-            BRIDGE_MCP_HIPPO2_BIN = hippo2Bin;
-            HIPPO2_HOME = "/srv/storage/hippo2";
+            BRIDGE_MCP_ACTA_BIN = actaBin;
+            ACTA_HOME = "/srv/storage/acta";
             BRIDGE_MCP_WIKI_DIR = "/var/lib/libri/wiki";
           };
           serviceConfig =
@@ -155,12 +155,12 @@
             ]
             // {
               User = topology.seat.user;
-              Group = "hippo2";
+              Group = "acta";
               SupplementaryGroups = singleton "libri-clients";
               StateDirectory = "bridge-mcp";
               StateDirectoryMode = "0700";
               ReadOnlyPaths = [
-                "/srv/storage/hippo2"
+                "/srv/storage/acta"
                 "/var/lib/libri/wiki"
               ];
               ExecStart = getExe bridgeMcpBin;

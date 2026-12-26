@@ -60,8 +60,8 @@ class Config:
                 "BRIDGE_MCP_WEBHOOK_CONFIG_FILE", "/var/lib/bridge-mcp/grokbot-webhook.json"
             )
         )
-        self.hippo2_bin = os.environ.get("BRIDGE_MCP_HIPPO2_BIN", "hippo2")
-        self.hippo2_home = os.environ.get("HIPPO2_HOME", "/srv/storage/hippo2")
+        self.acta_bin = os.environ.get("BRIDGE_MCP_ACTA_BIN", "acta")
+        self.acta_home = os.environ.get("ACTA_HOME", "/srv/storage/acta")
         self.wiki_dir = Path(os.environ.get("BRIDGE_MCP_WIKI_DIR", "/var/lib/libri/wiki"))
         self.peer_name = os.environ.get("BRIDGE_MCP_PEER_NAME", "GrokBot")
 
@@ -197,7 +197,7 @@ def deliver_to_bridge(cfg: Config, text: str) -> str:
 
 
 def run_hippo(cfg: Config, args: list[str], memory: str | None = None) -> str:
-    cmd = [cfg.hippo2_bin]
+    cmd = [cfg.acta_bin]
     if memory:
         mem = memory.strip()
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", mem):
@@ -205,7 +205,7 @@ def run_hippo(cfg: Config, args: list[str], memory: str | None = None) -> str:
         cmd.extend(["--memory", mem])
     cmd.extend(args)
     env = dict(os.environ)
-    env["HIPPO2_HOME"] = cfg.hippo2_home
+    env["ACTA_HOME"] = cfg.acta_home
     proc = subprocess.run(
         cmd,
         capture_output=True,
@@ -217,7 +217,7 @@ def run_hippo(cfg: Config, args: list[str], memory: str | None = None) -> str:
     out = proc.stdout or ""
     if proc.returncode != 0:
         err = (proc.stderr or "").strip()
-        raise RuntimeError(f"hippo2 exited {proc.returncode}: {err or out[:400]}")
+        raise RuntimeError(f"acta exited {proc.returncode}: {err or out[:400]}")
     if len(out) > MAX_OUTPUT_CHARS:
         out = out[:MAX_OUTPUT_CHARS] + "\n...[truncated]..."
     return out.strip() or "(no results)"
@@ -418,7 +418,7 @@ EXTERNAL_TOOLS = [
     {
         "name": "hippo_recall",
         "description": (
-            "Search Dylan's verbatim cross-harness conversation memory (hippo2) on Water. "
+            "Search Dylan's verbatim cross-harness conversation memory (acta) on Water. "
             "Returns matching message IDs and excerpts; follow up with hippo_open for full text."
         ),
         "annotations": {"readOnlyHint": True},
@@ -427,7 +427,7 @@ EXTERNAL_TOOLS = [
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Search words, quoted phrases, or hippo2 options (e.g. '--on 2026-12-14').",
+                    "description": "Search words, quoted phrases, or acta options (e.g. '--on 2026-12-14').",
                 },
                 "memory": {
                     "type": "string",
@@ -439,7 +439,7 @@ EXTERNAL_TOOLS = [
     },
     {
         "name": "hippo_open",
-        "description": "Read full verbatim hippo2 memory messages by numeric ID.",
+        "description": "Read full verbatim acta memory messages by numeric ID.",
         "annotations": {"readOnlyHint": True},
         "inputSchema": {
             "type": "object",

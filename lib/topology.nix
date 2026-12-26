@@ -10,8 +10,8 @@
     transcripts = "/srv/storage/transcripts";
     # hippo, the seat's episodic memory.
     hippo = "/srv/storage/hippo";
-    # hippo2, the memory daemon: one SQLite file per memory.
-    hippo2 = "/srv/storage/hippo2";
+    # acta, the verbatim memory daemon: one SQLite file per memory.
+    acta = "/srv/storage/acta";
     # The build the seat's Libri runs. Each deploy moves it; a new name
     # for a change that needs monix and the build together lets a monix rollback
     # return to the build it ran with.

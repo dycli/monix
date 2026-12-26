@@ -144,10 +144,10 @@
               default = null;
               description = "Optional person layer directory (`LIBRI_CONFIG_DIR`). When null, `libri-core` reads `$XDG_CONFIG_HOME/libri-core`.";
             };
-            hippo2Unit = mkOption {
+            actaUnit = mkOption {
               type = types.nullOr types.str;
               default = null;
-              description = "Optional hippo2 systemd unit verified by `${acfg.unitPrefix}-ready.service`.";
+              description = "Optional acta systemd unit verified by `${acfg.unitPrefix}-ready.service`.";
             };
             installUserCommands = mkOption {
               type = types.bool;
@@ -169,7 +169,7 @@
               includeSeatMcp = mkOption {
                 type = types.bool;
                 default = false;
-                description = "Include the seat's shared MCP servers (`browse`, `cloudflare`, `hob`, `money`, seat `hippo2`). Keep false for isolated assistants.";
+                description = "Include the seat's shared MCP servers (`browse`, `cloudflare`, `hob`, `money`, seat `acta`). Keep false for isolated assistants.";
               };
               path = mkOption {
                 type = types.nullOr types.str;
@@ -285,15 +285,15 @@
                 default = false;
                 description = "Run `<prefix>-bootstrap.service` to mint missing core credentials and ensure an open main session.";
               };
-              hippo2TokenFile = mkOption {
+              actaTokenFile = mkOption {
                 type = types.nullOr types.str;
                 default = null;
-                description = "Optional token file minted with `read` scope (`reach: all`) for this assistant's hippo2 instance.";
+                description = "Optional token file minted with `read` scope (`reach: all`) for this assistant's acta instance.";
               };
-              hippo2Owner = mkOption {
+              actaOwner = mkOption {
                 type = types.nullOr types.str;
                 default = null;
-                description = "Ownership (`user:group`) applied to `hippo2TokenFile` when minted.";
+                description = "Ownership (`user:group`) applied to `actaTokenFile` when minted.";
               };
               mainSession = mkOption {
                 type = types.nullOr (
@@ -620,10 +620,10 @@
             assertion =
               !(
                 assistant.bootstrap.enable
-                && assistant.bootstrap.hippo2TokenFile != null
-                && assistant.bootstrap.hippo2Owner == null
+                && assistant.bootstrap.actaTokenFile != null
+                && assistant.bootstrap.actaOwner == null
               );
-            message = "libri.assistants.${name}.bootstrap.hippo2Owner must be set when hippo2TokenFile is set.";
+            message = "libri.assistants.${name}.bootstrap.actaOwner must be set when actaTokenFile is set.";
           }
         ];
 
