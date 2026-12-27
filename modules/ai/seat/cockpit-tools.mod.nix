@@ -144,6 +144,23 @@
         toolbox = toolboxEntry;
       };
 
+      waterToolsRuleBody = ''
+        # Water tools
+
+        - **`stoa` (coordination bus — `toolbox` MCP or `stoa` CLI):** Default for cross-profile handoffs, shared work state, locks, verification, and reviews. Use `stoa.put` (with `dedup_key`, typed file `artifacts` for drift hashing, and `ring: ["<profile>"]`, `urgent: false`) to hand off work without interrupting a live session; set `urgent: true` only when immediate `d2 send` escalation is needed. Check incoming handoffs with `stoa.get(handoff_for="<profile>")`. Use `lease`/`with-lease` for contended locks (`deploy:water`, `repo-main:<repo>`), `stoa.verify` for deterministic oracles, and `stoa.review` for producer-blind cross-harness reviews.
+        - **`acta` (verbatim memory — direct MCP or `acta` CLI):** Full conversation archive across all harnesses and Libri (`recall`, `open`, `around`, `day`, `timeline`, `grep`, `recent`, `memory_use`, `memory_move`).
+        - **`wiki` (Obsidian vault — `toolbox` MCP):** Durable curated notes for people, projects, decisions, and `worldbuilding/`. Keep long-lived reference knowledge here rather than relying only on transcripts.
+        - **`d2` (profile/harness manager — CLI):** Manage profiles and switch harnesses (`d2 ls`, `d2 switch`, `d2 send`). Prefer `stoa.put` with a doorbell ring over raw `d2 send` for non-urgent cross-profile messages.
+        - **`toolbox` (Code Mode MCP):** Gateway to downstream MCP servers (`search`, `describe`, `call`, `execute`), including `stoa`, `wiki`, `files`, `browse`, `image`, `chute`, `boards`, `hob`, `cloudflare`, `fastmail`, `desktop`, `lists`, `money`, `news`, `pages`, `learn`, `layout`, `speech`, `grokbot`, and `parasail`.
+      '';
+      waterToolsRuleFile = pkgs.writeText "water-tools.md" waterToolsRuleBody;
+      agyWaterToolsRuleFile = pkgs.writeText "agy-water-tools.md" ''
+        ---
+        trigger: always_on
+        ---
+        ${waterToolsRuleBody}
+      '';
+
       webSearchRuleBody = ''
         # Web search
 
@@ -153,8 +170,7 @@
         - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
         - `x_search`: live X discourse, breaking news, hardware/AI leaks, developer reactions, or specific accounts.
       '';
-      webSearchRuleFile = pkgs.writeText "web-search.md" webSearchRuleBody;
-      ompWebSearchRuleFile = pkgs.writeText "omp-web-search.md" ''
+      ompWebSearchRuleBody = ''
         # Web search
 
         Use built-in `web_search` and `read` for general web search and page reads (backed by `omp pass` Parallel; do not use the `search` MCP server's `parallel` engine from `omp`). Use the `search` MCP server when a specific engine fits better:
@@ -162,12 +178,15 @@
         - `brave`: independent keyword index (exact phrases, verbatim error strings, fresh news).
         - `x_search`: live X discourse, breaking news, hardware/AI leaks, developer reactions, or specific accounts.
       '';
+      webSearchRuleFile = pkgs.writeText "web-search.md" webSearchRuleBody;
       agyWebSearchRuleFile = pkgs.writeText "agy-web-search.md" ''
         ---
         trigger: always_on
         ---
         ${webSearchRuleBody}
       '';
+      agentsMdFile = pkgs.writeText "AGENTS.md" "${lib.strings.optionalString hasSearch "${webSearchRuleBody}\n"}${waterToolsRuleBody}";
+      ompAgentsMdFile = pkgs.writeText "omp-AGENTS.md" "${lib.strings.optionalString hasSearch "${ompWebSearchRuleBody}\n"}${waterToolsRuleBody}";
 
       memCommand = ''
         ---
@@ -250,12 +269,14 @@
             fi
           done
           rm -rf "$HOME/.config/profiles"
+          copy_file ${agyWaterToolsRuleFile} "$HOME/.agents/rules/water-tools.md"
+          copy_file ${waterToolsRuleFile} "$HOME/.claude/rules/water-tools.md"
+          copy_file ${agentsMdFile} "$HOME/.codex/AGENTS.md"
+          copy_file ${agentsMdFile} "$HOME/.config/opencode/AGENTS.md"
+          copy_file ${ompAgentsMdFile} "$HOME/.omp/agent/AGENTS.md"
           ${lib.strings.optionalString hasSearch ''
             copy_file ${agyWebSearchRuleFile} "$HOME/.agents/rules/web-search.md"
             copy_file ${webSearchRuleFile} "$HOME/.claude/rules/web-search.md"
-            copy_file ${webSearchRuleFile} "$HOME/.codex/AGENTS.md"
-            copy_file ${webSearchRuleFile} "$HOME/.config/opencode/AGENTS.md"
-            copy_file ${ompWebSearchRuleFile} "$HOME/.omp/agent/AGENTS.md"
           ''}
         fi
       '';

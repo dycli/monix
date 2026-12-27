@@ -2,7 +2,7 @@
 # daemon, remote hosts over Tailscale, and Android/macOS clients.
 { self, lib, ... }:
 let
-  inherit (lib.lists) singleton;
+  inherit (lib.lists) elem filter singleton;
   inherit (lib.meta) getExe';
 
   version = "1.0.3";
@@ -27,8 +27,12 @@ let
         url = "https://wpewebkit.org/releases/wpewebkit-2.54.3.tar.xz";
         sha256 = "1r55m1zj7mr1anva1azbm5sfhqm48h7kjr8lc9hw1si3mqrgsykq";
       };
-      nativeBuildInputs = builtins.filter (
-        p: !(builtins.elem (p.pname or "") [ "gi-docgen" "gobject-introspection" ])
+      nativeBuildInputs = filter (
+        p:
+        !(elem (p.pname or "") [
+          "gi-docgen"
+          "gobject-introspection"
+        ])
       ) old.nativeBuildInputs;
       buildInputs = old.buildInputs ++ [
         pkgs.cairo
@@ -171,8 +175,9 @@ in
   flake.homeModules.cockpit =
     { lib, pkgs, ... }:
     {
-      home.activation.ternLinkDefaults =
-        lib.hm.dag.entryAfter (singleton "writeBoundary") (mkTernSettingsActivation pkgs);
+      home.activation.ternLinkDefaults = lib.hm.dag.entryAfter (singleton "writeBoundary") (
+        mkTernSettingsActivation pkgs
+      );
     };
 
   flake.nixosModules.desktop = self.nixosModules.tern-client;
@@ -201,8 +206,9 @@ in
       home-manager.users.${config.primaryUser} =
         { lib, ... }:
         {
-          home.activation.ternLinkDefaults =
-            lib.hm.dag.entryAfter (singleton "writeBoundary") (mkTernSettingsActivation pkgs);
+          home.activation.ternLinkDefaults = lib.hm.dag.entryAfter (singleton "writeBoundary") (
+            mkTernSettingsActivation pkgs
+          );
         };
     };
 
