@@ -49,11 +49,11 @@ in
       # its home. Forced, so a stray file there never fails activation.
       home.file.".omp/agent/models.yml".force = true;
       home.file.".omp/agent/models.yml".text = opencode.ompModels {
-        mistralKeyFile = osConfig.secrets.mistral-key.path;
         local = {
           baseURL = "http://${topology.seatInferenceAddr}:${toString osConfig.inference.port}/v1";
           models = osConfig.inference.ompModels;
         };
+        providerIcons.agy = "provider:google-antigravity";
       };
 
       # The baseURL uses the seat-plane address because the slice fence

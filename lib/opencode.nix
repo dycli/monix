@@ -36,27 +36,33 @@ in
     {
       mistralKeyFile ? null,
       local ? null,
+      providerIcons ? { },
     }:
     let
       keyFrom = file: "!cat ${file}";
     in
-    lib.strings.toJSON {
-      providers =
-        lib.attrsets.optionalAttrs (mistralKeyFile != null) {
-          mistral.apiKey = keyFrom mistralKeyFile;
-        }
-        # A llama-swap endpoint, `{ baseURL, models }`, its models in omp's
-        # shape (inference.ompModels). llama-swap ignores the key, which omp
-        # requires.
-        // lib.attrsets.optionalAttrs (local != null && local.models != [ ]) {
-          local = {
-            baseUrl = local.baseURL;
-            api = "openai-completions";
-            apiKey = "local";
-            inherit (local) models;
+    lib.strings.toJSON (
+      {
+        providers =
+          lib.attrsets.optionalAttrs (mistralKeyFile != null) {
+            mistral.apiKey = keyFrom mistralKeyFile;
+          }
+          # A llama-swap endpoint, `{ baseURL, models }`, its models in omp's
+          # shape (inference.ompModels). llama-swap ignores the key, which omp
+          # requires.
+          // lib.attrsets.optionalAttrs (local != null && local.models != [ ]) {
+            local = {
+              baseUrl = local.baseURL;
+              api = "openai-completions";
+              apiKey = "local";
+              inherit (local) models;
+            };
           };
-        };
-    };
+      }
+      // lib.attrsets.optionalAttrs (providerIcons != { }) {
+        inherit providerIcons;
+      }
+    );
 
   # An opencode.json whose `local` provider is a llama-swap endpoint.
   # The ai-sdk loader requires a non-empty apiKey; llama-swap ignores it.
