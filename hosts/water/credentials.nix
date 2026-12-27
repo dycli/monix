@@ -35,7 +35,6 @@ in
 
   services.chute.tokenFile = config.secrets.chute-token.path;
   services.chute.adminTailscaleEnvFile = config.secrets.tailnet-owner.path;
-  libri.assistants.bridge.gateway.tailnetOwnersEnvFile = config.secrets.tailnet-owner.path;
   tern.accessFile = config.secrets.tern-access.path;
 
   services.hob = {
@@ -157,7 +156,6 @@ in
       ./secrets/chute-token.age
       ./secrets/tailnet-owner.env.age
     ];
-    libri-gateway.restartTriggers = singleton ./secrets/tailnet-owner.env.age;
     tern-remote.restartTriggers = singleton ./secrets/tern-access.toml.age;
   };
   libri.assistants.bridge.addons.search.environment = searchSockets;

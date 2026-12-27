@@ -238,7 +238,7 @@
           };
 
           gateway = {
-            enable = true;
+            enable = false;
             port = 8953;
             subdomain = "si";
             domain = "si.${config.shipProxy.domain}";
@@ -270,82 +270,23 @@
               dir = "/var/lib/libri/connections";
               servers = lib.lists.singleton "fastmail";
             };
-            files = {
-              enable = true;
-              environment.LIBRI_FILES_DIR = "/var/lib/libri/files";
-            };
-            lists = {
-              enable = true;
-              environment.LIBRI_LISTS_DIR = "/var/lib/libri-core/lists";
-            };
-            boards = {
-              enable = true;
-              environment.LIBRI_BOARDS_DIR = "/var/lib/libri-core/boards";
-            };
-            pages = {
-              enable = true;
-              environment = {
-                LIBRI_PAGES_DIR = "/var/lib/libri-core/pages";
-                LIBRI_PAGES_DATA_DIR = "/var/lib/libri-core/page-data";
-              };
-            };
             # The key proxy's sockets: credentials.nix. x_search shares the xAI
             # login under /var/lib/libri/connections and renews it under its lock.
             search = {
               enable = true;
               environment.LIBRI_XAI_CONNECTION = "/var/lib/libri/connections/xai.json";
             };
-            # Grok Imagine on the same xAI login as x_search, into the files
-            # add-on's folder, so each picture shows in Files and at its raw URL.
-            image = {
-              enable = true;
-              environment = {
-                LIBRI_IMAGE_DIR = "/var/lib/libri/files";
-                LIBRI_XAI_CONNECTION = "/var/lib/libri/connections/xai.json";
-              };
-            };
-            # On Water's own models: no key, no network.
-            speech = {
-              enable = true;
-              provider = "local";
-              idleUnloadSecs = 0;
-              warmOnStart = true;
-              hexSocket = "/run/hex-speech/api.sock";
-              hexSocketGroup = "hex-speech";
-              environment = {
-                LIBRI_SPEECH_DIR = "/var/lib/libri-core/speech";
-                LIBRI_SPEECH_INPUT_DIR = "/var/lib/libri/files";
-              };
-            };
-            # Sends wait on the person's approval through the core, on the
-            # session's own LIBRI_SOCKET, LIBRI_TOKEN and LIBRI_SESSION. Its key
-            # is a file the seat writes before enabling.
-            mail = {
-              enable = false;
-              environment = {
-                LIBRI_MAIL_JMAP_URL = "https://api.fastmail.com/jmap/session";
-                LIBRI_MAIL_TOKEN_FILE = "/var/lib/libri-core/mail.token";
-              };
-            };
-            layout = {
-              enable = true;
-              environment.LIBRI_LAYOUT_STATE = "/var/lib/libri-core/layout";
-            };
-            desktop = {
-              enable = true;
-              environment = {
-                LIBRI_DESKTOP_STATE_DIR = "/var/lib/libri-core/desktop";
-                LIBRI_DESKTOP_OUTPUT = "HEADLESS-1";
-              };
-            };
-            ui.enable = true;
-            a2a = {
-              enable = false;
-              environment = {
-                LIBRI_A2A_NAME = "Bridge";
-                LIBRI_A2A_PEERS_FILE = "/var/lib/libri-core/a2a-peers.json";
-              };
-            };
+            files.enable = false;
+            lists.enable = false;
+            boards.enable = false;
+            pages.enable = false;
+            image.enable = false;
+            speech.enable = false;
+            mail.enable = false;
+            layout.enable = false;
+            desktop.enable = false;
+            ui.enable = false;
+            a2a.enable = false;
           };
         };
 
@@ -366,7 +307,6 @@
           mustRun = [
             "acta.service"
             "libri-core.service"
-            "libri-gateway.service"
             "nginx.service"
             "tuwunel.service"
           ];

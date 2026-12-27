@@ -148,10 +148,10 @@
         # Water tools
 
         - **`stoa` (coordination bus — `toolbox` MCP or `stoa` CLI):** Default for cross-profile handoffs, shared work state, locks, verification, and reviews. Use `stoa.put` (with `dedup_key`, typed file `artifacts` for drift hashing, and `ring: ["<profile>"]`, `urgent: false`) to hand off work without interrupting a live session; set `urgent: true` only when immediate `d2 send` escalation is needed. Check incoming handoffs with `stoa.get(handoff_for="<profile>")`. Use `lease`/`with-lease` for contended locks (`deploy:water`, `repo-main:<repo>`), `stoa.verify` for deterministic oracles, and `stoa.review` for producer-blind cross-harness reviews.
-        - **`acta` (verbatim memory — direct MCP or `acta` CLI):** Full conversation archive across all harnesses and Libri (`recall`, `open`, `around`, `day`, `timeline`, `grep`, `recent`, `memory_use`, `memory_move`).
+        - **`acta` (verbatim memory — direct MCP or `acta` CLI):** Full conversation archive across all harnesses (`recall`, `open`, `around`, `day`, `timeline`, `grep`, `recent`, `memory_use`, `memory_move`).
         - **`wiki` (Obsidian vault — `toolbox` MCP):** Durable curated notes for people, projects, decisions, and `worldbuilding/`. Keep long-lived reference knowledge here rather than relying only on transcripts.
-        - **`d2` (profile/harness manager — CLI):** Manage profiles and switch harnesses (`d2 ls`, `d2 switch`, `d2 send`). Prefer `stoa.put` with a doorbell ring over raw `d2 send` for non-urgent cross-profile messages.
-        - **`toolbox` (Code Mode MCP):** Gateway to downstream MCP servers (`search`, `describe`, `call`, `execute`), including `stoa`, `wiki`, `files`, `browse`, `image`, `chute`, `boards`, `hob`, `cloudflare`, `fastmail`, `desktop`, `lists`, `money`, `news`, `pages`, `learn`, `layout`, `speech`, `grokbot`, and `parasail`.
+        - **`d2` (profile/harness manager — CLI):** Manage profiles, switch harnesses, and manage scheduled jobs (`d2 ls`, `d2 switch`, `d2 send`, `d2 cron`). Prefer `stoa.put` with a doorbell ring over raw `d2 send` for non-urgent cross-profile messages.
+        - **`toolbox` (Code Mode MCP):** Gateway to downstream MCP servers (`search`, `describe`, `call`, `execute`), including `stoa`, `wiki`, `browse`, `chute`, `hob`, `cloudflare`, `fastmail`, `money`, `news`, `learn`, `grokbot`, and `parasail`.
       '';
       waterToolsRuleFile = pkgs.writeText "water-tools.md" waterToolsRuleBody;
       agyWaterToolsRuleFile = pkgs.writeText "agy-water-tools.md" ''
