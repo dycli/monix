@@ -151,6 +151,59 @@ let
       fi
     '';
 
+  # Keep ~/.omp/agent/config.yml writable for `omp /model` while ensuring
+  # `modelRoles.smol` (also Carly's default `@smol`) uses Stencil DeepSeek Flash.
+  mkOmpSmolActivation =
+    pkgs:
+    let
+      py = lib.getExe pkgs.python3;
+    in
+    ''
+      ompConfig="$HOME/.omp/agent/config.yml"
+      if [[ -v DRY_RUN ]]; then
+        echo "would ensure modelRoles.smol in $ompConfig"
+      else
+        ${py} - "$ompConfig" <<'PY'
+import os, re, sys
+
+path = sys.argv[1]
+target = "stencil/deepseek/deepseek-v4.1-flash"
+text = open(path, "r", encoding="utf-8").read() if os.path.exists(path) else ""
+lines = text.splitlines(keepends=True)
+
+role_idx = next((i for i, l in enumerate(lines) if re.match(r"^modelRoles:\s*(\{\}\s*)?$", l)), None)
+if role_idx is None:
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    lines.extend(["modelRoles:\n", f"  smol: {target}\n"])
+else:
+    lines[role_idx] = "modelRoles:\n"
+    end = role_idx + 1
+    while end < len(lines) and (lines[end].startswith((" ", "\t")) or lines[end].strip() == ""):
+        end += 1
+    smol_idx = next(
+        (i for i in range(role_idx + 1, end) if re.match(r"^[ \t]+smol:\s*", lines[i])),
+        None,
+    )
+    if smol_idx is not None:
+        indent = re.match(r"^([ \t]+)", lines[smol_idx]).group(1)
+        new_line = f"{indent}smol: {target}\n"
+        if lines[smol_idx] == new_line:
+            sys.exit(0)
+        lines[smol_idx] = new_line
+    else:
+        lines.insert(role_idx + 1, f"  smol: {target}\n")
+
+os.makedirs(os.path.dirname(path), exist_ok=True)
+tmp = path + ".tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.writelines(lines)
+os.replace(tmp, path)
+PY
+      fi
+    '';
+
   mkTernDarwin =
     pkgs:
     pkgs.stdenvNoCC.mkDerivation {
@@ -177,6 +230,9 @@ in
     {
       home.activation.ternLinkDefaults = lib.hm.dag.entryAfter (singleton "writeBoundary") (
         mkTernSettingsActivation pkgs
+      );
+      home.activation.ompSmolDefault = lib.hm.dag.entryAfter (singleton "writeBoundary") (
+        mkOmpSmolActivation pkgs
       );
     };
 
@@ -209,6 +265,9 @@ in
           home.activation.ternLinkDefaults = lib.hm.dag.entryAfter (singleton "writeBoundary") (
             mkTernSettingsActivation pkgs
           );
+          home.activation.ompSmolDefault = lib.hm.dag.entryAfter (singleton "writeBoundary") (
+            mkOmpSmolActivation pkgs
+          );
         };
     };
 
@@ -216,7 +275,14 @@ in
   flake.darwinModules.tern-darwin =
     { config, pkgs, ... }:
     {
-      home-manager.users.${config.primaryUser}.home.packages = singleton (mkTernDarwin pkgs);
+      home-manager.users.${config.primaryUser} =
+        { lib, ... }:
+        {
+          home.packages = singleton (mkTernDarwin pkgs);
+          home.activation.ompSmolDefault = lib.hm.dag.entryAfter (singleton "writeBoundary") (
+            mkOmpSmolActivation pkgs
+          );
+        };
     };
 
   flake.nixosModules.lab = self.nixosModules.tern-remote;
