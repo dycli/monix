@@ -227,32 +227,49 @@ fn cmd_hub(args: &[String]) -> Result<(), String> {
     let ntfy_bg = ntfy_url.clone();
     thread::spawn(move || {
         let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(4))
+            .timeout_connect(Duration::from_secs(2))
+            .timeout_read(Duration::from_secs(2))
+            .timeout(Duration::from_secs(3))
             .build();
         let mut tick: u64 = 0;
         loop {
             let now = now_unix();
-            for t in &targets_bg {
-                let endpoint = format!("{}/sample", t.url);
-                match agent.get(&endpoint).call() {
-                    Ok(resp) => match resp.into_json::<Sample>() {
-                        Ok(sample) => {
-                            if let Ok(mut st) = store_bg.lock()
-                                && let Ok(Some(alert)) = st.record_sample(&t.name, &sample)
-                                && let Some(ref nu) = ntfy_bg
-                            {
-                                send_ntfy(nu, &format!("tach: {}", t.name), &alert);
-                            }
+            let results: Vec<(&HostTarget, Result<Sample, String>)> = thread::scope(|s| {
+                let handles: Vec<_> = targets_bg
+                    .iter()
+                    .map(|t| {
+                        let ag = agent.clone();
+                        s.spawn(move || {
+                            let endpoint = format!("{}/sample", t.url);
+                            let res = match ag.get(&endpoint).call() {
+                                Ok(resp) => resp
+                                    .into_json::<Sample>()
+                                    .map_err(|e| format!("bad json: {e}")),
+                                Err(e) => Err(e.to_string()),
+                            };
+                            (t, res)
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .filter_map(|h| h.join().ok())
+                    .collect()
+            });
+
+            for (t, res) in results {
+                match res {
+                    Ok(sample) => {
+                        if let Ok(mut st) = store_bg.lock()
+                            && let Ok(Some(alert)) = st.record_sample(&t.name, &sample)
+                            && let Some(ref nu) = ntfy_bg
+                        {
+                            send_ntfy(nu, &format!("tach: {}", t.name), &alert);
                         }
-                        Err(e) => {
-                            if let Ok(mut st) = store_bg.lock() {
-                                let _ = st.record_down(&t.name, now, &format!("bad json: {e}"));
-                            }
-                        }
-                    },
+                    }
                     Err(e) => {
                         if let Ok(mut st) = store_bg.lock()
-                            && let Ok(Some(alert)) = st.record_down(&t.name, now, &e.to_string())
+                            && let Ok(Some(alert)) = st.record_down(&t.name, now, &e)
                             && let Some(ref nu) = ntfy_bg
                         {
                             send_ntfy(nu, &format!("tach: {} DOWN", t.name), &alert);
