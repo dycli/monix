@@ -12,6 +12,7 @@ let
       version = "0.1.0";
       src = ./tach;
       cargoLock.lockFile = ./tach/Cargo.lock;
+      meta.mainProgram = "tach";
     };
 
   agentPort = 9199;
