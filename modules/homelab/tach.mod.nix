@@ -12,6 +12,8 @@ let
       version = "0.1.0";
       src = ./tach;
       cargoLock.lockFile = ./tach/Cargo.lock;
+      nativeBuildInputs = [ pkgs.pkg-config ];
+      buildInputs = [ pkgs.sqlite ];
       meta.mainProgram = "tach";
     };
 
