@@ -68,7 +68,7 @@ let
 in
 {
   # Every Linux host runs `tach agent` (loopback + tailnet only) and gets the `tach` CLI.
-  flake.nixosModules.core = self.nixosModules.tach-agent;
+  flake.nixosModules.default = self.nixosModules.tach-agent;
   flake.nixosModules.tach-agent =
     { lib, pkgs, ... }:
     let
@@ -133,7 +133,7 @@ in
     };
 
   # macOS agent (`metal`).
-  flake.darwinModules.core = self.darwinModules.tach-agent;
+  flake.darwinModules.default = self.darwinModules.tach-agent;
   flake.darwinModules.tach-agent =
     { lib, pkgs, ... }:
     let
