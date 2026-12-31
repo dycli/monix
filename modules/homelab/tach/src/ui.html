@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tach — status.su.is</title>
+<style>
+:root{--bg:#0d1014;--card:#141920;--line:#222a35;--ink:#e7edf5;--muted:#8a96a6;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--cpu:#60a5fa;--mem:#a78bfa;--gpu:#f472b6;--vram:#fb923c;--io:#2dd4bf}
+@media (prefers-color-scheme:light){:root{--bg:#f5f4ef;--card:#ffffff;--line:#e2dfd5;--ink:#1b1d20;--muted:#686e76;--ok:#059669;--warn:#d97706;--bad:#dc2626}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 18px 48px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+h1{margin:0;font-size:18px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.ranges{display:flex;gap:6px}
+button{background:var(--card);color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font:600 12px/1 inherit;cursor:pointer}
+button.on,button:hover{color:var(--ink);border-color:var(--cpu)}
+.fleet{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:22px}
+.hcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:border-color .15s}
+.hcard.sel{border-color:var(--cpu)}
+.htop{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.hname{font-weight:650;font-size:15px;display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--bad);display:inline-block}
+.dot.up{background:var(--ok)}
+.meta{color:var(--muted);font-size:12px}
+.bar-row{margin-top:7px}
+.bar-lbl{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;margin-bottom:18px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.ptitle{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.ptitle b{font-size:13.5px}
+.ptitle span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+svg.chart{width:100%;height:148px;display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:820px){.two{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:11.5px}
+.ev{font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline}
+.tag{font:600 10.5px/1 monospace;padding:2px 6px;border-radius:5px;text-transform:uppercase}
+.tag.down{background:rgba(248,113,113,.16);color:var(--bad)}
+.tag.up{background:rgba(52,211,153,.16);color:var(--ok)}
+.tag.reboot{background:rgba(251,191,36,.16);color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>tach <span class="meta" id="sub">fleet telemetry</span></h1>
+    <div class="ranges" id="ranges">
+      <button data-r="1h">1h</button>
+      <button data-r="6h">6h</button>
+      <button data-r="24h" class="on">24h</button>
+      <button data-r="7d">7d</button>
+      <button data-r="30d">30d</button>
+      <button data-r="1y">1y</button>
+    </div>
+  </header>
+  <section class="fleet" id="fleet"></section>
+  <section class="grid" id="charts"></section>
+  <section class="two">
+    <div class="panel">
+      <div class="ptitle"><b>Top Processes (RAM)</b><span id="proc-host"></span></div>
+      <table><thead><tr><th>Process</th><th>PID</th><th>CPU %</th><th>RAM</th></tr></thead><tbody id="procs"></tbody></table>
+    </div>
+    <div class="panel">
+      <div class="ptitle"><b>Uptime &amp; Reboot Events</b><span id="ev-count"></span></div>
+      <div id="events"></div>
+    </div>
+  </section>
+</div>
+<script>
+let selectedHost = null, range = '24h';
+const fmtUptime = s => {
+  if (!s) return '—';
+  const d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+};
+const fmtTime = ts => new Date(ts * 1000).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+const pct = (u, t) => t > 0 ? Math.min(100, (u / t) * 100) : 0;
+
+function barHtml(label, valText, p, color) {
+  return `<div class="bar-row"><div class="bar-lbl"><span>${label}</span><span>${valText}</span></div><div class="bar"><i style="width:${p.toFixed(1)}%;background:${color}"></i></div></div>`;
+}
+
+function chartSvg(pts, avgKey, maxKey, color, unit, maxY = 100) {
+  const W = 520, H = 148, pad = 24;
+  if (!pts.length) return `<svg class="chart" viewBox="0 0 ${W} ${H}"><text x="12" y="74" fill="var(--muted)" font-size="12">Collecting samples…</text></svg>`;
+  const vals = pts.map(p => ({ t: p.ts, a: p[avgKey], m: p[maxKey] })).filter(v => v.a !== null && v.a !== undefined);
+  if (!vals.length) return `<svg class="chart" viewBox="0 0 ${W} ${H}"><text x="12" y="74" fill="var(--muted)" font-size="12">No sensor data</text></svg>`;
+  const top = maxY || Math.max(1, ...vals.map(v => v.m)) * 1.12;
+  const minT = vals[0].t, spanT = Math.max(1, vals[vals.length - 1].t - minT);
+  const X = t => pad + ((t - minT) / spanT) * (W - pad - 8);
+  const Y = v => (H - 18) - (Math.min(top, Math.max(0, v)) / top) * (H - 28);
+  const avgLine = vals.map((v, i) => `${i ? 'L' : 'M'}${X(v.t).toFixed(1)},${Y(v.a).toFixed(1)}`).join(' ');
+  const peakBand = vals.map((v, i) => `${i ? 'L' : 'M'}${X(v.t).toFixed(1)},${Y(v.m).toFixed(1)}`).join(' ')
+    + ' ' + vals.slice().reverse().map(v => `L${X(v.t).toFixed(1)},${Y(0).toFixed(1)}`).join(' ') + ' Z';
+  const grid = [0, 0.5, 1].map(f => {
+    const y = Y(top * f).toFixed(1);
+    return `<line x1="${pad}" y1="${y}" x2="${W-8}" y2="${y}" stroke="var(--line)" stroke-dasharray="3 3"/><text x="2" y="${+y+3}" fill="var(--muted)" font-size="9.5">${Math.round(top*f)}</text>`;
+  }).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}">${grid}<path d="${peakBand}" fill="${color}" opacity="0.16"/><path d="${avgLine}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
+}
+
+async function refresh() {
+  const [ov, evs] = await Promise.all([
+    fetch('/api/overview').then(r => r.json()),
+    fetch('/api/events').then(r => r.json()),
+  ]);
+  if (!selectedHost && ov.length) selectedHost = ov[0].name;
+  document.getElementById('sub').textContent = `${ov.filter(h => h.online).length}/${ov.length} online`;
+  document.getElementById('fleet').innerHTML = ov.map(h => {
+    const s = h.latest;
+    const mp = s ? pct(s.mem_used_mb, s.mem_total_mb) : 0;
+    const dp = s ? pct(s.disk_used_gb, s.disk_total_gb) : 0;
+    const gpuBar = s && s.gpu && s.gpu.util_pct !== null
+      ? barHtml('GPU', `${s.gpu.util_pct.toFixed(0)}% · ${(s.gpu.vram_used_mb/1024).toFixed(1)}/${(s.gpu.vram_total_mb/1024).toFixed(0)}G`, s.gpu.util_pct, 'var(--gpu)')
+      : '';
+    return `<div class="hcard ${h.name === selectedHost ? 'sel' : ''}" onclick="selectHost('${h.name}')">
+      <div class="htop"><span class="hname"><i class="dot ${h.online ? 'up' : ''}"></i>${h.name}</span><span class="meta">${h.uptime_30d_pct.toFixed(1)}% 30d</span></div>
+      <div class="meta">${s ? `up ${fmtUptime(s.uptime_secs)} · ${s.cpu_cores}c · ${s.cpu_temp_c ? s.cpu_temp_c+'°C' : s.os}` : 'offline'}</div>
+      ${s ? barHtml('CPU', `${s.cpu_pct.toFixed(1)}%`, s.cpu_pct, 'var(--cpu)') : ''}
+      ${s ? barHtml('RAM', `${(s.mem_used_mb/1024).toFixed(1)}/${(s.mem_total_mb/1024).toFixed(0)} GiB`, mp, 'var(--mem)') : ''}
+      ${gpuBar}
+      ${s ? barHtml('Disk /', `${s.disk_used_gb.toFixed(0)}/${s.disk_total_gb.toFixed(0)} GB`, dp, 'var(--io)') : ''}
+    </div>`;
+  }).join('');
+
+  document.getElementById('ev-count').textContent = `${evs.length} recent`;
+  document.getElementById('events').innerHTML = evs.length
+    ? evs.slice(0, 12).map(e => `<div class="ev"><span class="tag ${e.kind}">${e.kind}</span><span>${e.message}</span><span class="meta" style="margin-left:auto">${fmtTime(e.ts)}</span></div>`).join('')
+    : '<div class="meta">No outages or reboots recorded.</div>';
+
+  if (selectedHost) {
+    const detail = await fetch(`/api/host/${encodeURIComponent(selectedHost)}?range=${range}`).then(r => r.json());
+    const pts = detail.series || [], sum = detail.summary, lat = detail.latest;
+    const panels = [
+      { t: 'CPU Utilization %', s: `avg ${sum.cpu_avg}% · p95 ${sum.cpu_p95}% · peak ${sum.cpu_max}%`, k1: 'cpu_avg', k2: 'cpu_max', c: 'var(--cpu)', m: 100 },
+      { t: 'Memory Utilization %', s: `avg ${sum.mem_pct_avg}% · peak ${sum.mem_pct_max}%`, k1: 'mem_pct_avg', k2: 'mem_pct_max', c: 'var(--mem)', m: 100 },
+    ];
+    if (sum.gpu_max !== null) panels.push({ t: 'GPU Utilization %', s: `avg ${sum.gpu_avg}% · peak ${sum.gpu_max}%${sum.gpu_temp_max ? ' · ' + sum.gpu_temp_max + '°C' : ''}`, k1: 'gpu_avg', k2: 'gpu_max', c: 'var(--gpu)', m: 100 });
+    if (sum.vram_pct_max !== null) panels.push({ t: 'GPU VRAM %', s: `avg ${sum.vram_pct_avg}% · peak ${sum.vram_pct_max}%`, k1: 'vram_pct_avg', k2: 'vram_pct_max', c: 'var(--vram)', m: 100 });
+    panels.push({ t: 'Disk I/O (MB/s peak)', s: `read + write`, k1: 'disk_rw_max', k2: 'disk_rw_max', c: 'var(--io)', m: 0 });
+    panels.push({ t: 'Network (MB/s peak)', s: `rx + tx`, k1: 'net_mbs_max', k2: 'net_mbs_max', c: 'var(--warn)', m: 0 });
+    document.getElementById('charts').innerHTML = panels.map(p =>
+      `<div class="panel"><div class="ptitle"><b>${selectedHost} · ${p.t}</b><span>${p.s}</span></div>${chartSvg(pts, p.k1, p.k2, p.c, '%', p.m)}</div>`
+    ).join('');
+
+    document.getElementById('proc-host').textContent = selectedHost;
+    const procs = (lat && lat.top_procs) || [];
+    document.getElementById('procs').innerHTML = procs.map(p =>
+      `<tr><td>${p.name}</td><td class="meta">${p.pid}</td><td>${p.cpu_pct.toFixed(1)}%</td><td>${(p.mem_mb/1024).toFixed(2)} GiB</td></tr>`
+    ).join('') || '<tr><td colspan="4" class="meta">No process data</td></tr>';
+  }
+}
+
+window.selectHost = name => { selectedHost = name; refresh(); };
+document.getElementById('ranges').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  range = e.target.dataset.r;
+  document.querySelectorAll('#ranges button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
+  refresh();
+});
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
