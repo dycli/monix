@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798821316,
-        "narHash": "sha256-0/b6bFiw7+6t7mSLWCL9wxnzofqiYpsHxYS3hIhCXAw=",
+        "lastModified": 1798821574,
+        "narHash": "sha256-MK0L6y8A6RCIZ3Z0Bnl6ivi1GwRnuAppzd4OOUPsQ80=",
         "owner": "dycli",
         "repo": "acta",
-        "rev": "caa6b816c2804233177bd40db43701352869b357",
+        "rev": "ae4a8463e18227f5666d6587a02de73dbd6ebe2b",
         "type": "github"
       },
       "original": {

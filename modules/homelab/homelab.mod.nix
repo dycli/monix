@@ -55,8 +55,6 @@
         tapo2 = "Nursery";
       };
 
-      services.syncthing.enable = true;
-
       matrix.serverName = "chat.su.is";
     };
 }

@@ -109,9 +109,6 @@
         boot.initrd.luks.devices.cryptroot.device =
           lib.modules.mkForce "/dev/disk/by-uuid/0d38f79d-75f3-43c9-aad9-49f70c2e54e5";
 
-        # SERVICES
-        services.syncthing.enable = true;
-
         # GAMING
         programs.gamemode.enable = true;
 

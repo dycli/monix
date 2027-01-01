@@ -186,8 +186,6 @@
         systemd.user.services.ship-shell.environment.KESTREL_INTERNAL_DISPLAY_ICC = "${./BOE0CB4.icc}";
 
         # SERVICES
-        services.syncthing.enable = true;
-
         # Canon G3070 work printer: use a static PPD with 0.1pt Letter margins
         # and print-scaling=none so Chromium/Brave's default "Fit to printable
         # area" prints Avery 8463 labels 1:1 instead of shrinking to Canon's
