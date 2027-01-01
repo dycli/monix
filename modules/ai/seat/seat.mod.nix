@@ -236,8 +236,26 @@ in
           ];
         };
 
-        # Must exist before the first session keys its project state to it.
-        systemd.tmpfiles.rules = singleton "d ${seat.home}/cockpit 0750 ${seat.user} ${seat.user} -";
+        # One-way admin access: primaryUser (katara) can run commands or signal
+        # processes as the AI seat (bridge) without a password, while bridge
+        # stays completely walled off from primaryUser and root.
+        security.sudo.extraRules = singleton {
+          users = singleton config.primaryUser;
+          runAs = seat.user;
+          commands = singleton {
+            command = "ALL";
+            options = singleton "NOPASSWD";
+          };
+        };
+
+        # Must exist before the first session keys its project state to it;
+        # symmetric default ACLs on ark/ and hold/ let primaryUser and bridge
+        # both read/write/exec files there seamlessly without ownership fights.
+        systemd.tmpfiles.rules = [
+          "d ${seat.home}/cockpit 0750 ${seat.user} ${seat.user} -"
+          "a+ ${seat.home}/ark - - - - d:u:${config.primaryUser}:rwX,d:u:${seat.user}:rwX,u:${config.primaryUser}:rwX,u:${seat.user}:rwX"
+          "a+ ${seat.home}/hold - - - - d:u:${config.primaryUser}:rwX,d:u:${seat.user}:rwX,u:${config.primaryUser}:rwX,u:${seat.user}:rwX"
+        ];
 
         programs.tmux.enable = true;
         programs.tmux.historyLimit = 50000;
