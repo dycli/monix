@@ -125,9 +125,9 @@
           CPUWeight = 20;
           IOWeight = 20;
           MemoryMin = "1G";
-          MemoryHigh = "62G";
-          MemoryMax = "68G";
-          MemorySwapMax = "8G";
+          MemoryHigh = "72G";
+          MemoryMax = "78G";
+          MemorySwapMax = "6G";
         };
         # Propagate a 10G MemoryMin floor + high CPU/IO priority to Dylan's desktop
         # (cgroup v2 requires MemoryMin on both parent user.slice and user-1000.slice).
@@ -148,8 +148,8 @@
         systemd.slices."user-1001".sliceConfig = {
           CPUWeight = 20;
           IOWeight = 20;
-          MemoryHigh = "56G";
-          MemoryMax = "62G";
+          MemoryHigh = "70G";
+          MemoryMax = "76G";
           MemorySwapMax = "4G";
         };
         # Keep katara's user manager and desktop compositor below system/work
