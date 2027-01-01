@@ -59,7 +59,7 @@
             reply=$(curl -sS --max-time 45 -X POST \
               -H 'Content-Type: application/json' \
               -d "$payload" \
-              http://127.0.0.1:8975/api/inbound | jq -r '.reply // .error // empty' 2>/dev/null || true)
+              http://127.0.0.1:8977/api/inbound | jq -r '.reply // .error // empty' 2>/dev/null || true)
             if [ -n "''${MX_ROOM_ID:-}" ] && [ -n "''${MX_EVENT_ID:-}" ]; then
               ${getExe matrixBridge} --config ${escapeShellArg configPath} react "$MX_ROOM_ID" "$MX_EVENT_ID" "🛒" >/dev/null 2>&1 || true
             fi

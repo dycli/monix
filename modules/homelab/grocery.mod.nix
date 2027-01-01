@@ -6,7 +6,7 @@
 #   - MCP server (`POST /mcp`) for agent access.
 { self, ... }:
 let
-  port = 8975;
+  port = 8977;
 in
 {
   flake.nixosModules.lab = self.nixosModules.grocery;
