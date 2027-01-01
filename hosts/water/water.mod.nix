@@ -125,9 +125,9 @@
           CPUWeight = 20;
           IOWeight = 20;
           MemoryMin = "1G";
-          MemoryHigh = "74G";
-          MemoryMax = "80G";
-          MemorySwapMax = "16G";
+          MemoryHigh = "62G";
+          MemoryMax = "68G";
+          MemorySwapMax = "8G";
         };
         # Propagate a 10G MemoryMin floor + high CPU/IO priority to Dylan's desktop
         # (cgroup v2 requires MemoryMin on both parent user.slice and user-1000.slice).
@@ -141,6 +141,17 @@
           IOWeight = 500;
           MemoryMin = "10G";
         };
+        # Heavy builds (cargo/rustc) run in transient user-1001 scopes under
+        # build.slice: no CPUQuota (full 48 threads when idle) but low CPU/IO
+        # weight and a hard memory fence so runaway builds OOM-kill only rustc
+        # without ever freezing Tern, omp, or katara's desktop.
+        systemd.slices."user-1001".sliceConfig = {
+          CPUWeight = 20;
+          IOWeight = 20;
+          MemoryHigh = "56G";
+          MemoryMax = "62G";
+          MemorySwapMax = "4G";
+        };
         # Keep katara's user manager and desktop compositor below system/work
         # processes (oom_score_adj >= 0) if a global OOM ever happens.
         systemd.services."user@1000" = {
@@ -148,14 +159,18 @@
           serviceConfig.OOMScoreAdjust = -300;
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
-        # Tern's bridge daemon spawns interactive agent sessions and their
-        # subprocesses; fence them under work.slice's 74G/80G + 40/48-thread
-        # budget with tight swap and higher OOMScoreAdjust so runaway jobs get
-        # OOM-reaped inside work.slice before ever touching katara's desktop.
+        # Keep Tern's bridge daemon and interactive agent shells (omp/agy/claude/d2)
+        # OUT of work.slice and protected from OOM/throttling; heavy cargo builds
+        # move themselves into disposable user-1001 build.slice scopes.
         systemd.services.tern-daemon-bridge.serviceConfig = {
-          Slice = "work.slice";
-          MemorySwapMax = "4G";
-          OOMScoreAdjust = 400;
+          CPUWeight = 200;
+          IOWeight = 200;
+          MemoryMin = "2G";
+          MemoryHigh = "24G";
+          MemoryMax = "30G";
+          MemorySwapMax = "2G";
+          OOMScoreAdjust = -100;
+          ManagedOOMPreference = "avoid";
         };
 
         keyProxy.users = [

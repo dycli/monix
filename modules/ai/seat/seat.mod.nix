@@ -35,14 +35,47 @@ let
 in
 {
   flake.homeModules.cockpit =
-    { lib, osConfig, ... }:
+    {
+      lib,
+      osConfig,
+      pkgs,
+      ...
+    }:
     let
       inherit (lib.ship) opencode topology;
       inherit (lib.attrsets) mapAttrs;
       inherit (lib.lists) singleton;
       inherit (lib.strings) toJSON;
+
+      # Run cargo builds in a disposable user-level build.slice scope so a
+      # runaway rustc OOM kills only the build instead of freezing/killing
+      # tern daemon, omp, or the desktop. No CPUQuota: full 48 threads when idle.
+      scopedCargo = lib.hiPrio (
+        pkgs.writeShellScriptBin "cargo" ''
+          real="${pkgs.cargo}/bin/cargo"
+          if [ "''${CARGO_UNSCOPED:-}" = "1" ] || grep -q 'build\.slice' /proc/self/cgroup 2>/dev/null; then
+            exec "$real" "$@"
+          fi
+          uid="$(id -u)"
+          export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$uid}"
+          export DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+          if [ -S "$XDG_RUNTIME_DIR/bus" ] && command -v systemd-run >/dev/null 2>&1; then
+            exec systemd-run --user --quiet --scope --slice=build.slice \
+              -p CollectMode=inactive-or-failed \
+              -p CPUWeight=10 \
+              -p IOWeight=10 \
+              -p MemoryHigh=50G \
+              -p MemoryMax=58G \
+              -p MemorySwapMax=4G \
+              -p OOMScoreAdjust=900 \
+              -- "$real" "$@"
+          fi
+          exec "$real" "$@"
+        ''
+      );
     in
     {
+      home.packages = singleton scopedCargo;
       home.sessionVariables = opencode.environment;
 
       # Libri's omp turns read the same file; omp takes providers only from
