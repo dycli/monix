@@ -160,15 +160,16 @@
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
         # Keep Tern's bridge daemon and interactive agent shells (omp/agy/claude/d2)
-        # OUT of work.slice and protected from OOM/throttling; heavy cargo builds
-        # move themselves into disposable user-1001 build.slice scopes.
+        # OUT of work.slice and protected from OOM/throttling; do NOT put a low
+        # MemoryHigh/Max here because non-cargo child tools (blender, test
+        # binaries, nix develop cargo) still run under it until isolated.
         systemd.services.tern-daemon-bridge.serviceConfig = {
           CPUWeight = 200;
           IOWeight = 200;
           MemoryMin = "2G";
-          MemoryHigh = "24G";
-          MemoryMax = "30G";
-          MemorySwapMax = "2G";
+          MemoryHigh = "72G";
+          MemoryMax = "78G";
+          MemorySwapMax = "6G";
           OOMScoreAdjust = -100;
           ManagedOOMPreference = "avoid";
         };
