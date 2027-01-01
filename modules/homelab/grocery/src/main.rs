@@ -11,6 +11,32 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 const INDEX_HTML: &str = include_str!("ui.html");
+const MANIFEST_JSON: &str = r##"{
+  "name": "Grocery",
+  "short_name": "Grocery",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#161614",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}"##;
+const SW_JS: &str = r#"self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});
+"#;
+const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#161614"/>
+  <g fill="none" stroke="#f6f5f1" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M124 156h42l32 164h164l28-112H184"/>
+    <circle cx="216" cy="376" r="20" fill="#f6f5f1"/>
+    <circle cx="348" cy="376" r="20" fill="#f6f5f1"/>
+  </g>
+</svg>"##;
 
 struct Shared {
     db: Mutex<Db>,
@@ -184,11 +210,15 @@ fn json_resp(status: u16, val: &impl serde::Serialize) -> Response<std::io::Curs
         .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
 }
 
-fn html_resp(html: &str) -> Response<std::io::Cursor<Vec<u8>>> {
-    Response::from_string(html)
+fn static_resp(content_type: &str, body: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_string(body)
         .with_status_code(StatusCode(200))
-        .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap())
+        .with_header(Header::from_bytes("Content-Type", content_type).unwrap())
         .with_header(Header::from_bytes("Cache-Control", "no-cache").unwrap())
+}
+
+fn html_resp(html: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    static_resp("text/html; charset=utf-8", html)
 }
 
 #[derive(Deserialize)]
@@ -419,6 +449,9 @@ fn handle(shared: &Arc<Shared>, mut req: Request) {
 
     let resp = match (method, path) {
         (Method::Get, "/") => html_resp(INDEX_HTML),
+        (Method::Get, "/manifest.webmanifest") => static_resp("application/manifest+json; charset=utf-8", MANIFEST_JSON),
+        (Method::Get, "/sw.js") => static_resp("application/javascript; charset=utf-8", SW_JS),
+        (Method::Get, "/icon.svg") => static_resp("image/svg+xml; charset=utf-8", ICON_SVG),
         (Method::Get, "/health") => json_resp(200, &json!({"ok": true})),
         (Method::Get, "/api/state") => match shared.state() {
             Ok(s) => json_resp(200, &s),

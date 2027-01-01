@@ -45,29 +45,12 @@
         name = "matrix-bridge-inbound";
         runtimeInputs = [
           pkgs.coreutils
-          pkgs.curl
           pkgs.jq
         ];
         text = ''
           set -euo pipefail
           channel="''${MX_CHANNEL:-}"
           [ -n "$channel" ] || exit 0
-
-          # Direct HTTP webhook for the household grocery optimizer (#grocery).
-          if [ "$channel" = "grocery" ]; then
-            payload=$(jq -n --arg sender "''${MX_SENDER:-matrix}" --arg body "''${MX_BODY:-}" '{sender:$sender, body:$body}')
-            reply=$(curl -sS --max-time 45 -X POST \
-              -H 'Content-Type: application/json' \
-              -d "$payload" \
-              http://127.0.0.1:8977/api/inbound | jq -r '.reply // .error // empty' 2>/dev/null || true)
-            if [ -n "''${MX_ROOM_ID:-}" ] && [ -n "''${MX_EVENT_ID:-}" ]; then
-              ${getExe matrixBridge} --config ${escapeShellArg configPath} react "$MX_ROOM_ID" "$MX_EVENT_ID" "🛒" >/dev/null 2>&1 || true
-            fi
-            if [ -n "$reply" ]; then
-              ${getExe matrixBridge} --config ${escapeShellArg configPath} send -c grocery "$reply" >/dev/null 2>&1 || true
-            fi
-            exit 0
-          fi
 
           tab=$(jq -r --arg ch "$channel" '.[$ch] // empty' ${routesFile})
           [ -n "$tab" ] || exit 0
