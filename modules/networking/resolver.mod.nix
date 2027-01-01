@@ -131,6 +131,12 @@
                   url = "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/rpz/pro.txt";
                   zonefile = "${config.services.unbound.stateDir}/hagezi-pro.rpz.zone";
                 }
+                # Malware, phishing, scam, and C2 threat intelligence feed.
+                {
+                  name = "hagezi.tif.rpz";
+                  url = "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/rpz/tif.medium.txt";
+                  zonefile = "${config.services.unbound.stateDir}/hagezi-tif.rpz.zone";
+                }
                 # Public DoH servers, so clients with hardcoded DoH cannot
                 # resolve their way around the filter.
                 {
