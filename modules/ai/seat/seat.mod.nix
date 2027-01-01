@@ -60,6 +60,7 @@ in
           export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$uid}"
           export DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
           if [ -S "$XDG_RUNTIME_DIR/bus" ] && command -v systemd-run >/dev/null 2>&1; then
+            echo 900 > /proc/self/oom_score_adj 2>/dev/null || true
             exec systemd-run --user --quiet --scope --slice=build.slice \
               -p CollectMode=inactive-or-failed \
               -p CPUWeight=10 \
@@ -67,7 +68,9 @@ in
               -p MemoryHigh=50G \
               -p MemoryMax=58G \
               -p MemorySwapMax=4G \
-              -p OOMScoreAdjust=900 \
+              -p ManagedOOMMemoryPressure=kill \
+              -p ManagedOOMSwap=kill \
+              -p OOMPolicy=kill \
               -- "$real" "$@"
           fi
           exec "$real" "$@"
