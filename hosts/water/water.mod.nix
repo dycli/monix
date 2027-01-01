@@ -142,14 +142,12 @@
           MemoryMin = "10G";
         };
         # Heavy builds (cargo/rustc) run in transient user-1001 scopes under
-        # build.slice: no CPUQuota (full 48 threads when idle) but low CPU/IO
-        # weight and a hard memory fence so runaway builds OOM-kill only rustc
-        # without ever freezing Tern, omp, or katara's desktop.
+        # build.slice: no artificial CPU or memory caps, just low CPU/IO weight
+        # and tight swap so builds use all free RAM/cores without thrashing
+        # katara's desktop or Tern.
         systemd.slices."user-1001".sliceConfig = {
           CPUWeight = 20;
           IOWeight = 20;
-          MemoryHigh = "70G";
-          MemoryMax = "76G";
           MemorySwapMax = "4G";
         };
         # Keep katara's user manager and desktop compositor below system/work
@@ -160,16 +158,12 @@
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
         # Keep Tern's bridge daemon and interactive agent shells (omp/agy/claude/d2)
-        # OUT of work.slice and protected from OOM/throttling; do NOT put a low
-        # MemoryHigh/Max here because non-cargo child tools (blender, test
-        # binaries, nix develop cargo) still run under it until isolated.
+        # OUT of work.slice and protected via reservation + priority (no artificial
+        # memory cap).
         systemd.services.tern-daemon-bridge.serviceConfig = {
           CPUWeight = 200;
           IOWeight = 200;
           MemoryMin = "2G";
-          MemoryHigh = "72G";
-          MemoryMax = "78G";
-          MemorySwapMax = "6G";
           OOMScoreAdjust = -100;
           ManagedOOMPreference = "avoid";
         };

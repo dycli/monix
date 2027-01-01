@@ -65,8 +65,6 @@ in
               -p CollectMode=inactive-or-failed \
               -p CPUWeight=10 \
               -p IOWeight=10 \
-              -p MemoryHigh=68G \
-              -p MemoryMax=74G \
               -p MemorySwapMax=4G \
               -p ManagedOOMMemoryPressure=kill \
               -p ManagedOOMSwap=kill \
