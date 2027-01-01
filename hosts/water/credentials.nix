@@ -162,4 +162,5 @@ in
   nas.offsiteRcloneConfigFile = config.secrets.gdrive-rclone-conf.path;
   news.decisionsSocket = "/run/key-proxy/gemini_decisions.sock";
   services.parasail.geminiKeyFile = config.secrets.gemini-api-key.path;
+  grocery.geminiKeyFile = config.secrets.gemini-api-key.path;
 }

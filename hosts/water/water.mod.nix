@@ -165,6 +165,7 @@
           IOWeight = 200;
           MemoryMin = "2G";
           OOMScoreAdjust = -100;
+          OOMPolicy = "continue";
           ManagedOOMPreference = "avoid";
         };
 
