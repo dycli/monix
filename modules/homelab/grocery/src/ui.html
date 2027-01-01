@@ -3,575 +3,707 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Grocery · su.is</title>
+<title>Grocery</title>
 <style>
   :root {
-    --bg: #f6f5f0;
+    --bg: #f6f5f1;
     --surface: #ffffff;
-    --surface-2: #efede6;
-    --ink: #1b1b18;
-    --muted: #66655d;
-    --line: #e2dfd5;
-    --accent: #2d6a4f;
-    --accent-ink: #ffffff;
-    --warn: #b45309;
-    --warn-bg: #fef3c7;
+    --surface-subtle: #efeee8;
+    --ink: #161614;
+    --ink-2: #4a4943;
+    --muted: #8a887f;
+    --line: rgba(22, 22, 20, 0.09);
+    --line-strong: rgba(22, 22, 20, 0.16);
+    --accent: #161614;
+    --accent-ink: #f6f5f1;
+    --warn: #a16207;
     --danger: #b91c1c;
-    --danger-bg: #fee2e2;
     --radius: 14px;
-    --shadow: 0 1px 2px rgba(0,0,0,0.04);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141513;
-      --surface: #1c1e1b;
-      --surface-2: #242723;
-      --ink: #ecebe4;
-      --muted: #9a998f;
-      --line: #2d302b;
-      --accent: #40916c;
-      --accent-ink: #0d1611;
-      --warn: #fbbf24;
-      --warn-bg: #3b2a10;
+      --bg: #111110;
+      --surface: #191917;
+      --surface-subtle: #22221f;
+      --ink: #ededeb;
+      --ink-2: #b4b3ac;
+      --muted: #76756e;
+      --line: rgba(237, 237, 235, 0.09);
+      --line-strong: rgba(237, 237, 235, 0.18);
+      --accent: #ededeb;
+      --accent-ink: #111110;
+      --warn: #eab308;
       --danger: #f87171;
-      --danger-bg: #3b1515;
-      --shadow: 0 1px 3px rgba(0,0,0,0.3);
     }
   }
+
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     background: var(--bg);
     color: var(--ink);
-    line-height: 1.45;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    padding-bottom: 84px;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px; }
 
-  header {
+  .shell {
+    min-height: 100dvh;
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 20px 20px 72px;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
+    flex-direction: column;
   }
-  .brand { display: flex; align-items: baseline; gap: 10px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 750; letter-spacing: -0.02em; }
-  .pill-count {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-    background: var(--surface-2);
-    padding: 3px 9px;
+
+  /* Quiet centered top navigation */
+  .topbar {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0 12px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--surface-subtle);
+    padding: 3px;
     border-radius: 999px;
   }
-  .header-actions { display: flex; gap: 8px; align-items: center; }
+  .tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 550;
+    letter-spacing: -0.01em;
+    padding: 6px 18px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 0 0 0.5px var(--line);
+  }
+  .tab-n {
+    font-size: 11px;
+    font-weight: 550;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .tab-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
 
   button {
     font: inherit;
     cursor: pointer;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: 10px;
-    padding: 7px 12px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    padding: 6px 12px;
     font-size: 13px;
-    font-weight: 600;
-    transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+    font-weight: 550;
+    transition: background 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s;
   }
-  button:hover { border-color: var(--muted); }
-  button.primary {
+  button:hover { background: var(--surface-subtle); }
+  button.solid {
     background: var(--accent);
     color: var(--accent-ink);
     border-color: var(--accent);
   }
-  button.primary:hover { opacity: 0.92; }
-  button.icon-btn {
-    padding: 6px 10px;
-    font-size: 15px;
-    background: var(--surface-2);
-    border-color: transparent;
-  }
-  button.icon-btn:hover { border-color: var(--accent); }
-  button:disabled { opacity: 0.55; cursor: wait; }
+  button.solid:hover { opacity: 0.88; background: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: wait; }
 
-  /* Quick Add Bar */
-  .add-box {
-    position: sticky;
-    top: 10px;
-    z-index: 20;
-    background: var(--surface);
-    border: 1.5px solid var(--line);
-    border-radius: var(--radius);
-    padding: 7px 8px;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.06);
-    margin-bottom: 14px;
+  svg.ic {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    display: block;
   }
-  .add-box:focus-within { border-color: var(--accent); }
-  .add-box input[type="text"] {
+
+  /* NEED TAB — optically centered input with soft-fading recent list below */
+  #tab-need {
     flex: 1;
-    min-width: 120px;
+    display: flex;
+    flex-direction: column;
+    padding-top: 24vh;
+    padding-bottom: 40px;
+  }
+
+  .recent-wrap {
+    margin-top: 18px;
+    max-height: 270px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 50%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 50%, transparent 100%);
+    padding-bottom: 44px;
+  }
+  .recent-wrap::-webkit-scrollbar { display: none; }
+  .recent-wrap .plain-list { margin-top: 0; }
+  .recent-wrap .plain-row {
+    padding: 9px 6px;
+    border-bottom: 0;
+  }
+  .recent-wrap .item-name {
+    font-size: 14px;
+    font-weight: 480;
+    color: var(--ink-2);
+  }
+  .recent-wrap .plain-row:first-child .item-name {
+    color: var(--ink);
+    font-weight: 520;
+  }
+
+  .add-box {
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    padding: 8px 10px 8px 18px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.03), 0 1px 2px rgba(0,0,0,0.02);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .add-box:focus-within {
+    border-color: var(--ink);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.06);
+  }
+  .add-box input {
+    flex: 1;
+    min-width: 0;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--ink);
     font: inherit;
     font-size: 16px;
-    padding: 6px 8px;
+    letter-spacing: -0.01em;
+    padding: 9px 0;
   }
   .add-box input::placeholder { color: var(--muted); }
-
-  /* Tabs */
-  .tabs {
-    display: flex;
-    gap: 6px;
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: 8px;
-    overflow-x: auto;
-  }
-  .tab {
+  .tool-btn {
     border: 0;
     background: transparent;
     color: var(--muted);
-    padding: 6px 12px;
-    border-radius: 8px;
-    white-space: nowrap;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
-  .tab.active {
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--line);
+  .tool-btn:hover { background: var(--surface-subtle); color: var(--ink); }
+  .send-btn {
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-ink);
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 2px;
   }
-  .tab-dot {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--warn);
-    margin-left: 5px;
-    vertical-align: middle;
-  }
+  .send-btn:hover { opacity: 0.88; background: var(--accent); }
 
-  /* Store toggles + strategy bar */
-  .trip-bar {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 12px 14px;
-    margin-bottom: 16px;
-    box-shadow: var(--shadow);
-  }
-  .trip-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-  .strategy {
-    font-size: 13.5px;
-    color: var(--ink);
-    flex: 1;
-    min-width: 220px;
-  }
-  .stops-ctl {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+  .hint-line {
+    text-align: center;
     font-size: 12.5px;
     color: var(--muted);
+    margin-top: 14px;
   }
-  .stops-ctl select {
-    font: inherit;
-    font-size: 12.5px;
-    padding: 4px 8px;
+
+  /* Quiet editorial list */
+  .plain-list {
+    margin-top: 24px;
+  }
+  .plain-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .plain-row:last-child { border-bottom: 0; }
+  .row-main { min-width: 0; flex: 1; }
+  .item-name {
+    font-size: 14.5px;
+    font-weight: 520;
+    letter-spacing: -0.01em;
+  }
+  .item-qty {
+    font-size: 13px;
+    color: var(--muted);
+    margin-left: 6px;
+    font-weight: 450;
+  }
+  .item-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .item-sub .warn { color: var(--warn); font-weight: 550; }
+  .item-sub .danger { color: var(--danger); font-weight: 550; }
+
+  .ghost-x {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.6;
+  }
+  .ghost-x:hover { opacity: 1; color: var(--danger); background: var(--surface-subtle); }
+
+  .sec-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 28px 4px 10px;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--surface);
     border: 1px solid var(--line);
-    background: var(--bg);
+    color: var(--ink-2);
+  }
+  .chip:hover { border-color: var(--ink); color: var(--ink); background: var(--surface); }
+
+  /* HAVE TAB */
+  #tab-have, #tab-get {
+    padding-top: 16px;
+  }
+  .action-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  .action-strip select {
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
     color: var(--ink);
   }
-  .store-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .store-chip {
+  .btn-ic {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 600;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--muted);
   }
-  .store-chip.on {
-    background: var(--surface);
-    color: var(--ink);
-    border-color: color-mix(in srgb, var(--c) 55%, var(--line));
-  }
-  .store-chip .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--c);
-    opacity: 0.35;
-  }
-  .store-chip.on .dot { opacity: 1; }
-  .store-chip .tier {
-    font-size: 10.5px;
-    font-weight: 500;
-    color: var(--muted);
-  }
-
-  /* Store cards grid */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 14px;
-  }
-  .store-card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-top: 3px solid var(--c);
-    border-radius: var(--radius);
-    padding: 14px;
-    box-shadow: var(--shadow);
-  }
-  .store-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: 10px;
-  }
-  .store-head h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 750;
+  .inline-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
+    flex-shrink: 0;
   }
-  .badge {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--muted);
-  }
-  .badge.warn { background: var(--warn-bg); color: var(--warn); }
-  .badge.danger { background: var(--danger-bg); color: var(--danger); }
-  .aisle-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    margin: 10px 0 5px;
-    font-weight: 700;
-  }
-  .item {
-    display: grid;
-    grid-template-columns: 22px 1fr auto;
-    gap: 9px;
-    align-items: start;
-    padding: 7px 4px;
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  }
-  .item:last-child { border-bottom: 0; }
-  .item.checked { opacity: 0.45; }
-  .item.checked .item-name { text-decoration: line-through; }
-  .chk {
-    width: 19px;
-    height: 19px;
-    margin-top: 1px;
-    accent-color: var(--accent);
-    cursor: pointer;
-  }
-  .item-name { font-size: 14.5px; font-weight: 600; }
-  .item-qty { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 5px; }
-  .item-meta { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-  .item-ctl { display: flex; gap: 4px; align-items: center; }
-  .store-sel {
-    font: inherit;
-    font-size: 11.5px;
-    padding: 3px 5px;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--muted);
-    max-width: 96px;
-  }
-  .del-btn {
+  .text-btn {
     border: 0;
     background: transparent;
     color: var(--muted);
-    padding: 2px 6px;
-    font-size: 15px;
-    line-height: 1;
-  }
-  .del-btn:hover { color: var(--danger); }
-
-  /* Recipes */
-  .section-title {
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    margin: 22px 0 10px;
-    font-weight: 700;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .recipes {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
-  }
-  .recipe {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 13px 14px;
-  }
-  .recipe h3 { margin: 0 0 4px; font-size: 15px; }
-  .recipe p { margin: 0 0 9px; font-size: 13px; color: var(--muted); }
-  .addons { display: flex; flex-wrap: wrap; gap: 6px; }
-  .addon {
     font-size: 12px;
-    padding: 4px 9px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    font-weight: 600;
+    font-weight: 550;
+    padding: 4px 8px;
+    border-radius: 7px;
   }
-  .addon:hover { border-color: var(--accent); color: var(--accent); }
+  .text-btn:hover { background: var(--surface-subtle); color: var(--ink); }
+  .text-btn.buy { color: var(--ink); background: var(--surface-subtle); }
+  .text-btn.buy:hover { background: var(--accent); color: var(--accent-ink); }
 
-  /* Pantry / On-Hand */
-  .scan-bar {
+  /* GET TAB — Ready-to-go Cart */
+  .cart-head {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 12px 14px;
-    margin-bottom: 14px;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
   }
-  .scan-bar select {
+  .strategy {
+    font-size: 14px;
+    color: var(--ink-2);
+    line-height: 1.5;
+    flex: 1;
+  }
+  .cart-head-btns {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .store-group {
+    margin-bottom: 26px;
+  }
+  .store-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    padding: 0 2px;
+  }
+  .store-title h2 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .s-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--c);
+    flex-shrink: 0;
+  }
+  .store-meta {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .aisle-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 12px 2px 2px;
+  }
+
+  .cart-row {
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    gap: 11px;
+    align-items: start;
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cart-row:last-child { border-bottom: 0; }
+  .cart-row.checked { opacity: 0.38; }
+  .cart-row.checked .item-name { text-decoration: line-through; }
+
+  /* Custom refined circular checkbox */
+  .chk {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-strong);
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.14s, border-color 0.14s;
+  }
+  .chk:hover { border-color: var(--ink); }
+  .chk:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .chk:checked::after {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 2px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--accent-ink);
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(42deg);
+  }
+
+  .store-sel {
     font: inherit;
-    font-size: 13px;
-    padding: 7px 9px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--bg);
+    font-size: 11.5px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    max-width: 104px;
+    cursor: pointer;
+  }
+  .store-sel:hover, .store-sel:focus {
+    border-color: var(--line-strong);
+    background: var(--surface);
     color: var(--ink);
   }
-  .pantry-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-  .mini-btn { padding: 4px 8px; font-size: 12px; border-radius: 7px; }
 
-  /* Panels */
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 16px;
-    margin-bottom: 14px;
+  /* Recipes */
+  .recipe {
+    padding: 13px 0;
+    border-bottom: 1px solid var(--line);
   }
-  .row-list { display: flex; flex-direction: column; gap: 8px; }
-  .row-item {
-    display: flex;
-    flex-wrap: wrap;
+  .recipe:last-child { border-bottom: 0; }
+  .recipe h3 {
+    margin: 0 0 2px;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .recipe p {
+    margin: 0 0 9px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Subtle collapsible cart settings */
+  details.settings {
+    margin-top: 28px;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+  details.settings summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 550;
+    color: var(--muted);
+    list-style: none;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 9px 11px;
-    border-radius: 10px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    font-size: 14px;
+    gap: 6px;
   }
+  details.settings summary::-webkit-details-marker { display: none; }
+  details.settings summary:hover { color: var(--ink); }
+  .settings-body { margin-top: 14px; }
+  .store-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 550;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: transparent;
+  }
+  .store-toggle.on {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+  .store-toggle .s-dot { opacity: 0.3; }
+  .store-toggle.on .s-dot { opacity: 1; }
   .form-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 14px;
+    gap: 6px;
+    margin-top: 12px;
   }
   .form-row input, .form-row select {
     font: inherit;
-    font-size: 14px;
-    padding: 7px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--bg);
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
     color: var(--ink);
   }
+
   .empty {
     text-align: center;
-    padding: 36px 20px;
+    padding: 48px 16px;
     color: var(--muted);
-    font-size: 14.5px;
-    background: var(--surface);
-    border: 1px dashed var(--line);
-    border-radius: var(--radius);
+    font-size: 13.5px;
   }
+
   .toast {
     position: fixed;
-    bottom: 18px;
+    bottom: 22px;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translateX(-50%) translateY(6px);
     background: var(--ink);
     color: var(--bg);
-    padding: 9px 16px;
+    padding: 8px 15px;
     border-radius: 999px;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 12.5px;
+    font-weight: 550;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition: opacity 0.18s, transform 0.18s;
     z-index: 50;
     max-width: 90vw;
     text-align: center;
   }
-  .toast.show { opacity: 1; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="brand">
-      <h1>Grocery</h1>
-      <span class="pill-count" id="countPill">0 items</span>
-    </div>
-    <div class="header-actions">
-      <button id="clearBtn" hidden>Clear checked</button>
-      <button class="primary" id="optBtn">Optimize trip</button>
-    </div>
+<div class="shell">
+  <header class="topbar">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="need" id="tabBtnNeed">Need</button>
+      <button class="tab" data-tab="have" id="tabBtnHave">Have</button>
+      <button class="tab" data-tab="get" id="tabBtnGet">Get</button>
+    </nav>
   </header>
 
-  <form class="add-box" id="addForm">
-    <input id="addInput" type="text" autocomplete="off"
-      placeholder="Add anything: avocados, smoked paprika, chicken thighs…">
-    <button type="button" class="icon-btn" id="snapFridgeBtn" title="Snap fridge or pantry photo">📷</button>
-    <button type="button" class="icon-btn" id="snapReceiptBtn" title="Scan grocery receipt">🧾</button>
-    <button class="primary" type="submit">Add</button>
-  </form>
   <input id="fridgeFile" type="file" accept="image/*" capture="environment" hidden>
   <input id="receiptFile" type="file" accept="image/*" capture="environment" hidden>
 
-  <nav class="tabs">
-    <button class="tab active" data-tab="list">Trip List</button>
-    <button class="tab" data-tab="pantry" id="pantryTabBtn">On Hand</button>
-    <button class="tab" data-tab="staples">Quick Restock</button>
-    <button class="tab" data-tab="prefs">Store Rules</button>
-  </nav>
+  <!-- NEED -->
+  <section id="tab-need">
+    <form class="add-box" id="addForm">
+      <input id="addInput" type="text" autocomplete="off" autofocus placeholder="Add groceries…">
+      <button type="button" class="tool-btn" id="snapFridgeBtn" title="Snap fridge or pantry">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5L14.5 4Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </button>
+      <button type="button" class="tool-btn" id="snapReceiptBtn" title="Scan receipt">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+      </button>
+      <button class="send-btn" type="submit" aria-label="Add">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </form>
 
-  <!-- TRIP LIST TAB -->
-  <section id="tab-list">
-    <div class="trip-bar">
-      <div class="trip-top">
-        <div class="strategy" id="strategyText">Loading…</div>
-        <div class="stops-ctl">
-          <label for="maxStops">Max physical stops:</label>
-          <select id="maxStops">
-            <option value="1">1 stop</option>
-            <option value="2" selected>2 stops</option>
-            <option value="3">3 stops</option>
-            <option value="4">4 stops</option>
-          </select>
-        </div>
-      </div>
-      <div class="store-chips" id="storeChips"></div>
+    <div id="needHint" class="hint-line" hidden>
+      Separate items with commas, snap your fridge, or drop notes in Matrix #grocery.
     </div>
 
-    <div id="listGrid" class="grid"></div>
-    <div id="emptyList" class="empty" hidden>
-      Your list is empty. Drop items in the bar above, snap your fridge/receipt, or post in Matrix <code>#grocery</code>.
+    <div id="recentWrap" class="recent-wrap" hidden>
+      <div id="needList" class="plain-list"></div>
     </div>
 
-    <div id="recipesWrap" hidden>
-      <div class="section-title">
-        <span>Meal ideas from your list &amp; fridge (1-tap add-ons)</span>
-      </div>
-      <div id="recipesGrid" class="recipes"></div>
+    <div id="staplesWrap" hidden>
+      <div class="sec-label">Quick restock</div>
+      <div id="staplesChips" class="chips"></div>
     </div>
   </section>
 
-  <!-- ON HAND / FRIDGE / RECEIPTS TAB -->
-  <section id="tab-pantry" hidden>
-    <div class="scan-bar">
-      <select id="scanLocation" aria-label="Photo location">
+  <!-- HAVE -->
+  <section id="tab-have" hidden>
+    <div class="action-strip">
+      <select id="scanLocation" aria-label="Location">
         <option value="Fridge">Fridge</option>
         <option value="Pantry">Pantry</option>
         <option value="Freezer">Freezer</option>
-        <option value="Spices">Spice Rack</option>
+        <option value="Spices">Spices</option>
       </select>
-      <button type="button" class="primary" id="pantrySnapBtn">📷 Snap fridge / pantry</button>
-      <button type="button" id="pantryReceiptBtn">🧾 Scan receipt</button>
-      <span style="font-size:12.5px;color:var(--muted);flex:1;min-width:180px">
-        Fuzzy inventory — best-effort estimate from your photos &amp; receipts. Tap <strong>+ Re-buy</strong> or <strong>Used up</strong> anytime.
-      </span>
+      <button type="button" class="solid btn-ic" id="haveSnapBtn">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5L14.5 4Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        Scan photo
+      </button>
+      <button type="button" class="btn-ic" id="haveReceiptBtn">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        Scan receipt
+      </button>
     </div>
 
-    <div id="pantryGrid" class="grid"></div>
-    <div id="emptyPantry" class="empty" hidden>
-      Nothing tracked on hand yet. Tap <strong>📷 Snap fridge / pantry</strong> or <strong>🧾 Scan receipt</strong> to populate automatically.
+    <div id="haveList" class="plain-list" style="margin-top:0" hidden></div>
+    <div id="haveEmpty" class="empty" hidden>
+      Nothing tracked on hand yet. Snap your fridge or a receipt to estimate what you have and when it may run out.
     </div>
 
     <div id="receiptsWrap" hidden>
-      <div class="section-title"><span>Recent Receipts</span></div>
-      <div class="panel">
-        <div id="receiptsList" class="row-list"></div>
+      <div class="sec-label">Recent receipts</div>
+      <div id="receiptsList" class="plain-list" style="margin-top:0"></div>
+    </div>
+  </section>
+
+  <!-- GET (READY-TO-GO CART) -->
+  <section id="tab-get" hidden>
+    <div class="cart-head">
+      <div class="strategy" id="strategyText">Ready to shop.</div>
+      <div class="cart-head-btns">
+        <button id="clearBtn" hidden>Clear checked</button>
+        <button id="optBtn">Optimize</button>
       </div>
     </div>
-  </section>
 
-  <!-- STAPLES TAB -->
-  <section id="tab-staples" hidden>
-    <div class="panel">
-      <p style="margin:0 0 12px;font-size:13.5px;color:var(--muted)">
-        Items from your receipts and cleared lists automatically build your frequent staples for 1-tap restocking.
-      </p>
-      <div id="staplesList" class="row-list"></div>
+    <div id="cartList"></div>
+    <div id="cartEmpty" class="empty" hidden>
+      Your cart is empty. Add items in Need first.
     </div>
-  </section>
 
-  <!-- PREFERENCES TAB -->
-  <section id="tab-prefs" hidden>
-    <div class="panel">
-      <p style="margin:0 0 12px;font-size:13.5px;color:var(--muted)">
-        Moving an item to another store automatically teaches a rule here, or add standing rules manually.
-      </p>
-      <form class="form-row" id="prefForm">
-        <input id="prefPat" type="text" placeholder="Item or keyword (e.g. olive oil)" required style="flex:1;min-width:160px">
-        <select id="prefStore"></select>
-        <input id="prefNote" type="text" placeholder="Why (optional)" style="flex:1;min-width:140px">
-        <button class="primary" type="submit">Save rule</button>
-      </form>
-      <div id="prefsList" class="row-list"></div>
+    <div id="recipesWrap" hidden>
+      <div class="sec-label">Meal ideas</div>
+      <div id="recipesGrid"></div>
     </div>
+
+    <details class="settings">
+      <summary id="settingsSummary">Stores, stops &amp; rules</summary>
+      <div class="settings-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+          <span style="font-size:12.5px;color:var(--muted)">Stores for this trip</span>
+          <select id="maxStops" style="font:inherit;font-size:12.5px;padding:4px 8px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)">
+            <option value="1">Max 1 stop</option>
+            <option value="2" selected>Max 2 stops</option>
+            <option value="3">Max 3 stops</option>
+            <option value="4">Max 4 stops</option>
+          </select>
+        </div>
+        <div id="storeChips" class="chips"></div>
+
+        <form class="form-row" id="prefForm">
+          <input id="prefPat" type="text" placeholder="Always buy… (e.g. olive oil)" required style="flex:1;min-width:140px">
+          <select id="prefStore"></select>
+          <button class="solid" type="submit">Save rule</button>
+        </form>
+        <div id="prefsList" class="plain-list" style="margin-top:8px"></div>
+      </div>
+    </details>
   </section>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
 let S = null;
-let activeTab = 'list';
+let activeTab = 'need';
+let dirtySinceOpt = false;
+let optimizing = false;
 const $ = id => document.getElementById(id);
 
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2400) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('show');
@@ -589,7 +721,6 @@ function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-// Downscale phone photos on-device (max 1400px JPEG @ 0.82) for fast upload & crisp Gemini Vision
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -607,20 +738,19 @@ function compressImage(file) {
       c.width = width;
       c.height = height;
       c.getContext('2d').drawImage(img, 0, 0, width, height);
-      const dataUrl = c.toDataURL('image/jpeg', 0.82);
-      resolve(dataUrl.split(',')[1]);
+      resolve(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
     };
     img.onerror = e => { URL.revokeObjectURL(url); reject(e); };
     img.src = url;
   });
 }
 
-function freshnessBadge(p, now) {
+function freshnessInfo(p, now) {
   if (p.status === 'low') return { text: 'Running low', cls: 'warn' };
   if (p.est_expires_at > 0) {
     const days = Math.floor((p.est_expires_at - now) / 86400);
     if (days < 0) return { text: `Likely expired (${-days}d ago?)`, cls: 'danger' };
-    if (days <= 3) return { text: `Use soon (~${days}d left)`, cls: 'warn' };
+    if (days <= 3) return { text: `Use soon (~${days}d)`, cls: 'warn' };
     if (days <= 14) return { text: `~${days}d left`, cls: '' };
     return { text: `~${Math.round(days / 7)}w left`, cls: '' };
   }
@@ -630,148 +760,69 @@ function freshnessBadge(p, now) {
 function render() {
   if (!S) return;
   const now = S.now_ts || Math.floor(Date.now() / 1000);
+  const storeMap = Object.fromEntries(S.stores.map(s => [s.id, s]));
   const unchecked = S.items.filter(i => !i.checked);
   const checked = S.items.filter(i => i.checked);
-  $('countPill').textContent = `${unchecked.length} left` + (checked.length ? ` · ${checked.length} done` : '');
-  $('clearBtn').hidden = checked.length === 0;
-  $('strategyText').textContent = S.strategy || 'Ready to optimize your trip.';
-  $('maxStops').value = String(S.max_stops || 2);
+  const pantry = S.pantry || [];
+  const urgent = pantry.filter(p => p.status === 'low' || (p.est_expires_at > 0 && (p.est_expires_at - now) <= 3 * 86400));
 
-  // Flag On Hand tab if anything is low or expiring within 3 days
-  const urgentPantry = (S.pantry || []).filter(p => p.status === 'low' || (p.est_expires_at > 0 && (p.est_expires_at - now) <= 3 * 86400));
-  $('pantryTabBtn').innerHTML = `On Hand${S.pantry && S.pantry.length ? ` (${S.pantry.length})` : ''}${urgentPantry.length ? '<span class="tab-dot" title="Items low or expiring soon"></span>' : ''}`;
+  $('tabBtnNeed').innerHTML = `Need${unchecked.length ? `<span class="tab-n">${unchecked.length}</span>` : ''}`;
+  $('tabBtnHave').innerHTML = `Have${pantry.length ? `<span class="tab-n">${pantry.length}</span>` : ''}${urgent.length ? '<span class="tab-dot"></span>' : ''}`;
+  const activeStores = new Set(unchecked.map(i => i.store_id));
+  $('tabBtnGet').innerHTML = `Get${activeStores.size ? `<span class="tab-n">${activeStores.size}</span>` : ''}`;
 
-  // Store chips
-  $('storeChips').innerHTML = S.stores.map(st => {
-    const cnt = unchecked.filter(i => i.store_id === st.id).length;
-    const tierLabel = st.tier === 'delivery' ? '0 trips' : st.tier;
-    return `<button type="button" class="store-chip ${st.enabled ? 'on' : ''}" style="--c:${esc(st.color)}" data-store="${esc(st.id)}" title="${esc(st.note)}">
-      <span class="dot"></span>${esc(st.name)}${cnt ? ` (${cnt})` : ''} <span class="tier">${tierLabel}</span>
-    </button>`;
+  // NEED — newest first in the soft-fading recent list under the centered input
+  const recentNeed = [...unchecked].sort((a, b) => (b.created_at - a.created_at) || (b.id - a.id));
+  const needHasContent = recentNeed.length > 0;
+  $('recentWrap').hidden = !needHasContent;
+  $('needHint').hidden = needHasContent;
+  $('needList').innerHTML = recentNeed.map(it => {
+    const st = storeMap[it.store_id];
+    return `<div class="plain-row" data-id="${it.id}">
+      <div class="row-main">
+        <span class="item-name">${esc(it.name)}</span>${it.qty ? `<span class="item-qty">${esc(it.qty)}</span>` : ''}
+      </div>
+      ${st ? `<span class="item-sub" style="margin:0">${esc(st.name)}</span>` : ''}
+      <button type="button" class="ghost-x" aria-label="Remove">
+        <svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>`;
   }).join('');
 
-  // Store dropdown for prefs
-  const prevSel = $('prefStore').value;
-  $('prefStore').innerHTML = S.stores.map(st => `<option value="${esc(st.id)}">${esc(st.name)}</option>`).join('');
-  if (prevSel) $('prefStore').value = prevSel;
+  const onNeed = new Set(unchecked.map(i => i.name.toLowerCase()));
+  const quickStaples = (S.staples || []).filter(st => !onNeed.has(st.name.toLowerCase())).slice(0, 10);
+  $('staplesWrap').hidden = quickStaples.length === 0;
+  $('staplesChips').innerHTML = quickStaples.map(st =>
+    `<button type="button" class="chip restock-btn" data-name="${esc(st.name)}" data-qty="${esc(st.default_qty)}" data-aisle="${esc(st.aisle)}" data-store="${esc(st.preferred_store)}">+ ${esc(st.name)}</button>`
+  ).join('');
 
-  // Group items by store -> aisle
-  const storeMap = Object.fromEntries(S.stores.map(s => [s.id, s]));
-  const grouped = new Map();
-  for (const st of S.stores) grouped.set(st.id, []);
-  for (const it of S.items) {
-    if (!grouped.has(it.store_id)) grouped.set(it.store_id, []);
-    grouped.get(it.store_id).push(it);
-  }
-
-  const cards = [];
-  for (const [sid, list] of grouped.entries()) {
-    if (!list.length) continue;
-    const st = storeMap[sid] || { name: sid, color: '#666', tier: 'near' };
-    const byAisle = new Map();
-    for (const it of list) {
-      const a = it.checked ? 'Checked off' : (it.aisle || 'Pantry');
-      if (!byAisle.has(a)) byAisle.set(a, []);
-      byAisle.get(a).push(it);
-    }
-    const openCnt = list.filter(i => !i.checked).length;
-    const badge = st.tier === 'delivery' ? '0 stops' : `${openCnt} item${openCnt === 1 ? '' : 's'}`;
-    let inner = '';
-    for (const [aisle, aitems] of byAisle.entries()) {
-      inner += `<div class="aisle-label">${esc(aisle)}</div>`;
-      for (const it of aitems) {
-        const opts = S.stores.map(s => `<option value="${esc(s.id)}" ${s.id === it.store_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
-        inner += `<div class="item ${it.checked ? 'checked' : ''}" data-id="${it.id}">
-          <input class="chk" type="checkbox" ${it.checked ? 'checked' : ''} aria-label="Check ${esc(it.name)}">
-          <div>
-            <div><span class="item-name">${esc(it.name)}</span>${it.qty ? `<span class="item-qty">${esc(it.qty)}</span>` : ''}</div>
-            ${it.reason ? `<div class="item-meta">${it.pinned ? '📌 ' : ''}${esc(it.reason)}</div>` : ''}
-          </div>
-          <div class="item-ctl">
-            <select class="store-sel" aria-label="Move store">${opts}</select>
-            <button class="del-btn" type="button" title="Remove">×</button>
-          </div>
-        </div>`;
-      }
-    }
-    cards.push(`<div class="store-card" style="--c:${esc(st.color)}">
-      <div class="store-head">
-        <h2>${esc(st.name)}</h2>
-        <span class="badge">${badge}</span>
+  // HAVE
+  $('haveList').hidden = pantry.length === 0;
+  $('haveEmpty').hidden = pantry.length > 0;
+  $('haveList').innerHTML = pantry.map(p => {
+    const f = freshnessInfo(p, now);
+    return `<div class="plain-row" data-pid="${p.id}" data-name="${esc(p.name)}">
+      <div class="row-main">
+        <div><span class="item-name">${esc(p.name)}</span>${p.qty ? `<span class="item-qty">${esc(p.qty)}</span>` : ''}</div>
+        <div class="item-sub"><span class="${f.cls}">${esc(f.text)}</span> · ${esc(p.location)}${p.notes ? ` · ${esc(p.notes)}` : ''}</div>
       </div>
-      ${inner}
-    </div>`);
-  }
+      <div class="inline-actions">
+        <button type="button" class="text-btn buy p-rebuy">+ Need</button>
+        <button type="button" class="text-btn p-fresh" title="Still fresh (+7d)">Fresh</button>
+        <button type="button" class="text-btn p-gone" title="Used up">Out</button>
+      </div>
+    </div>`;
+  }).join('');
 
-  $('listGrid').innerHTML = cards.join('');
-  $('emptyList').hidden = S.items.length > 0;
-
-  // Recipes
-  if (S.recipes && S.recipes.length) {
-    $('recipesWrap').hidden = false;
-    $('recipesGrid').innerHTML = S.recipes.map(r => {
-      const chips = (r.missing || []).map(m => {
-        const st = storeMap[m.store_id];
-        return `<button type="button" class="addon" data-name="${esc(m.name)}" data-qty="${esc(m.qty)}" data-aisle="${esc(m.aisle)}" data-store="${esc(m.store_id)}">
-          + ${esc(m.name)}${m.qty ? ` (${esc(m.qty)})` : ''}${st ? ` · ${esc(st.name)}` : ''}
-        </button>`;
-      }).join('');
-      return `<div class="recipe">
-        <h3>${esc(r.title)}</h3>
-        <p>${esc(r.summary)}</p>
-        <div class="addons">${chips}</div>
-      </div>`;
-    }).join('');
-  } else {
-    $('recipesWrap').hidden = true;
-  }
-
-  // Pantry / On Hand grouped by location
-  const locs = ['Fridge', 'Pantry', 'Freezer', 'Spices'];
-  const locColors = { Fridge: '#0ea5e9', Pantry: '#d97706', Freezer: '#2563eb', Spices: '#7c3aed' };
-  const byLoc = new Map();
-  for (const l of locs) byLoc.set(l, []);
-  for (const p of (S.pantry || [])) {
-    const k = byLoc.has(p.location) ? p.location : 'Pantry';
-    byLoc.get(k).push(p);
-  }
-  const pCards = [];
-  for (const [loc, plist] of byLoc.entries()) {
-    if (!plist.length) continue;
-    const rows = plist.map(p => {
-      const fb = freshnessBadge(p, now);
-      return `<div class="row-item" data-pid="${p.id}" data-name="${esc(p.name)}">
-        <div style="flex:1;min-width:140px">
-          <div><strong>${esc(p.name)}</strong>${p.qty ? `<span class="item-qty">${esc(p.qty)}</span>` : ''}</div>
-          <div class="item-meta">
-            <span class="badge ${fb.cls}">${esc(fb.text)}</span>
-            ${p.notes ? ` · ${esc(p.notes)}` : ''}
-          </div>
-        </div>
-        <div class="pantry-actions">
-          <button type="button" class="mini-btn p-rebuy" title="Add to shopping list">+ Re-buy</button>
-          <button type="button" class="mini-btn p-fresh" title="Still good (+7 days)">✓ Fresh</button>
-          <button type="button" class="mini-btn p-gone" title="Used up / remove">✕ Out</button>
-        </div>
-      </div>`;
-    }).join('');
-    pCards.push(`<div class="store-card" style="--c:${locColors[loc] || '#666'}">
-      <div class="store-head"><h2>${esc(loc)}</h2><span class="badge">${plist.length}</span></div>
-      <div class="row-list">${rows}</div>
-    </div>`);
-  }
-  $('pantryGrid').innerHTML = pCards.join('');
-  $('emptyPantry').hidden = (S.pantry || []).length > 0;
-
-  // Recent Receipts
   if (S.receipts && S.receipts.length) {
     $('receiptsWrap').hidden = false;
-    $('receiptsList').innerHTML = S.receipts.map(r => {
+    $('receiptsList').innerHTML = S.receipts.slice(0, 5).map(r => {
       const d = new Date(r.scanned_at * 1000).toLocaleDateString();
-      return `<div class="row-item">
-        <div>
-          <strong>${esc(r.store_name || r.store_id || 'Receipt')}</strong> ${r.total ? `· <strong>${esc(r.total)}</strong>` : ''}
-          <div class="item-meta">${d} · ${r.item_count} items${r.summary ? ` · ${esc(r.summary)}` : ''}</div>
+      return `<div class="plain-row">
+        <div class="row-main">
+          <span class="item-name">${esc(r.store_name || r.store_id || 'Receipt')}</span>
+          ${r.total ? `<span class="item-qty">${esc(r.total)}</span>` : ''}
+          <div class="item-sub">${d} · ${r.item_count} items</div>
         </div>
       </div>`;
     }).join('');
@@ -779,100 +830,128 @@ function render() {
     $('receiptsWrap').hidden = true;
   }
 
-  // Staples
-  $('staplesList').innerHTML = S.staples.length
-    ? S.staples.map(st => {
-        const store = storeMap[st.preferred_store];
-        return `<div class="row-item">
-          <div>
-            <strong>${esc(st.name)}</strong> ${st.default_qty ? `<span class="item-qty">${esc(st.default_qty)}</span>` : ''}
-            <div class="item-meta">${store ? esc(store.name) : esc(st.preferred_store)} · ${esc(st.aisle)} · bought ${st.buy_count}×</div>
-          </div>
-          <button type="button" class="restock-btn" data-name="${esc(st.name)}" data-qty="${esc(st.default_qty)}" data-aisle="${esc(st.aisle)}" data-store="${esc(st.preferred_store)}">+ Add</button>
-        </div>`;
-      }).join('')
-    : '<div style="color:var(--muted);font-size:13.5px">No staples recorded yet — scan a receipt or clear checked items after a trip.</div>';
+  // GET (READY-TO-GO CART)
+  $('clearBtn').hidden = checked.length === 0;
+  $('strategyText').textContent = optimizing ? 'Optimizing your cart…' : (S.strategy || 'Ready to shop.');
+  $('maxStops').value = String(S.max_stops || 2);
 
-  // Preferences
-  $('prefsList').innerHTML = S.preferences.length
-    ? S.preferences.map(p => {
-        const store = storeMap[p.preferred_store];
-        return `<div class="row-item">
+  const grouped = new Map();
+  for (const st of S.stores) grouped.set(st.id, []);
+  for (const it of S.items) {
+    if (!grouped.has(it.store_id)) grouped.set(it.store_id, []);
+    grouped.get(it.store_id).push(it);
+  }
+  const sections = [];
+  for (const [sid, list] of grouped.entries()) {
+    if (!list.length) continue;
+    const st = storeMap[sid] || { name: sid, color: '#666', tier: 'near' };
+    const byAisle = new Map();
+    for (const it of list) {
+      const a = it.checked ? 'In cart' : (it.aisle || 'Pantry');
+      if (!byAisle.has(a)) byAisle.set(a, []);
+      byAisle.get(a).push(it);
+    }
+    const openCnt = list.filter(i => !i.checked).length;
+    const meta = st.tier === 'delivery' ? `${openCnt} · 0 trips` : `${openCnt} left`;
+    let inner = '';
+    for (const [aisle, aitems] of byAisle.entries()) {
+      inner += `<div class="aisle-label">${esc(aisle)}</div>`;
+      for (const it of aitems) {
+        const opts = S.stores.map(s => `<option value="${esc(s.id)}" ${s.id === it.store_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+        inner += `<div class="cart-row ${it.checked ? 'checked' : ''}" data-id="${it.id}">
+          <input class="chk" type="checkbox" ${it.checked ? 'checked' : ''}>
           <div>
-            <strong>${esc(p.pattern)}</strong> → <strong>${store ? esc(store.name) : esc(p.preferred_store)}</strong>
-            <div class="item-meta">${esc(p.source)}${p.note ? ` · ${esc(p.note)}` : ''}</div>
+            <div><span class="item-name">${esc(it.name)}</span>${it.qty ? `<span class="item-qty">${esc(it.qty)}</span>` : ''}</div>
+            ${it.reason ? `<div class="item-sub">${esc(it.reason)}</div>` : ''}
           </div>
-          <button type="button" class="del-pref" data-id="${p.id}">Remove</button>
+          <select class="store-sel" aria-label="Move store">${opts}</select>
         </div>`;
-      }).join('')
-    : '<div style="color:var(--muted);font-size:13.5px">No custom rules yet. Move any item to another store and I will learn it automatically.</div>';
+      }
+    }
+    sections.push(`<div class="store-group">
+      <div class="store-title">
+        <h2><span class="s-dot" style="--c:${esc(st.color)}"></span>${esc(st.name)}</h2>
+        <span class="store-meta">${meta}</span>
+      </div>
+      ${inner}
+    </div>`);
+  }
+  $('cartList').innerHTML = sections.join('');
+  $('cartEmpty').hidden = S.items.length > 0;
+
+  if (S.recipes && S.recipes.length) {
+    $('recipesWrap').hidden = false;
+    $('recipesGrid').innerHTML = S.recipes.map(r => {
+      const chips = (r.missing || []).map(m => {
+        const st = storeMap[m.store_id];
+        return `<button type="button" class="chip addon" data-name="${esc(m.name)}" data-qty="${esc(m.qty)}" data-aisle="${esc(m.aisle)}" data-store="${esc(m.store_id)}">+ ${esc(m.name)}${st ? ` · ${esc(st.name)}` : ''}</button>`;
+      }).join('');
+      return `<div class="recipe">
+        <h3>${esc(r.title)}</h3>
+        <p>${esc(r.summary)}</p>
+        <div class="chips">${chips}</div>
+      </div>`;
+    }).join('');
+  } else {
+    $('recipesWrap').hidden = true;
+  }
+
+  // Settings drawer
+  $('storeChips').innerHTML = S.stores.map(st =>
+    `<button type="button" class="store-toggle ${st.enabled ? 'on' : ''}" data-store="${esc(st.id)}" title="${esc(st.note)}">
+      <span class="s-dot" style="--c:${esc(st.color)}"></span>${esc(st.name)}
+    </button>`
+  ).join('');
+
+  const prevSel = $('prefStore').value;
+  $('prefStore').innerHTML = S.stores.map(st => `<option value="${esc(st.id)}">${esc(st.name)}</option>`).join('');
+  if (prevSel) $('prefStore').value = prevSel;
+  $('prefsList').hidden = S.preferences.length === 0;
+  $('prefsList').innerHTML = S.preferences.map(p => {
+    const store = storeMap[p.preferred_store];
+    return `<div class="plain-row">
+      <div class="row-main"><span class="item-name">${esc(p.pattern)}</span> <span class="item-qty">→ ${store ? esc(store.name) : esc(p.preferred_store)}</span></div>
+      <button type="button" class="ghost-x del-pref" data-id="${p.id}" aria-label="Remove rule">
+        <svg class="ic" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>`;
+  }).join('');
 }
 
 async function refresh() {
+  try { S = await api('/api/state'); render(); } catch (e) { console.error(e); }
+}
+
+async function runOptimize(silent = false) {
+  if (optimizing) return;
+  optimizing = true;
+  dirtySinceOpt = false;
+  $('optBtn').disabled = true;
+  render();
   try {
-    S = await api('/api/state');
+    S = await api('/api/optimize', { method: 'POST' });
+    if (!silent) toast('Cart optimized');
+  } catch { if (!silent) toast('Optimize failed'); }
+  finally {
+    optimizing = false;
+    $('optBtn').disabled = false;
     render();
-  } catch (e) { console.error(e); }
+  }
 }
 
 function switchTab(tab) {
   activeTab = tab;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  ['list', 'pantry', 'staples', 'prefs'].forEach(t => $(`tab-${t}`).hidden = t !== tab);
+  ['need', 'have', 'get'].forEach(t => $(`tab-${t}`).hidden = t !== tab);
+  if (tab === 'get' && S && S.items.some(i => !i.checked) && dirtySinceOpt) {
+    runOptimize(true);
+  }
+  if (tab === 'need') setTimeout(() => $('addInput').focus(), 20);
 }
 
-// Tabs
-document.querySelectorAll('.tab').forEach(btn => {
-  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-});
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-// Photo triggers (Quick Add bar + On Hand tab)
-$('snapFridgeBtn').addEventListener('click', () => $('fridgeFile').click());
-$('pantrySnapBtn').addEventListener('click', () => $('fridgeFile').click());
-$('snapReceiptBtn').addEventListener('click', () => $('receiptFile').click());
-$('pantryReceiptBtn').addEventListener('click', () => $('receiptFile').click());
-
-$('fridgeFile').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  toast('Scanning photo with AI…', 15000);
-  try {
-    const b64 = await compressImage(file);
-    const res = await api('/api/pantry/scan', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ image_base64: b64, mime_type: 'image/jpeg', location: $('scanLocation').value })
-    });
-    S = res.state;
-    render();
-    switchTab('pantry');
-    toast(res.summary || `Spotted ${res.detected} item(s)`, 4500);
-    setTimeout(refresh, 3000);
-  } catch (err) { toast('Photo scan failed: ' + err.message, 4000); }
-});
-
-$('receiptFile').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  toast('Reading receipt with AI…', 15000);
-  try {
-    const b64 = await compressImage(file);
-    const res = await api('/api/receipt/scan', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ image_base64: b64, mime_type: 'image/jpeg' })
-    });
-    S = res.state;
-    render();
-    switchTab('pantry');
-    toast(res.summary || `Ingested ${res.items_ingested} items (${res.checked_off} checked off)`, 5000);
-    setTimeout(refresh, 3000);
-  } catch (err) { toast('Receipt scan failed: ' + err.message, 4000); }
-});
-
-// Fast Add
+// Add item
 $('addForm').addEventListener('submit', async e => {
   e.preventDefault();
   const val = $('addInput').value.trim();
@@ -885,47 +964,131 @@ $('addForm').addEventListener('submit', async e => {
       body: JSON.stringify({ text: val, fast: true })
     });
     S = res.state;
+    dirtySinceOpt = false;
     render();
     toast(res.added.length ? `Added ${res.added.join(', ')}` : 'Updated');
     setTimeout(refresh, 2600);
-  } catch (err) { toast('Failed to add'); }
+  } catch { toast('Failed to add'); }
 });
 
-// Optimize button
-$('optBtn').addEventListener('click', async () => {
-  const b = $('optBtn');
-  b.disabled = true;
-  b.textContent = 'Optimizing…';
+// Remove from Need
+$('needList').addEventListener('click', async e => {
+  const del = e.target.closest('.ghost-x');
+  if (!del) return;
+  S = await api(`/api/items/${del.closest('.plain-row').dataset.id}`, { method: 'DELETE' });
+  dirtySinceOpt = true;
+  render();
+});
+
+// Quick restock
+$('staplesChips').addEventListener('click', async e => {
+  const b = e.target.closest('.restock-btn');
+  if (!b) return;
+  S = await api('/api/items', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ name: b.dataset.name, qty: b.dataset.qty, aisle: b.dataset.aisle, store_id: b.dataset.store, pinned: false, reason: 'Usual staple' })
+  });
+  dirtySinceOpt = true;
+  render();
+  toast(`Added ${b.dataset.name}`);
+});
+
+// Photo & Receipt
+$('snapFridgeBtn').addEventListener('click', () => $('fridgeFile').click());
+$('haveSnapBtn').addEventListener('click', () => $('fridgeFile').click());
+$('snapReceiptBtn').addEventListener('click', () => $('receiptFile').click());
+$('haveReceiptBtn').addEventListener('click', () => $('receiptFile').click());
+
+$('fridgeFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  toast('Scanning photo…', 15000);
   try {
-    S = await api('/api/optimize', { method: 'POST' });
+    const b64 = await compressImage(file);
+    const res = await api('/api/pantry/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ image_base64: b64, mime_type: 'image/jpeg', location: $('scanLocation').value })
+    });
+    S = res.state;
     render();
-    toast('Trip optimized');
-  } catch { toast('Optimize failed'); }
-  finally { b.disabled = false; b.textContent = 'Optimize trip'; }
+    switchTab('have');
+    toast(res.summary || `Spotted ${res.detected} item(s)`, 4000);
+  } catch (err) { toast('Scan failed: ' + err.message, 4000); }
 });
 
-// Clear checked
+$('receiptFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  toast('Reading receipt…', 15000);
+  try {
+    const b64 = await compressImage(file);
+    const res = await api('/api/receipt/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ image_base64: b64, mime_type: 'image/jpeg' })
+    });
+    S = res.state;
+    render();
+    switchTab('have');
+    toast(res.summary || `Ingested ${res.items_ingested} items`, 4500);
+  } catch (err) { toast('Receipt scan failed: ' + err.message, 4000); }
+});
+
+// Have actions
+$('haveList').addEventListener('click', async e => {
+  const row = e.target.closest('.plain-row');
+  if (!row) return;
+  const id = row.dataset.pid;
+  const name = row.dataset.name;
+  if (e.target.classList.contains('p-rebuy')) {
+    const res = await api('/api/add', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text: name, fast: true })
+    });
+    S = res.state;
+    render();
+    toast(`Added ${name} to Need`);
+  } else if (e.target.classList.contains('p-fresh')) {
+    S = await api(`/api/pantry/${id}`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ extend_days: 7 })
+    });
+    render();
+    toast(`${name} marked fresh (+7d)`);
+  } else if (e.target.classList.contains('p-gone')) {
+    S = await api(`/api/pantry/${id}`, { method: 'DELETE' });
+    render();
+    toast(`Removed ${name}`);
+  }
+});
+
+// Get interactions
+$('optBtn').addEventListener('click', () => runOptimize(false));
+
 $('clearBtn').addEventListener('click', async () => {
   const res = await api('/api/clear-checked', { method: 'POST' });
   S = res.state;
   render();
-  toast(`Cleared ${res.cleared} item(s) to staples`);
+  toast(`Cleared ${res.cleared} item(s)`);
 });
 
-// Max stops
 $('maxStops').addEventListener('change', async e => {
   S = await api('/api/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ max_stops: Number(e.target.value) })
   });
-  render();
-  toast(`Target ≤ ${e.target.value} physical stop(s)`);
+  runOptimize(true);
 });
 
-// Store chips toggle
 $('storeChips').addEventListener('click', async e => {
-  const btn = e.target.closest('.store-chip');
+  const btn = e.target.closest('.store-toggle');
   if (!btn) return;
   const sid = btn.dataset.store;
   const cur = S.stores.find(s => s.id === sid);
@@ -936,12 +1099,11 @@ $('storeChips').addEventListener('click', async e => {
     body: JSON.stringify({ enabled: !cur.enabled })
   });
   render();
-  toast(`${cur.name} ${!cur.enabled ? 'included' : 'skipped'} — hit Optimize to re-route`);
+  runOptimize(true);
 });
 
-// List item interactions
-$('listGrid').addEventListener('change', async e => {
-  const row = e.target.closest('.item');
+$('cartList').addEventListener('change', async e => {
+  const row = e.target.closest('.cart-row');
   if (!row) return;
   const id = row.dataset.id;
   if (e.target.classList.contains('chk')) {
@@ -958,89 +1120,22 @@ $('listGrid').addEventListener('change', async e => {
       body: JSON.stringify({ store_id: e.target.value, learn: true })
     });
     render();
-    toast('Moved & learned store preference');
+    toast('Moved & saved store rule');
   }
 });
 
-$('listGrid').addEventListener('click', async e => {
-  const del = e.target.closest('.del-btn');
-  if (!del) return;
-  const row = del.closest('.item');
-  S = await api(`/api/items/${row.dataset.id}`, { method: 'DELETE' });
-  render();
-});
-
-// Pantry item actions
-$('pantryGrid').addEventListener('click', async e => {
-  const row = e.target.closest('.row-item');
-  if (!row) return;
-  const id = row.dataset.pid;
-  const name = row.dataset.name;
-  if (e.target.classList.contains('p-rebuy')) {
-    const res = await api('/api/add', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ text: name, fast: true })
-    });
-    S = res.state;
-    render();
-    toast(`Added ${name} to Trip List`);
-  } else if (e.target.classList.contains('p-fresh')) {
-    S = await api(`/api/pantry/${id}`, {
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ extend_days: 7 })
-    });
-    render();
-    toast(`Marked ${name} fresh (+7d)`);
-  } else if (e.target.classList.contains('p-gone')) {
-    S = await api(`/api/pantry/${id}`, { method: 'DELETE' });
-    render();
-    toast(`Removed ${name} from On Hand`);
-  }
-});
-
-// Recipe 1-tap add-on
 $('recipesGrid').addEventListener('click', async e => {
   const b = e.target.closest('.addon');
   if (!b) return;
   S = await api('/api/items', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      name: b.dataset.name,
-      qty: b.dataset.qty,
-      aisle: b.dataset.aisle,
-      store_id: b.dataset.store,
-      pinned: false,
-      reason: 'Recipe add-on'
-    })
+    body: JSON.stringify({ name: b.dataset.name, qty: b.dataset.qty, aisle: b.dataset.aisle, store_id: b.dataset.store, pinned: false, reason: 'Recipe add-on' })
   });
   render();
   toast(`Added ${b.dataset.name}`);
 });
 
-// Quick restock
-$('staplesList').addEventListener('click', async e => {
-  const b = e.target.closest('.restock-btn');
-  if (!b) return;
-  S = await api('/api/items', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      name: b.dataset.name,
-      qty: b.dataset.qty,
-      aisle: b.dataset.aisle,
-      store_id: b.dataset.store,
-      pinned: false,
-      reason: 'Usual staple'
-    })
-  });
-  render();
-  toast(`Restocked ${b.dataset.name}`);
-});
-
-// Preferences form & delete
 $('prefForm').addEventListener('submit', async e => {
   e.preventDefault();
   const pat = $('prefPat').value.trim();
@@ -1048,16 +1143,11 @@ $('prefForm').addEventListener('submit', async e => {
   S = await api('/api/preferences', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      pattern: pat,
-      preferred_store: $('prefStore').value,
-      note: $('prefNote').value.trim()
-    })
+    body: JSON.stringify({ pattern: pat, preferred_store: $('prefStore').value, note: '' })
   });
   $('prefPat').value = '';
-  $('prefNote').value = '';
   render();
-  toast('Saved store rule');
+  toast('Saved rule');
 });
 
 $('prefsList').addEventListener('click', async e => {
