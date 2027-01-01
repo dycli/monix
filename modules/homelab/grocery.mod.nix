@@ -31,6 +31,8 @@ in
         version = "0.1.0";
         src = ./grocery;
         cargoLock.lockFile = ./grocery/Cargo.lock;
+        nativeBuildInputs = [ pkgs.pkg-config ];
+        buildInputs = [ pkgs.sqlite ];
         meta.mainProgram = "grocery";
       };
     in
