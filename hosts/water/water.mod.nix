@@ -157,7 +157,7 @@
           serviceConfig.OOMScoreAdjust = -300;
         };
         systemd.services.nix-daemon.serviceConfig.Slice = "work.slice";
-        # Keep Tern's bridge daemon and interactive agent shells (omp/agy/claude/d2)
+        # Keep Tern's bridge daemon and interactive agent shells (omp/agy/claude/dux)
         # OUT of work.slice and protected via reservation + priority (no artificial
         # memory cap).
         systemd.services.tern-daemon-bridge.serviceConfig = {

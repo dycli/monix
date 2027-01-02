@@ -79,17 +79,6 @@
           url = "http://127.0.0.1:${toString config.bridgeMcp.localMcpPort}/mcp";
         };
       };
-      stoaMcp = {
-        stoa = {
-          command = [
-            "/home/${seat.user}/.local/state/tern/remote-bin/stoa"
-            "mcp"
-          ];
-          env = {
-            STOA_STATE_DIR = "/home/${seat.user}/.local/state/stoa";
-          };
-        };
-      };
       chuteMcp = optionalAttrs (config.services ? chute && config.services.chute.enable) {
         chute = {
           command = [
@@ -166,7 +155,6 @@
             };
           };
         }
-        // stoaMcp
         // chuteMcp
         // parasailMcp;
 
