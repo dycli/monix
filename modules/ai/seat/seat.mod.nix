@@ -16,6 +16,10 @@ let
       command = "/run/current-system/sw/bin/acta";
       args = lib.lists.singleton "mcp";
     };
+    dux = {
+      command = "/home/bridge/.local/state/tern/remote-bin/dux";
+      args = lib.lists.singleton "mcp";
+    };
   };
 
   # The shared servers, and those other modules add (`seat.extraMcpServers`)
