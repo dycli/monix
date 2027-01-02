@@ -11,13 +11,14 @@ copy() {
 copy "$home/.claude/projects" "$archive/claude"
 copy "$home/.codex/sessions" "$archive/codex"
 copy "$home/.codex/archived_sessions" "$archive/codex"
-copy "$home/.omp/agent/sessions" "$archive/omp"
-# Antigravity brain dirs hold large screenshots/scratch and get pruned after
-# 7 days by agy-prune; archive the full transcript JSONLs before they go.
+copy "$home/.omp/agent/sessions" "$archive/omp/sessions"
+copy "$home/.omp/agent/blobs" "$archive/omp/blobs"
+# Antigravity brain dirs get pruned after 7 days by agy-prune; archive all
+# transcripts, full untruncated step/task outputs, artifacts, and uploaded
+# images (skipping multi-GB scratch/ and .tempmediaStorage/ caches).
 [[ -d $home/.gemini/antigravity-cli/brain ]] &&
   rsync -rt --chown="root:$group" --chmod=D750,F640 --prune-empty-dirs \
-    --include='*/' --include='transcript.jsonl' --include='transcript_full.jsonl' \
-    --exclude='*' \
+    --exclude='scratch/' --exclude='.tempmediaStorage/' \
     "$home/.gemini/antigravity-cli/brain/" "$archive/agy/"
 # Muse keeps each session in a directory of runtime state; only the chat
 # log itself is copied, never a subagent's.
