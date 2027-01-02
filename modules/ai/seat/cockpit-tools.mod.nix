@@ -88,6 +88,7 @@
 
       jq = getExe pkgs.jq;
       actaServer = osConfig.seat.mcpServers.acta;
+      duxServer = osConfig.seat.mcpServers.dux;
       hasToolbox =
         osConfig ? libri && osConfig.libri.assistants ? bridge && osConfig.libri.assistants.bridge.enable;
       hasSearch = hasToolbox && (osConfig.libri.assistants.bridge.addons.search.enable or false);
@@ -120,6 +121,14 @@
             TERN_PANE = "TERN_PANE";
           };
         };
+        dux = duxServer // {
+          type = "stdio";
+          env = {
+            DUX_SESSION = "DUX_SESSION";
+            D2_SESSION = "D2_SESSION";
+            TERN_PANE = "TERN_PANE";
+          };
+        };
       }
       // optionalAttrs hasSearch {
         search = searchEntry // {
@@ -135,6 +144,9 @@
       agyMcp = {
         acta = {
           inherit (actaServer) command args;
+        };
+        dux = {
+          inherit (duxServer) command args;
         };
       }
       // optionalAttrs hasSearch {
